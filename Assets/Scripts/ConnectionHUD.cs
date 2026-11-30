@@ -29,27 +29,29 @@ public class ConnectionHUD : MonoBehaviour
         remoteButton.gameObject.SetActive(!IsSinglePlayer);
         reclaimButton.gameObject.SetActive(!IsSinglePlayer);
         if (removeRequestButton != null) removeRequestButton.gameObject.SetActive(!IsSinglePlayer);
-        TMP_Text label = remoteButton.GetComponentInChildren<TMP_Text>();
-        if (label != null) label.text = "Approve";
-        label = reclaimButton.GetComponentInChildren<TMP_Text>();
-        if (label != null) label.text = "Take Back";
+        remoteLabel = remoteButton.GetComponentInChildren<TMP_Text>();
+        reclaimLabel = reclaimButton.GetComponentInChildren<TMP_Text>();
     }
+
+    private TMP_Text remoteLabel, reclaimLabel;
 
     private void Update()
     {
+        if (remoteLabel != null) remoteLabel.text = Loc.T("APPROVE");
+        if (reclaimLabel != null) reclaimLabel.text = Loc.T("TAKE BACK");
         if (IsSinglePlayer)
         {
             CharacterDefinition character = GameSession.SelectedCharacter;
             string name = character != null ? character.DisplayName : "-";
-            statusText.text = $"Mode: SINGLE PLAYER\nConnection: OFFLINE\nCharacter: {name}";
+            statusText.text = Loc.F("Mode: SINGLE PLAYER\nConnection: OFFLINE\nCharacter: {0}", name);
             return;
         }
 
         // The player currently holding (or about to hold) the controls; otherwise the host.
-        string player = gateway.HasAuthority && !string.IsNullOrEmpty(gateway.PlayerName) ? gateway.PlayerName : "HOST";
-        statusText.text = $"Server: {(gateway.IsConnected ? "CONNECTED" : "DISCONNECTED")} / Room: {gateway.RoomLabel}" +
-            $" / Guests: {gateway.ParticipantCount}\n" +
-            $"Mode: {gateway.ControlState}\nPlayer: {player} / Waiting: {gateway.QueueCount} / Next: {gateway.QueueSummary}";
+        string player = gateway.HasAuthority && !string.IsNullOrEmpty(gateway.PlayerName) ? gateway.PlayerName : Loc.T("HOST");
+        statusText.text = Loc.F("Server: {0} / Room: {1} / Guests: {2}\nMode: {3}\nPlayer: {4} / Waiting: {5} / Next: {6}",
+            Loc.T(gateway.IsConnected ? "CONNECTED" : "DISCONNECTED"), gateway.RoomLabel, gateway.ParticipantCount,
+            Loc.ControlState(gateway.ControlState), player, gateway.QueueCount, gateway.QueueSummary);
         remoteButton.interactable = gateway.CanApprovePendingRequest;
         reclaimButton.interactable = gateway.HasAuthority;
         if (removeRequestButton != null)

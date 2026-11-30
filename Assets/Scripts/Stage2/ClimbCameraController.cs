@@ -15,6 +15,9 @@ public class ClimbCameraController : MonoBehaviour
 
     // 원격 조작자가 Q/E로 카메라를 돌리는 속도(도/초)
     [SerializeField] private float remoteLookSpeed = 120f;
+    [Tooltip("Lobby: never lock the mouse; turn with the right mouse button held, or Q / E.")]
+    [SerializeField] private bool freeCursor;
+    [SerializeField] private float keyTurnSpeed = 110f;
     // 원격 조작자가 R/F로 카메라를 위아래로 기울이는 속도(도/초)
     [SerializeField] private float remotePitchSpeed = 70f;
 
@@ -45,7 +48,8 @@ public class ClimbCameraController : MonoBehaviour
 
     private void Update()
     {
-        if (!inputRouter.isActiveAndEnabled)
+        // Result screen: the mouse is for its buttons (a click must not lock the cursor).
+        if (!inputRouter.isActiveAndEnabled || StageSceneLoader.ResultShowing || NaWaBaSettings.IsOpen)
         {
             ReleaseCursor();
             return;
@@ -63,6 +67,25 @@ public class ClimbCameraController : MonoBehaviour
             pitch = Mathf.Clamp(
                 pitch - inputRouter.ReadLookY() * remotePitchSpeed * Time.deltaTime,
                 MinPitch, MaxPitch);
+            return;
+        }
+
+        if (freeCursor)
+        {
+            if (Cursor.lockState != CursorLockMode.None) ReleaseCursor();
+            Mouse freeMouse = Mouse.current;
+            if (Application.isFocused && freeMouse != null && freeMouse.rightButton.isPressed)
+            {
+                Vector2 d = freeMouse.delta.ReadValue();
+                yaw = Mathf.Repeat(yaw + d.x * sensitivity, 360f);
+                pitch = Mathf.Clamp(pitch - d.y * sensitivity, MinPitch, MaxPitch);
+            }
+            Keyboard keys = Keyboard.current;
+            if (Application.isFocused && keys != null)
+            {
+                float turn = (keys.eKey.isPressed ? 1f : 0f) - (keys.qKey.isPressed ? 1f : 0f);
+                yaw = Mathf.Repeat(yaw + turn * keyTurnSpeed * Time.deltaTime, 360f);
+            }
             return;
         }
 
@@ -84,8 +107,9 @@ public class ClimbCameraController : MonoBehaviour
 
         if (Cursor.lockState != CursorLockMode.Locked)
         {
-            bool overUI = EventSystem.current != null &&
-                          EventSystem.current.IsPointerOverGameObject();
+            bool overUI = (EventSystem.current != null &&
+                           EventSystem.current.IsPointerOverGameObject()) ||
+                          NaWaBaSettings.BlocksPointer(mouse.position.ReadValue());
 
         // UI 이외의 게임 화면을 클릭하면 조작을 시작합니다.
             if (mouse.leftButton.wasPressedThisFrame && !overUI)

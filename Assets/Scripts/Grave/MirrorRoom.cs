@@ -103,6 +103,7 @@ public class MirrorRoom : MonoBehaviour
         Vector2Int to = piece.Cell + dir;
         if (!Inside(to) || blocked.Contains(to) || PieceAt(to) != null) return false;
         piece.MoveTo(to, false);
+        NaWaBaAudio.PlayAt(NaWaBaSfx.Push, piece.transform.position);
         return true;
     }
 
@@ -110,6 +111,7 @@ public class MirrorRoom : MonoBehaviour
     {
         if (Solved || frozen || piece == null) return false;
         piece.Turn();
+        NaWaBaAudio.PlayAt(NaWaBaSfx.Rotate, piece.transform.position);
         return true;
     }
 
@@ -119,6 +121,7 @@ public class MirrorRoom : MonoBehaviour
         if (Solved) return false;
         bool changed = false;
         foreach (MirrorPiece piece in pieces) changed |= piece.ResetToStart();
+        if (changed) NaWaBaAudio.Play(NaWaBaSfx.Reset);
         return changed;
     }
 

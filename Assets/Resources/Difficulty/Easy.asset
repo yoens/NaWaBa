@@ -34,3 +34,7 @@ MonoBehaviour:
   cryptShowTime: 5
   cryptRunSpeed: 8
   mirrorRooms: 2
+  riverTimeLimit: 95
+  riverHull: 5
+  vineGrabReach: 1.5
+  aqueductSections: 2

@@ -71,20 +71,20 @@ public class MultiplayerLobbyController : MonoBehaviour
         reconnectButton.interactable = gateway != null && !connected && !connecting;
         if (!canCopy) copiedUntil = 0f;
         if (copyLabel != null)
-            copyLabel.text = canCopy && Time.unscaledTime < copiedUntil ? "COPIED!" : "COPY LINK";
+            copyLabel.text = Loc.T(canCopy && Time.unscaledTime < copiedUntil ? "COPIED!" : "COPY LINK");
 
         if (connected)
         {
             // Two lines fit the existing status label; no extra Inspector reference is required.
-            string state = !gateway.SupportsGuestStatus ? "UPDATE SERVER" :
-                gateway.IsGuestConnected ? $"GUESTS: {gateway.ParticipantCount}" : "WAITING FOR GUEST";
-            connectionStatusText.text = state + "\nROOM: " + gateway.RoomLabel;
+            string state = !gateway.SupportsGuestStatus ? Loc.T("UPDATE SERVER") :
+                gateway.IsGuestConnected ? Loc.F("GUESTS: {0}", gateway.ParticipantCount) : Loc.T("WAITING FOR GUEST");
+            connectionStatusText.text = state + "\n" + Loc.F("ROOM: {0}", gateway.RoomLabel);
         }
         else if (connecting)
-            connectionStatusText.text = "CONNECTING...";
+            connectionStatusText.text = Loc.T("CONNECTING...");
         else
             connectionStatusText.text = gateway != null && !string.IsNullOrEmpty(gateway.ConnectionIssue)
-                ? gateway.ConnectionIssue : "DISCONNECTED";
+                ? Loc.T(gateway.ConnectionIssue) : Loc.T("DISCONNECTED");
     }
 
     private void CopyInviteLink()

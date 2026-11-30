@@ -59,7 +59,6 @@ public class GateStageController : MonoBehaviour, IStageFlow
     private string nextScene = "";
     private string[] resultLines;
     private string statusLabel = "";
-    private GUIStyle titleStyle, lineStyle, buttonStyle, labelStyle;
 
     private bool IsSinglePlayer => GameSession.Mode == GameMode.SinglePlayer;
     private bool IntroPlaying => intro != null && intro.IsPlaying;
@@ -153,6 +152,7 @@ public class GateStageController : MonoBehaviour, IStageFlow
 
         actor.Frozen = true;
         ClimbCameraController followCamera = FindInScene<ClimbCameraController>();
+        StageChapter.Arrive("3 · 성문 열기", "등불의 순서를 기억하라", "성문 위 등불이 켜지는 순서대로 버튼을 밟으면 문이 열린다.");
         intro = playIntro ? StageIntroCamera.For(followCamera) : null;
         if (intro != null) intro.Play(IntroRoute(), followCamera, OnIntroFinished);
         else OnIntroFinished();
@@ -254,10 +254,10 @@ public class GateStageController : MonoBehaviour, IStageFlow
                 break;
             case State.Showing:
                 UpdateShow(dt);
-                SetStatus($"ROUND {round + 1}/{rounds}\nWATCH THE LAMPS");
+                SetStatus(Loc.F("ROUND {0}/{1}\nWATCH THE LAMPS", round + 1, rounds));
                 break;
             case State.Input:
-                SetStatus($"ROUND {round + 1}/{rounds}\nYOUR TURN {inputIndex}/{RoundLength}");
+                SetStatus(Loc.F("ROUND {0}/{1}\nYOUR TURN {2}/{3}", round + 1, rounds, inputIndex, RoundLength));
                 break;
             case State.Mistake:
                 timer -= dt;
@@ -266,7 +266,7 @@ public class GateStageController : MonoBehaviour, IStageFlow
                 break;
             case State.RoundClear:
                 timer -= dt;
-                SetStatus($"ROUND {round + 1}/{rounds} CLEAR!");
+                SetStatus(Loc.F("ROUND {0}/{1} CLEAR!", round + 1, rounds));
                 if (timer <= 0f) NextRound();
                 break;
             case State.Opening:
@@ -278,7 +278,7 @@ public class GateStageController : MonoBehaviour, IStageFlow
                 break;
             case State.Advancing:
                 advanceLeft -= dt;
-                SetStatus(advanceLeft > 0f ? $"CLEAR!\nNEXT STAGE IN {Mathf.CeilToInt(advanceLeft)}" : "LOADING...");
+                SetStatus(advanceLeft > 0f ? Loc.F("CLEAR!\nNEXT STAGE IN {0}", Mathf.CeilToInt(advanceLeft)) : "LOADING...");
                 if (advanceLeft <= 0f && !StageSceneLoader.IsLoading &&
                     !StageSceneLoader.Load(nextScene, this, this, carryControl: true))
                     FinishRun(RunRecord.Current(gateway));
@@ -310,6 +310,7 @@ public class GateStageController : MonoBehaviour, IStageFlow
     {
         if (lamps.TryGetValue(colour, out MemoryLamp lamp)) lamp.Flash(seconds);
         if (colour >= 0 && colour < plates.Count) plates[colour].Flash(seconds);
+        if (colour >= 0) NaWaBaAudio.PlayTone(colour);
     }
 
     // Called by MemoryPlate when the player lands on it.
@@ -332,6 +333,7 @@ public class GateStageController : MonoBehaviour, IStageFlow
         if (inputIndex < RoundLength) return;
 
         RunRecord.Player who = RunRecord.Current(gateway);
+        NaWaBaAudio.Play(NaWaBaSfx.Checkpoint);
         if (usesPersistentGateway)
             gateway.ReportRunEvent("checkpoint", $"{who.Name} 라운드 {round + 1}/{rounds} 성공!");
         state = State.RoundClear;
@@ -365,6 +367,7 @@ public class GateStageController : MonoBehaviour, IStageFlow
         {
             state = State.Advancing;
             advanceLeft = nextStageDelay;
+            StageChapter.Continue("성문이 열렸다 — 성 안 복도에는 함정이 기다린다", nextStageDelay);
             if (usesPersistentGateway)
                 gateway.ReportRunEvent("stage_cleared", $"{player.Name}님이 {stageName} 클리어! 다음 스테이지로 이동합니다");
             return;
@@ -378,6 +381,7 @@ public class GateStageController : MonoBehaviour, IStageFlow
         state = State.Finished;
         RunRecord.Finish();
         resultLines = RunRecord.SummaryLines();
+        StageSceneLoader.ResultShowing = true;
         Debug.Log("[Gate] ALL CLEAR, last: " + player.Name, this);
         if (usesPersistentGateway)
         {
@@ -426,48 +430,26 @@ public class GateStageController : MonoBehaviour, IStageFlow
 
     private void SetStatus(string text)
     {
+        text = Loc.T(text);
         statusLabel = text;
         if (statusText != null && statusText.text != text) statusText.text = text;
     }
 
     private void OnGUI()
     {
+        NaWaBaGUI.Begin();
         if (!initialized) return;
-        EnsureStyles();
         if (statusText == null && !string.IsNullOrEmpty(statusLabel))
-            GUI.Label(new Rect(0, 20, Screen.width, 70), statusLabel, labelStyle);
+            NaWaBaGUI.Status(statusLabel);
         if (state != State.Finished || resultLines == null) return;
 
-        float width = Mathf.Min(720f, Screen.width - 40f);
-        float height = 150f + resultLines.Length * 30f;
-        var panel = new Rect((Screen.width - width) / 2f, (Screen.height - height) / 2f, width, height);
-        GUI.Box(panel, GUIContent.none);
-        GUI.Box(panel, GUIContent.none);
-        GUI.Label(new Rect(panel.x, panel.y + 14, width, 44), "ALL CLEAR!", titleStyle);
-        float y = panel.y + 66;
-        foreach (string line in resultLines)
+        switch (NaWaBaGUI.Result("ALL CLEAR!", RunRecord.DisplayLines()))
         {
-            GUI.Label(new Rect(panel.x + 24, y, width - 48, 28), line, lineStyle);
-            y += 30f;
+            case 1: StageSceneLoader.LoadMap(this, this, newGameSceneName); break;
+            case 2: StageSceneLoader.Load(lobbySceneName, this, this); break;
         }
-        float buttonWidth = (width - 72f) / 2f;
-        if (GUI.Button(new Rect(panel.x + 24, panel.yMax - 62, buttonWidth, 44), "MAP (지도)", buttonStyle))
-            StageSceneLoader.LoadMap(this, this, newGameSceneName);
-        if (GUI.Button(new Rect(panel.x + 48 + buttonWidth, panel.yMax - 62, buttonWidth, 44), "LOBBY", buttonStyle))
-            StageSceneLoader.Load(lobbySceneName, this, this);
     }
 
-    private void EnsureStyles()
-    {
-        if (titleStyle != null) return;
-        titleStyle = new GUIStyle(GUI.skin.label) { fontSize = 34, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-        titleStyle.normal.textColor = new Color(1f, 0.85f, 0.2f);
-        lineStyle = new GUIStyle(GUI.skin.label) { fontSize = 19 };
-        lineStyle.normal.textColor = Color.white;
-        buttonStyle = new GUIStyle(GUI.skin.button) { fontSize = 18, fontStyle = FontStyle.Bold };
-        labelStyle = new GUIStyle(GUI.skin.label) { fontSize = 28, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-        labelStyle.normal.textColor = Color.white;
-    }
 
     private T FindInScene<T>() where T : Component
     {

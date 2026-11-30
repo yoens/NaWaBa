@@ -22,7 +22,7 @@ public static class RunRecord
     }
 
     private static readonly List<Player> players = new List<Player>();
-    private static readonly List<string> stageLines = new List<string>();
+    private static readonly List<(string stage, string player)> stageClears = new List<(string, string)>();
     private static string lastControllerId = "";
     private static float startedAt;
     private static float finishedAt = -1f;
@@ -43,7 +43,8 @@ public static class RunRecord
     {
         begun = true;
         players.Clear();
-        stageLines.Clear();
+        stageClears.Clear();
+        displayVersion = -1;
         lastControllerId = "";
         startedAt = Time.unscaledTime;
         finishedAt = -1f;
@@ -82,6 +83,7 @@ public static class RunRecord
     {
         Player player = Current(gateway);
         player.Fails++;
+        NaWaBaAudio.Play(NaWaBaSfx.Fail);
         return player;
     }
 
@@ -89,6 +91,7 @@ public static class RunRecord
     {
         Player player = Current(gateway);
         player.Falls++;
+        NaWaBaAudio.Play(NaWaBaSfx.Fall);
         return player;
     }
 
@@ -96,13 +99,17 @@ public static class RunRecord
     {
         Player player = Current(gateway);
         player.Clears.Add(stageName);
-        stageLines.Add($"{stageName} 클리어: {player.Name}");
+        stageClears.Add((stageName, player.Name));
+        displayVersion = -1;
+        NaWaBaAudio.Play(NaWaBaSfx.StageClear);
         return player;
     }
 
     public static void Finish()
     {
-        if (!IsFinished) finishedAt = Time.unscaledTime;
+        if (IsFinished) return;
+        finishedAt = Time.unscaledTime;
+        NaWaBaAudio.OnRunFinished();
     }
 
     public static int TotalHandoffs => Mathf.Max(0, players.Sum(p => p.Turns) - 1);
@@ -117,17 +124,40 @@ public static class RunRecord
         }
     }
 
-    // Short lines for Unity and the web result panel (each well under 100 characters).
-    public static string[] SummaryLines()
+    // Short lines for the web result panel (each well under 100 characters, always Korean:
+    // the web page is Korean).
+    public static string[] SummaryLines() => Lines(false);
+
+    // The same lines in the game's language, for the result screen in Unity (cached until the
+    // language or the record changes).
+    public static string[] DisplayLines()
     {
-        var lines = new List<string>(stageLines)
+        if (displayLines == null || displayVersion != Loc.Version || IsFinished != displayFinished)
         {
-            $"총 {Duration} · 교대 {TotalHandoffs}회"
-        };
+            displayLines = Lines(true);
+            displayVersion = Loc.Version;
+            displayFinished = IsFinished;
+        }
+        return displayLines;
+    }
+
+    private static string[] displayLines;
+    private static int displayVersion = -1;
+    private static bool displayFinished;
+
+    private static string[] Lines(bool localized)
+    {
+        var lines = new List<string>();
+        foreach ((string stage, string who) in stageClears)
+            lines.Add(localized ? Loc.F("{0} cleared: {1}", Loc.StageName(stage), Loc.Player(who)) : $"{stage} 클리어: {who}");
+        lines.Add(localized ? Loc.F("Total {0} · {1} handoffs", Duration, TotalHandoffs) : $"총 {Duration} · 교대 {TotalHandoffs}회");
         foreach (Player p in players.OrderByDescending(p => p.ControlSeconds).Take(8))
         {
             string name = p.Name.Length > 20 ? p.Name.Substring(0, 20) : p.Name;
-            lines.Add($"{name} — 조작 {Mathf.RoundToInt(p.ControlSeconds)}초 · 넘겨받음 {p.Turns}회 · 피격 {p.Fails} · 추락 {p.Falls}");
+            int seconds = Mathf.RoundToInt(p.ControlSeconds);
+            lines.Add(localized
+                ? Loc.F("{0} — played {1}s · took over {2}x · hits {3} · falls {4}", Loc.Player(name), seconds, p.Turns, p.Fails, p.Falls)
+                : $"{name} — 조작 {seconds}초 · 넘겨받음 {p.Turns}회 · 피격 {p.Fails} · 추락 {p.Falls}");
         }
         return lines.ToArray();
     }
@@ -137,7 +167,9 @@ public static class RunRecord
     {
         begun = false;
         players.Clear();
-        stageLines.Clear();
+        stageClears.Clear();
+        displayLines = null;
+        displayVersion = -1;
         lastControllerId = "";
         startedAt = 0f;
         finishedAt = -1f;

@@ -47,6 +47,7 @@ public class TreasureChestFx : MonoBehaviour
     {
         if (IsOpen) return;
         t = 0f;
+        NaWaBaAudio.Play(NaWaBaSfx.Treasure);
         foreach (Transform coin in coins) if (coin != null) coin.gameObject.SetActive(true);
         if (glow != null) glow.enabled = true;
         Place(0f);

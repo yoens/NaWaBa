@@ -47,7 +47,6 @@ public class GraveStageController : MonoBehaviour, IStageFlow
     private string nextScene = "";
     private string[] resultLines;
     private string statusLabel = "";
-    private GUIStyle titleStyle, lineStyle, buttonStyle, labelStyle;
 
     private bool IsSinglePlayer => GameSession.Mode == GameMode.SinglePlayer;
     private bool IntroPlaying => intro != null && intro.IsPlaying;
@@ -137,6 +136,7 @@ public class GraveStageController : MonoBehaviour, IStageFlow
 
         actor.Frozen = true;
         ClimbCameraController followCamera = FindInScene<ClimbCameraController>();
+        StageChapter.Arrive("무덤 1 · 유령 순찰 길", "성 뒤편의 묘지", "유령의 순찰을 피해 묘지 끝 큰 무덤 문까지.");
         intro = playIntro ? StageIntroCamera.For(followCamera) : null;
         if (intro != null) intro.Play(IntroRoute(), followCamera, OnIntroFinished);
         else OnIntroFinished();
@@ -214,7 +214,7 @@ public class GraveStageController : MonoBehaviour, IStageFlow
                 SetStatus("AVOID THE GHOSTS!\n(SPACE: SKIP)");
                 break;
             case State.Playing:
-                SetStatus(progress > 0 ? $"CHECKPOINT {CheckpointNumber()}/{checkpoints.Count}" : stageName);
+                SetStatus(progress > 0 ? Loc.F("CHECKPOINT {0}/{1}", CheckpointNumber(), checkpoints.Count) : Loc.StageName(stageName));
                 break;
             case State.Hit:
                 timer -= dt;
@@ -223,7 +223,7 @@ public class GraveStageController : MonoBehaviour, IStageFlow
                 break;
             case State.Advancing:
                 advanceLeft -= dt;
-                SetStatus(advanceLeft > 0f ? $"CLEAR!\nNEXT STAGE IN {Mathf.CeilToInt(advanceLeft)}" : "LOADING...");
+                SetStatus(advanceLeft > 0f ? Loc.F("CLEAR!\nNEXT STAGE IN {0}", Mathf.CeilToInt(advanceLeft)) : "LOADING...");
                 if (advanceLeft <= 0f && !StageSceneLoader.IsLoading &&
                     !StageSceneLoader.Load(nextScene, this, this, carryControl: true))
                     FinishRun(RunRecord.Current(gateway));
@@ -273,6 +273,7 @@ public class GraveStageController : MonoBehaviour, IStageFlow
         actor.SetRespawnPoint(checkpoint.RespawnPosition, actor.transform.rotation);
         RunRecord.Player player = RunRecord.Current(gateway);
         Debug.Log($"[Grave] checkpoint {CheckpointNumber()} by {player.Name}", this);
+        NaWaBaAudio.Play(NaWaBaSfx.Checkpoint);
         if (usesPersistentGateway)
             gateway.ReportRunEvent("checkpoint", $"{player.Name} 체크포인트 {CheckpointNumber()}/{checkpoints.Count} 도착!");
         return true;
@@ -288,6 +289,7 @@ public class GraveStageController : MonoBehaviour, IStageFlow
         {
             state = State.Advancing;
             advanceLeft = nextStageDelay;
+            StageChapter.Continue("큰 무덤 문이 열렸다 — 계단 아래로 지하 갈림길이 이어진다", nextStageDelay);
             if (usesPersistentGateway)
                 gateway.ReportRunEvent("stage_cleared", $"{player.Name}님이 {stageName} 클리어! 다음 스테이지로 이동합니다");
             return;
@@ -301,6 +303,7 @@ public class GraveStageController : MonoBehaviour, IStageFlow
         state = State.Finished;
         RunRecord.Finish();
         resultLines = RunRecord.SummaryLines();
+        StageSceneLoader.ResultShowing = true;
         Debug.Log("[Grave] REGION CLEAR, last: " + player.Name, this);
         if (usesPersistentGateway)
         {
@@ -349,48 +352,26 @@ public class GraveStageController : MonoBehaviour, IStageFlow
 
     private void SetStatus(string text)
     {
+        text = Loc.T(text);
         statusLabel = text;
         if (statusText != null && statusText.text != text) statusText.text = text;
     }
 
     private void OnGUI()
     {
+        NaWaBaGUI.Begin();
         if (!initialized) return;
-        EnsureStyles();
         if (statusText == null && !string.IsNullOrEmpty(statusLabel))
-            GUI.Label(new Rect(0, 20, Screen.width, 70), statusLabel, labelStyle);
+            NaWaBaGUI.Status(statusLabel);
         if (state != State.Finished || resultLines == null) return;
 
-        float width = Mathf.Min(720f, Screen.width - 40f);
-        float height = 150f + resultLines.Length * 30f;
-        var panel = new Rect((Screen.width - width) / 2f, (Screen.height - height) / 2f, width, height);
-        GUI.Box(panel, GUIContent.none);
-        GUI.Box(panel, GUIContent.none);
-        GUI.Label(new Rect(panel.x, panel.y + 14, width, 44), "REGION CLEAR!", titleStyle);
-        float y = panel.y + 66;
-        foreach (string line in resultLines)
+        switch (NaWaBaGUI.Result("REGION CLEAR!", RunRecord.DisplayLines()))
         {
-            GUI.Label(new Rect(panel.x + 24, y, width - 48, 28), line, lineStyle);
-            y += 30f;
+            case 1: StageSceneLoader.LoadMap(this, this, newGameSceneName); break;
+            case 2: StageSceneLoader.Load(lobbySceneName, this, this); break;
         }
-        float buttonWidth = (width - 72f) / 2f;
-        if (GUI.Button(new Rect(panel.x + 24, panel.yMax - 62, buttonWidth, 44), "MAP (지도)", buttonStyle))
-            StageSceneLoader.LoadMap(this, this, newGameSceneName);
-        if (GUI.Button(new Rect(panel.x + 48 + buttonWidth, panel.yMax - 62, buttonWidth, 44), "LOBBY", buttonStyle))
-            StageSceneLoader.Load(lobbySceneName, this, this);
     }
 
-    private void EnsureStyles()
-    {
-        if (titleStyle != null) return;
-        titleStyle = new GUIStyle(GUI.skin.label) { fontSize = 34, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-        titleStyle.normal.textColor = new Color(1f, 0.85f, 0.2f);
-        lineStyle = new GUIStyle(GUI.skin.label) { fontSize = 19 };
-        lineStyle.normal.textColor = Color.white;
-        buttonStyle = new GUIStyle(GUI.skin.button) { fontSize = 18, fontStyle = FontStyle.Bold };
-        labelStyle = new GUIStyle(GUI.skin.label) { fontSize = 28, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-        labelStyle.normal.textColor = Color.white;
-    }
 
     private T FindInScene<T>() where T : Component
     {

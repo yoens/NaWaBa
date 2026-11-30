@@ -29,7 +29,6 @@ public class WorldMapController : MonoBehaviour
     private float unlockWait;
     private bool loading, confirmReset;
     private Rect panelRect;
-    private GUIStyle titleStyle, nameStyle, textStyle, buttonStyle, tagStyle, bannerStyle;
 
     private bool Busy => loading || unlockingRegion >= 0;
 
@@ -110,7 +109,11 @@ public class WorldMapController : MonoBehaviour
         if (unlockWait > 0f)
         {
             unlockWait -= dt;
-            if (unlockWait <= 0f && !skip) region.PlayUnlock(unlockDuration);
+            if (unlockWait <= 0f && !skip)
+            {
+                region.PlayUnlock(unlockDuration);
+                NaWaBaAudio.Play(NaWaBaSfx.MapUnlock);
+            }
             if (!skip) return;
         }
         if (skip) region.FinishUnlock();
@@ -125,6 +128,7 @@ public class WorldMapController : MonoBehaviour
 
     private void HandleInput()
     {
+        if (NaWaBaSettings.IsOpen) return;
         Keyboard keyboard = Keyboard.current;
         if (keyboard != null)
         {
@@ -139,7 +143,7 @@ public class WorldMapController : MonoBehaviour
         if (mouse == null || mapCamera == null || !mouse.leftButton.wasPressedThisFrame) return;
         Vector2 position = mouse.position.ReadValue();
         // IMGUI rects are measured from the top of the screen.
-        if (panelRect.Contains(new Vector2(position.x, Screen.height - position.y))) return;
+        if (panelRect.Contains(NaWaBaGUI.FromScreen(position)) || NaWaBaSettings.BlocksPointer(position)) return;
         if (!Physics.Raycast(mapCamera.ScreenPointToRay(position), out RaycastHit hit, 500f)) return;
         WorldMapRegion clicked = hit.collider.GetComponentInParent<WorldMapRegion>();
         if (clicked == null) return;
@@ -151,7 +155,9 @@ public class WorldMapController : MonoBehaviour
     private void Select(int index)
     {
         if (regions.Count == 0) return;
+        int before = selected;
         selected = Mathf.Clamp(index, 0, regions.Count - 1);
+        if (selected != before) NaWaBaAudio.Play(NaWaBaSfx.UiMove);
         confirmReset = false;
     }
 
@@ -160,7 +166,12 @@ public class WorldMapController : MonoBehaviour
         if (Busy || selected >= regions.Count) return;
         int region = regions[selected].RegionIndex;
         string scene = PlayableScene(region);
-        if (string.IsNullOrEmpty(scene)) return;
+        if (string.IsNullOrEmpty(scene))
+        {
+            NaWaBaAudio.Play(NaWaBaSfx.UiDeny);   // locked or coming soon
+            return;
+        }
+        NaWaBaAudio.Play(NaWaBaSfx.UiClick);
         loading = true;
         WorldProgress.LastRegion = region;
         RunRecord.BeginRun();
@@ -171,6 +182,7 @@ public class WorldMapController : MonoBehaviour
     private void ReturnToLobby()
     {
         if (Busy || !StageSceneLoader.CanLoad(lobbySceneName)) return;
+        NaWaBaAudio.Play(NaWaBaSfx.UiBack);
         loading = true;
         if (!StageSceneLoader.Load(lobbySceneName, null, this)) loading = false;
     }
@@ -192,9 +204,9 @@ public class WorldMapController : MonoBehaviour
         return best;
     }
 
-    private string Title(int region) =>
+    private string Title(int region) => Loc.T(
         list != null && region < list.RegionCount ? list.RegionTitle(region)
-            : regions.Find(r => r.RegionIndex == region)?.FallbackTitle ?? "???";
+            : regions.Find(r => r.RegionIndex == region)?.FallbackTitle ?? "???");
 
     private string StateTag(int region)
     {
@@ -228,23 +240,37 @@ public class WorldMapController : MonoBehaviour
 
     private void OnGUI()
     {
-        EnsureStyles();
-        GUI.Label(new Rect(0, 12, Screen.width, 44), "NaWaBa · 탐험 지도", titleStyle);
-        string difficulty = GameSession.Difficulty != null ? GameSession.Difficulty.name : "-";
-        string mode = GameSession.Mode == GameMode.Multiplayer ? "MULTI" : "SINGLE";
-        GUI.Label(new Rect(16, 12, 400, 26), $"{mode} · {difficulty}", textStyle);
-        if (gateway != null)
-            GUI.Label(new Rect(16, 38, 700, 26),
-                $"Server: {(gateway.IsConnected ? "CONNECTED" : "DISCONNECTED")} / Room: {gateway.RoomLabel}" +
-                $" / Guests: {gateway.ParticipantCount} / Waiting: {gateway.QueueCount}", textStyle);
+        NaWaBaGUI.Begin();
+        float w = NaWaBaGUI.W, h = NaWaBaGUI.H;
+
+        // Title ribbon and session info.
+        string mapTitle = Loc.T("NaWaBa · 탐험 지도");
+        float titleWidth = Mathf.Min(w - 360f, Mathf.Max(360f, NaWaBaGUI.Measure(mapTitle, 30).x + 110f));
+        var ribbon = new Rect((w - titleWidth) / 2f, 14f, titleWidth, 66f);
+        NaWaBaGUI.Panel(ribbon, UITone.Accent);
+        NaWaBaGUI.Label(new Rect(ribbon.x, ribbon.y, ribbon.width, ribbon.height - NaWaBaUIArt.Depth), mapTitle, 30, Color.white);
+
+        string difficulty = GameSession.Difficulty != null ? Loc.T(GameSession.Difficulty.DisplayName) : "-";
+        string mode = Loc.T(GameSession.Mode == GameMode.Multiplayer ? "MULTI" : "SINGLE");
+        string info = $"{mode} · {difficulty}";
+        string server = gateway == null ? "" :
+            Loc.F("Server: {0} / Room: {1} / Guests: {2} / Waiting: {3}",
+                Loc.T(gateway.IsConnected ? "CONNECTED" : "DISCONNECTED"), gateway.RoomLabel,
+                gateway.ParticipantCount, gateway.QueueCount);
+        float infoWidth = Mathf.Max(NaWaBaGUI.Measure(info, 17).x, string.IsNullOrEmpty(server) ? 0f : NaWaBaGUI.Measure(server, 15, false).x) + 36f;
+        var infoRect = new Rect(16f, 14f, infoWidth, string.IsNullOrEmpty(server) ? 46f : 70f);
+        NaWaBaGUI.Panel(infoRect);
+        NaWaBaGUI.Label(new Rect(infoRect.x + 18f, infoRect.y + 8f, infoWidth - 36f, 26f), info, 17, NaWaBaUIArt.Gold, TextAnchor.MiddleLeft);
+        if (!string.IsNullOrEmpty(server))
+            NaWaBaGUI.Label(new Rect(infoRect.x + 18f, infoRect.y + 34f, infoWidth - 36f, 24f), server, 15,
+                gateway.IsConnected ? NaWaBaUIArt.SubText : NaWaBaUIArt.Bad, TextAnchor.MiddleLeft, false);
 
         DrawRegionLabels();
 
         if (unlockingRegion >= 0)
         {
-            GUI.Label(new Rect(0, Screen.height * 0.18f, Screen.width, 60),
-                $"NEW REGION · {Title(unlockingRegion)}", bannerStyle);
-            GUI.Label(new Rect(0, Screen.height - 40, Screen.width, 30), "SPACE: SKIP", tagStyle);
+            NaWaBaGUI.Banner(Loc.F("NEW REGION · {0}", Title(unlockingRegion)), UITone.Accent, h * 0.18f, 84f, 40);
+            NaWaBaGUI.Hint("SPACE: SKIP", h - 64f);
             panelRect = Rect.zero;
             return;
         }
@@ -259,67 +285,76 @@ public class WorldMapController : MonoBehaviour
             Vector3 screen = mapCamera.WorldToScreenPoint(regions[i].LabelPoint);
             if (screen.z <= 0f) continue;
             int region = regions[i].RegionIndex;
-            var rect = new Rect(screen.x - 120, Screen.height - screen.y - 46, 240, 30);
-            GUI.Label(rect, (i == selected ? "> " : "") + Title(region), nameStyle);
-            GUI.Label(new Rect(rect.x, rect.y + 28, rect.width, 22), StateTag(region), tagStyle);
+            Vector2 at = NaWaBaGUI.FromScreen(screen);
+            string title = Title(region), tag = StateTag(region), shownTag = Loc.T(tag);
+            bool chosen = i == selected;
+            float width = Mathf.Max(NaWaBaGUI.Measure(title, 20).x, NaWaBaGUI.Measure(shownTag, 13).x) + 44f;
+            var rect = new Rect(at.x - width / 2f, at.y - 62f, width, 56f);
+            UITone tone = chosen ? UITone.Primary : UITone.Panel;
+            NaWaBaGUI.Panel(rect, tone);
+            NaWaBaGUI.Label(new Rect(rect.x, rect.y + 5f, rect.width, 26f), title, 20, Color.white);
+            Color tagColor = tag == "LOCKED" ? NaWaBaUIArt.Bad : tag == "COMING SOON" ? NaWaBaUIArt.SubText : NaWaBaUIArt.Gold;
+            NaWaBaGUI.Label(new Rect(rect.x, rect.y + 29f, rect.width, 18f), shownTag, 13, chosen ? Color.white : tagColor);
         }
     }
 
     private void DrawPanel()
     {
-        float width = Mathf.Min(760f, Screen.width - 32f), height = 150f;
-        panelRect = new Rect((Screen.width - width) / 2f, Screen.height - height - 16f, width, height);
-        GUI.Box(panelRect, GUIContent.none);
-        GUI.Box(panelRect, GUIContent.none);
+        float w = NaWaBaGUI.W, h = NaWaBaGUI.H;
+        float width = Mathf.Min(780f, w - 32f), height = 170f;
+        panelRect = new Rect((w - width) / 2f, h - height - 20f, width, height);
+        NaWaBaGUI.Hint("←/→ 선택 · ENTER 시작 · 클릭으로도 선택", panelRect.y - 50f);
+        NaWaBaGUI.Panel(panelRect);
         if (selected >= regions.Count) return;
 
         int region = regions[selected].RegionIndex;
         string tag = StateTag(region);
-        GUI.Label(new Rect(panelRect.x + 20, panelRect.y + 10, width - 40, 34), $"{Title(region)}  [{tag}]", nameStyle);
-        string line = list != null && region < list.RegionCount ? list.RegionDescription(region) : "";
-        if (tag == "LOCKED") line = "앞 지역을 클리어하면 열립니다.";
-        else if (tag == "COMING SOON") line = string.IsNullOrEmpty(line) ? "준비 중인 지역입니다." : line + " (준비 중)";
-        else if (list != null) line += $"  ·  게임 {list.StageCountOfRegion(region)}개";
-        GUI.Label(new Rect(panelRect.x + 20, panelRect.y + 46, width - 40, 26), line, textStyle);
+        NaWaBaGUI.Label(new Rect(panelRect.x + 26, panelRect.y + 14, width - 52, 34), Title(region), 26, NaWaBaUIArt.Gold, TextAnchor.MiddleLeft);
+        if (!string.IsNullOrEmpty(tag))
+        {
+            string shownTag = Loc.T(tag);
+            float tw = NaWaBaGUI.Measure(shownTag, 14).x + 30f;
+            var tagRect = new Rect(panelRect.xMax - 26f - tw, panelRect.y + 16f, tw, 32f);
+            NaWaBaGUI.Panel(tagRect, tag == "LOCKED" ? UITone.Danger : tag == "COMING SOON" ? UITone.Neutral : UITone.Success);
+            NaWaBaGUI.Label(new Rect(tagRect.x, tagRect.y, tagRect.width, tagRect.height - 5f), shownTag, 14, Color.white);
+        }
+        string line = list != null && region < list.RegionCount ? Loc.T(list.RegionDescription(region)) : "";
+        if (tag == "LOCKED") line = Loc.T("앞 지역을 클리어하면 열립니다.");
+        else if (tag == "COMING SOON") line = string.IsNullOrEmpty(line) ? Loc.T("준비 중인 지역입니다.") : Loc.F("{0} (coming soon)", line);
+        else if (list != null) line = Loc.F("{0}  ·  {1} games", line, list.StageCountOfRegion(region));
+        NaWaBaGUI.Label(new Rect(panelRect.x + 26, panelRect.y + 52, width - 52, 26), line, 18, NaWaBaUIArt.Text, TextAnchor.MiddleLeft, false);
 
-        float y = panelRect.yMax - 58f, bw = (width - 80f) / 3f;
+        float y = panelRect.yMax - 72f, bw = (width - 52f - 32f) / 3f;
+        float x0 = panelRect.x + 26f;
         bool playable = !string.IsNullOrEmpty(PlayableScene(region));
         GUI.enabled = playable && !Busy;
-        if (GUI.Button(new Rect(panelRect.x + 20, y, bw, 42), "START", buttonStyle)) StartSelected();
+        if (NaWaBaGUI.Button(new Rect(x0, y, bw, 52), Loc.T("START"), playable ? UITone.Success : UITone.Neutral, 22)) StartSelected();
         GUI.enabled = !Busy;
-        if (GUI.Button(new Rect(panelRect.x + 40 + bw, y, bw, 42), "LOBBY", buttonStyle)) ReturnToLobby();
+        if (NaWaBaGUI.Button(new Rect(x0 + bw + 16f, y, bw, 52), Loc.T("LOBBY"), UITone.Neutral, 20)) ReturnToLobby();
         if (!confirmReset)
         {
-            if (GUI.Button(new Rect(panelRect.x + 60 + bw * 2, y, bw, 42), "RESET MAP", buttonStyle)) confirmReset = true;
+            if (NaWaBaGUI.Button(new Rect(x0 + (bw + 16f) * 2f, y, bw, 52), Loc.T("RESET MAP"), UITone.Neutral, 18))
+            {
+                NaWaBaAudio.Play(NaWaBaSfx.UiClick);
+                confirmReset = true;
+            }
         }
         else
         {
             float half = (bw - 8f) / 2f;
-            if (GUI.Button(new Rect(panelRect.x + 60 + bw * 2, y, half, 42), "RESET!", buttonStyle))
+            if (NaWaBaGUI.Button(new Rect(x0 + (bw + 16f) * 2f, y, half, 52), Loc.T("RESET!"), UITone.Danger, 18))
             {
+                NaWaBaAudio.Play(NaWaBaSfx.Reset);
                 WorldProgress.ResetAll();
                 foreach (WorldMapRegion r in regions) r.ShowLocked(!WorldProgress.IsUnlocked(r.RegionIndex));
                 Select(0);
             }
-            if (GUI.Button(new Rect(panelRect.x + 68 + bw * 2 + half, y, half, 42), "NO", buttonStyle)) confirmReset = false;
+            if (NaWaBaGUI.Button(new Rect(x0 + (bw + 16f) * 2f + half + 8f, y, half, 52), Loc.T("NO"), UITone.Neutral, 18))
+            {
+                NaWaBaAudio.Play(NaWaBaSfx.UiBack);
+                confirmReset = false;
+            }
         }
         GUI.enabled = true;
-        GUI.Label(new Rect(panelRect.x, panelRect.y - 26, width, 24), "←/→ 선택 · ENTER 시작 · 클릭으로도 선택", tagStyle);
-    }
-
-    private void EnsureStyles()
-    {
-        if (titleStyle != null) return;
-        titleStyle = new GUIStyle(GUI.skin.label) { fontSize = 30, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-        titleStyle.normal.textColor = new Color(1f, 0.9f, 0.45f);
-        nameStyle = new GUIStyle(GUI.skin.label) { fontSize = 24, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-        nameStyle.normal.textColor = Color.white;
-        textStyle = new GUIStyle(GUI.skin.label) { fontSize = 18 };
-        textStyle.normal.textColor = Color.white;
-        tagStyle = new GUIStyle(GUI.skin.label) { fontSize = 15, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-        tagStyle.normal.textColor = new Color(0.85f, 0.92f, 1f);
-        buttonStyle = new GUIStyle(GUI.skin.button) { fontSize = 18, fontStyle = FontStyle.Bold };
-        bannerStyle = new GUIStyle(GUI.skin.label) { fontSize = 40, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-        bannerStyle.normal.textColor = new Color(1f, 0.85f, 0.2f);
     }
 }

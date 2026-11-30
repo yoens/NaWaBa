@@ -43,7 +43,6 @@ public class SnowClimbStageController : MonoBehaviour, IStageFlow
     private string nextScene = "";
     private bool initialized, usesPersistentGateway;
     private string statusLabel = "";
-    private GUIStyle labelStyle;
 
     private bool IsSinglePlayer => GameSession.Mode == GameMode.SinglePlayer;
     private bool Multiplayer => usesPersistentGateway;
@@ -140,6 +139,7 @@ public class SnowClimbStageController : MonoBehaviour, IStageFlow
         actor.Frozen = true;
         state = StageState.Intro;
 
+        StageChapter.Arrive("1 · 설산 오르기", "구름 위의 성을 향해", "눈 덮인 산비탈. 굴러오는 눈덩이를 피해 정상까지.");
         intro = playIntro ? StageIntroCamera.For(followCamera) : null;
         if (intro != null) intro.Play(slope.IntroRoute(actor.transform.position), followCamera, OnIntroFinished);
         else OnIntroFinished();
@@ -221,11 +221,11 @@ public class SnowClimbStageController : MonoBehaviour, IStageFlow
                 break;
             case StageState.Playing:
                 RunRecord.AddControlTime(gateway, deltaTime);
-                SetStatus($"ALT {Mathf.RoundToInt(slope.Progress(actor.transform.position) * summitMeters)}m");
+                SetStatus(Loc.F("ALT {0}m", Mathf.RoundToInt(slope.Progress(actor.transform.position) * summitMeters)));
                 break;
             case StageState.Failed:
                 retryLeft -= deltaTime;
-                SetStatus($"HIT!\nRESTART IN {Mathf.Max(1, Mathf.CeilToInt(retryLeft))}");
+                SetStatus(Loc.F("HIT!\nRESTART IN {0}", Mathf.Max(1, Mathf.CeilToInt(retryLeft))));
                 if (retryLeft <= 0f) StartRound();
                 break;
             case StageState.Cleared:
@@ -280,6 +280,7 @@ public class SnowClimbStageController : MonoBehaviour, IStageFlow
         {
             state = StageState.Advancing;
             advanceLeft = nextStageDelay;
+            StageChapter.Continue("정상에 올랐다 — 구름 너머 성으로 이어진 발판 길이 보인다", nextStageDelay);
         }
         else state = StageState.Cleared;
     }
@@ -289,7 +290,7 @@ public class SnowClimbStageController : MonoBehaviour, IStageFlow
         advanceLeft -= deltaTime;
         if (advanceLeft > 0f)
         {
-            SetStatus($"SUMMIT! {Mathf.RoundToInt(summitMeters)}m\nNEXT STAGE IN {Mathf.CeilToInt(advanceLeft)}");
+            SetStatus(Loc.F("SUMMIT! {0}m\nNEXT STAGE IN {1}", Mathf.RoundToInt(summitMeters), Mathf.CeilToInt(advanceLeft)));
             return;
         }
         SetStatus("LOADING...");
@@ -353,29 +354,25 @@ public class SnowClimbStageController : MonoBehaviour, IStageFlow
         if (retryButton == null) return;
         retryButton.interactable = CanHostStartRound;
         if (retryLabel != null)
-            retryLabel.text = IsSinglePlayer
+            retryLabel.text = Loc.T(IsSinglePlayer
                 ? (state == StageState.Ready ? "START" : "RETRY")
-                : (state == StageState.Ready ? "START LOCAL" : "RETRY LOCAL");
+                : (state == StageState.Ready ? "START LOCAL" : "RETRY LOCAL"));
     }
 
     // ---------- status ----------
 
     private void SetStatus(string text)
     {
+        text = Loc.T(text);
         statusLabel = text;
         if (statusText != null && statusText.text != text) statusText.text = text;
     }
 
     private void OnGUI()
     {
+        NaWaBaGUI.Begin();
         if (statusText != null || string.IsNullOrEmpty(statusLabel)) return;
-        if (labelStyle == null)
-        {
-            labelStyle = new GUIStyle(GUI.skin.label)
-                { fontSize = 28, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-            labelStyle.normal.textColor = Color.white;
-        }
-        GUI.Label(new Rect(0, 20, Screen.width, 70), statusLabel, labelStyle);
+        NaWaBaGUI.Status(statusLabel);
     }
 
     private T FindInScene<T>() where T : Component

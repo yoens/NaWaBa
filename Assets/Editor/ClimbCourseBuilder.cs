@@ -274,10 +274,10 @@ public static class ClimbCourseBuilder
         float angle = Mathf.Clamp(course.summitSlopeAngle, 0f, 40f) * Mathf.Deg2Rad;
         Material snow = GetMaterial("CourtyardSnow", new Color(0.92f, 0.95f, 1f));
 
-        // Plateau: solid box (ground) + snow blocks on top.
+        // Plateau: one smooth snow box, like stage 1's summit (no snow blocks on the walking floor:
+        // their edges showed as a grid of squares).
         SolidBox(t, "SummitFloor", new Vector3(0f, -1.5f, (back + front) * 0.5f), new Vector3(width + 32f, 3f, depth),
             Quaternion.identity, snow, groundLayer);
-        TileArea(t, "block-snow-large", width * 0.5f + 4f, back, front, Quaternion.identity, Vector3.zero, Vector3.forward);
 
         // The slope going down behind the start (same angle as stage 1).
         float tail = Mathf.Max(0f, course.summitSlopeTail);
@@ -289,7 +289,6 @@ public static class ClimbCourseBuilder
             Vector3 top = new Vector3(0f, 0f, back);
             Vector3 mid = top + down * (tail * 0.5f);
             SolidBox(t, "SlopeBelow", mid - normal * 0.5f, new Vector3(width + 32f, 1f, tail), tilt, snow, groundLayer);
-            TileArea(t, "block-snow-large", width * 0.5f + 4f, 0f, tail, tilt, top, down);
             foreach (float side in new[] { -1f, 1f })
                 WallRow(t, new Vector3(side * (width * 0.5f + 0.25f), 0f, 0f) + top,
                     new Vector3(side * (width * 0.5f + 0.25f), 0f, 0f) + top + down * tail, normal, wall);
@@ -353,7 +352,8 @@ public static class ClimbCourseBuilder
             Vector3 top = start + new Vector3(-halfWidth + sx * (ix + 0.5f), 0f, 0f) + along * (from + sz * (iz + 0.5f));
             GameObject tile = FitTo(prefab, parent, new Vector3(sx + 0.02f, 1f, sz + 0.02f));
             tile.transform.localRotation = rotation;
-            tile.transform.localPosition = top - up * 1f;
+            // Above the solid box under it, neighbours at two heights: no faces in one plane (z-fighting).
+            tile.transform.localPosition = top - up * (1f - 0.012f - 0.008f * ((ix + iz) & 1));
         }
     }
 

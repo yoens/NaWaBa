@@ -309,7 +309,8 @@ public static class CryptDescentBuilder
             if (Vector3.Dot(dir, entrance) > 0.9f) continue;
             bool sideAlongX = Mathf.Abs(dir.z) > 0.5f;    // an opening on a ±Z wall runs along X
             float rockYaw = sideAlongX == rockAlongX ? 0f : 90f;
-            Place(deco, rock, center + dir * (half - rockHalf), rockYaw, 1f).name = "Shut " + label;
+            // 1.2 cm up: the rock's flat base would lie in the room floor's plane (flicker).
+            Place(deco, rock, center + dir * (half - rockHalf) + Vector3.up * 0.012f, rockYaw, 1f).name = "Shut " + label;
         }
     }
 

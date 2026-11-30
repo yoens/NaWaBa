@@ -35,13 +35,13 @@ public class LobbyController : MonoBehaviour
             enabled = false;
             return;
         }
-        modeText.text = GameSession.Mode == GameMode.SinglePlayer
-            ? "SINGLE PLAYER" : "MULTIPLAYER";
         startButton.interactable = CanStartStage;
     }
 
     private void Update()
     {
+        if (modeText != null)
+            modeText.text = Loc.T(GameSession.Mode == GameMode.SinglePlayer ? "SINGLE PLAYER" : "MULTIPLAYER");
         // Character selection may initialize after this component's Start.
         startButton.interactable = CanStartStage;
     }

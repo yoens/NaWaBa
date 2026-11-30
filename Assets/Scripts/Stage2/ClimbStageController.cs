@@ -50,7 +50,6 @@ public class ClimbStageController : MonoBehaviour, IStageFlow
     private const string CourseRootPrefix = "ClimbCourse (built)";
     private bool IntroPlaying => intro != null && intro.IsPlaying;
     private int checkpointOrder;
-    private GUIStyle titleStyle, lineStyle, buttonStyle, labelStyle;
 
     private bool IsSinglePlayer => GameSession.Mode == GameMode.SinglePlayer;
 
@@ -176,6 +175,7 @@ public class ClimbStageController : MonoBehaviour, IStageFlow
     {
         if (!playIntro) return;
         ClimbCameraController followCamera = FindInScene<ClimbCameraController>();
+        StageChapter.Arrive("2 · 성문 앞으로", "구름 위 발판 길", "설산 정상에서 이어진 길. 떨어지지 말고 성 앞 마당까지.");
         intro = StageIntroCamera.For(followCamera);
         if (intro == null) return;
         actor.Frozen = true;
@@ -252,13 +252,14 @@ public class ClimbStageController : MonoBehaviour, IStageFlow
         {
             actor.Frozen = true;
             advanceLeft -= deltaTime;
-            SetStatus(advanceLeft > 0f ? $"CLEAR!\nNEXT STAGE IN {Mathf.CeilToInt(advanceLeft)}" : "LOADING...");
+            SetStatus(advanceLeft > 0f ? Loc.F("CLEAR!\nNEXT STAGE IN {0}", Mathf.CeilToInt(advanceLeft)) : "LOADING...");
             if (advanceLeft <= 0f && !StageSceneLoader.IsLoading &&
                 !StageSceneLoader.Load(nextScene, this, this, carryControl: true))
             {
                 advancing = false;   // could not load: end the run here instead
                 RunRecord.Finish();
                 resultLines = RunRecord.SummaryLines();
+                StageSceneLoader.ResultShowing = true;
             }
             return;
         }
@@ -269,7 +270,7 @@ public class ClimbStageController : MonoBehaviour, IStageFlow
             RunRecord.AddControlTime(gateway, deltaTime);
 
         SetStatus(cleared ? "ALL CLEAR!" : handoff.Paused ? handoff.Label :
-            IntroPlaying ? "REACH THE CASTLE GATE!\n(SPACE: SKIP)" : stageName);
+            IntroPlaying ? "REACH THE CASTLE GATE!\n(SPACE: SKIP)" : Loc.StageName(stageName));
     }
 
     private void OnRemotePreparing()
@@ -323,6 +324,7 @@ public class ClimbStageController : MonoBehaviour, IStageFlow
         actor.SetRespawnPoint(checkpoint.RespawnPosition, actor.transform.rotation);
         string who_ = RunRecord.Current(gateway).Name;
         Debug.Log($"[Climb] checkpoint {checkpointOrder} by {who_}", this);
+        NaWaBaAudio.Play(NaWaBaSfx.Checkpoint);
         if (usesPersistentGateway)
             gateway.ReportRunEvent("checkpoint", $"{who_} 체크포인트 {checkpointOrder} 도착!");
         return true;
@@ -341,6 +343,7 @@ public class ClimbStageController : MonoBehaviour, IStageFlow
             // Not the last stage: move on, the controller keeps their turn.
             advancing = true;
             advanceLeft = nextStageDelay;
+            StageChapter.Continue("성 앞 마당에 도착했다 — 굳게 닫힌 성문 위에 등불이 늘어서 있다", nextStageDelay);
             actor.Frozen = true;
             Debug.Log("[Climb] CLEAR by " + player.Name + " -> " + nextScene, this);
             if (usesPersistentGateway)
@@ -351,6 +354,7 @@ public class ClimbStageController : MonoBehaviour, IStageFlow
         StageSceneLoader.CompleteRegion(gameObject.scene.name, nextScene);
         RunRecord.Finish();
         resultLines = RunRecord.SummaryLines();
+        StageSceneLoader.ResultShowing = true;
         actor.Frozen = true;
         Debug.Log("[Climb] GOAL by " + player.Name, this);
 
@@ -375,6 +379,7 @@ public class ClimbStageController : MonoBehaviour, IStageFlow
 
     private void SetStatus(string text)
     {
+        text = Loc.T(text);
         if (statusText != null && statusText.text != text) statusText.text = text;
         statusLabel = text;
     }
@@ -383,46 +388,21 @@ public class ClimbStageController : MonoBehaviour, IStageFlow
 
     private void OnGUI()
     {
+        NaWaBaGUI.Begin();
         if (!initialized) return;
-        EnsureStyles();
 
         if (statusText == null && handoff.Paused)
-            GUI.Label(new Rect(0, 20, Screen.width, 60), statusLabel, labelStyle);
+            NaWaBaGUI.Status(statusLabel);
 
         if (!cleared || resultLines == null) return;
 
-        float width = Mathf.Min(720f, Screen.width - 40f);
-        float height = 150f + resultLines.Length * 30f;
-        var panel = new Rect((Screen.width - width) / 2f, (Screen.height - height) / 2f, width, height);
-        GUI.Box(panel, GUIContent.none);
-        GUI.Box(panel, GUIContent.none); // darker backdrop
-        GUI.Label(new Rect(panel.x, panel.y + 14, width, 44), "ALL CLEAR!", titleStyle);
-        float y = panel.y + 66;
-        foreach (string line in resultLines)
+        switch (NaWaBaGUI.Result("ALL CLEAR!", RunRecord.DisplayLines()))
         {
-            GUI.Label(new Rect(panel.x + 24, y, width - 48, 28), line, lineStyle);
-            y += 30f;
+            case 1: StartNewGame(); break;
+            case 2: ReturnToLobby(); break;
         }
-        float buttonWidth = (width - 72f) / 2f;
-        if (GUI.Button(new Rect(panel.x + 24, panel.yMax - 62, buttonWidth, 44), "MAP (지도)", buttonStyle))
-            StartNewGame();
-        if (GUI.Button(new Rect(panel.x + 48 + buttonWidth, panel.yMax - 62, buttonWidth, 44), "LOBBY", buttonStyle))
-            ReturnToLobby();
     }
 
-    private void EnsureStyles()
-    {
-        if (titleStyle != null) return;
-        titleStyle = new GUIStyle(GUI.skin.label)
-            { fontSize = 34, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-        titleStyle.normal.textColor = new Color(1f, 0.85f, 0.2f);
-        lineStyle = new GUIStyle(GUI.skin.label) { fontSize = 19 };
-        lineStyle.normal.textColor = Color.white;
-        buttonStyle = new GUIStyle(GUI.skin.button) { fontSize = 18, fontStyle = FontStyle.Bold };
-        labelStyle = new GUIStyle(GUI.skin.label)
-            { fontSize = 28, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-        labelStyle.normal.textColor = Color.white;
-    }
 
     private T FindInScene<T>() where T : Component
     {

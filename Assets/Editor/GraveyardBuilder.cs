@@ -16,6 +16,8 @@ using UnityEngine;
 // be moved afterwards; running it again replaces "Graveyard (built)" (confirm + one Undo).
 public static class GraveyardBuilder
 {
+    private static int shadowCount;
+
     private const string ScenePath = "Assets/Scenes/Stage_Grave.unity";
     private const string SourceScenePath = "Assets/Scenes/Stage_Gate.unity";
     private const string StageListPath = "Assets/Resources/NaWaBaStages.asset";
@@ -125,6 +127,7 @@ public static class GraveyardBuilder
         Ghost(ghosts, "Ghost 5-3", Line(6f, 155f, -6f, 155f), false, 3f, 0.1f);
         SideGraves(props, 135f, 158f, random);
         Goal(marks, props, 160.5f);
+        ApplyNight(scene);
 
         Undo.CollapseUndoOperations(group);
         EditorSceneManager.MarkSceneDirty(scene);
@@ -135,6 +138,121 @@ public static class GraveyardBuilder
             "무덤 유령 길을 만들고 씬을 저장했습니다.\n" + ScenePath + "\n\n" +
             "· 유령 경로: Ghosts 아래 각 GraveGhost의 Points (씬에서 선택하면 경로가 선으로 보임)\n" +
             "· 유령 속도: 난이도 에셋의 Ghost Speed", "OK");
+    }
+
+    // ---------- night ----------
+
+    private const string NightLightsName = "Night Lights (built)";
+    private static readonly Color NightFog = new Color(0.035f, 0.04f, 0.075f);
+
+    // Only the look: the path, ghosts and checkpoints are left as they are (no rebuild needed).
+    [MenuItem("NaWaBa/무덤 밤 분위기 적용 (Stage_Grave)")]
+    private static void NightMenu()
+    {
+        if (EditorApplication.isPlaying) return;
+        var active = EditorSceneManager.GetActiveScene();
+        if (active.path != ScenePath)
+        {
+            if (!System.IO.File.Exists(ScenePath))
+            {
+                EditorUtility.DisplayDialog("NaWaBa", ScenePath + " 이 없습니다. 먼저 무덤 유령 길을 만드세요.", "OK");
+                return;
+            }
+            if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+            EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+        }
+        var scene = EditorSceneManager.GetActiveScene();
+        Undo.IncrementCurrentGroup();
+        int group = Undo.GetCurrentGroup();
+        Undo.SetCurrentGroupName("Graveyard Night");
+        ApplyNight(scene);
+        Undo.CollapseUndoOperations(group);
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+        EditorUtility.DisplayDialog("NaWaBa · 무덤",
+            "밤 분위기를 적용하고 씬을 저장했습니다.\n" +
+            "· 하늘·안개·달빛·주변광을 어둡게, 가로등·화로·유령에 불빛 추가\n" +
+            "· 불빛은 \"" + NightLightsName + "\" 아래 (다시 실행하면 그것만 다시 만듦)", "OK");
+    }
+
+    private static void ApplyNight(UnityEngine.SceneManagement.Scene scene)
+    {
+        // Moonlight, dark ambient, night fog; the camera clears to the fog colour (no day sky).
+        foreach (Light light in Object.FindObjectsByType<Light>(FindObjectsSortMode.None))
+            if (light.type == LightType.Directional)
+            {
+                Undo.RecordObject(light, "Graveyard Night");
+                Undo.RecordObject(light.transform, "Graveyard Night");
+                light.color = new Color(0.55f, 0.62f, 0.95f);
+                light.intensity = 0.4f;
+                light.transform.rotation = Quaternion.Euler(50f, -40f, 0f);
+            }
+        RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
+        RenderSettings.ambientLight = new Color(0.17f, 0.18f, 0.27f);
+        RenderSettings.fog = true;
+        RenderSettings.fogMode = FogMode.Exponential;
+        RenderSettings.fogDensity = 0.022f;
+        RenderSettings.fogColor = NightFog;
+        foreach (ClimbCameraController follow in Object.FindObjectsByType<ClimbCameraController>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            Camera camera = follow.GetComponent<Camera>();
+            if (camera == null) continue;
+            Undo.RecordObject(camera, "Graveyard Night");
+            camera.clearFlags = CameraClearFlags.SolidColor;
+            camera.backgroundColor = NightFog;
+        }
+
+        // Warm lamps on the light posts and fire baskets (positions read from the built path).
+        GameObject old = Find(scene, NightLightsName);
+        if (old != null) Undo.DestroyObjectImmediate(old);
+        GameObject built = Find(scene, RootName);
+        var lights = new GameObject(NightLightsName);
+        Undo.RegisterCreatedObjectUndo(lights, "Graveyard Night");
+        int lamps = 0;
+        if (built != null)
+        {
+            foreach (Transform t in built.GetComponentsInChildren<Transform>(true))
+            {
+                bool post = t.name.StartsWith("lightpost");
+                bool fire = t.name.StartsWith("fire-basket");
+                if (!post && !fire) continue;
+                if (!PrefabUtility.IsOutermostPrefabInstanceRoot(t.gameObject)) continue;
+                Renderer[] rs = t.GetComponentsInChildren<Renderer>();
+                if (rs.Length == 0) continue;
+                Bounds b = rs[0].bounds;
+                foreach (Renderer r in rs) b.Encapsulate(r.bounds);
+                var go = new GameObject((post ? "Lamp " : "Fire ") + t.name);
+                Undo.RegisterCreatedObjectUndo(go, "Graveyard Night");
+                go.transform.SetParent(lights.transform, false);
+                go.transform.position = new Vector3(b.center.x, post ? b.max.y - 0.25f : b.max.y + 0.3f, b.center.z);
+                Light l = go.AddComponent<Light>();
+                l.type = LightType.Point;
+                l.color = post ? new Color(1f, 0.8f, 0.5f) : new Color(1f, 0.55f, 0.25f);
+                l.range = post ? 9f : 7f;
+                l.intensity = post ? 2.2f : 2.6f;
+                l.shadows = LightShadows.None;
+                lamps++;
+            }
+
+            // A faint cold glow on every ghost, so they read in the dark from a distance.
+            foreach (GraveGhost ghost in built.GetComponentsInChildren<GraveGhost>(true))
+            {
+                Transform holder = new SerializedObject(ghost).FindProperty("visual").objectReferenceValue as Transform;
+                if (holder == null) holder = ghost.transform;
+                if (holder.Find("Ghost Glow") != null) continue;
+                var go = new GameObject("Ghost Glow");
+                Undo.RegisterCreatedObjectUndo(go, "Graveyard Night");
+                go.transform.SetParent(holder, false);
+                go.transform.localPosition = Vector3.up * 1.2f;
+                Light l = go.AddComponent<Light>();
+                l.type = LightType.Point;
+                l.color = new Color(0.55f, 0.8f, 1f);
+                l.range = 4.5f;
+                l.intensity = 1.6f;
+                l.shadows = LightShadows.None;
+            }
+        }
+        Debug.Log($"[Graveyard] night look applied: {lamps} lamps" + (built == null ? " (no \"" + RootName + "\" found)" : "") + ".");
     }
 
     // ---------- scene ----------
@@ -370,7 +488,9 @@ public static class GraveyardBuilder
             visual = model.transform;
         }
         // Dark disc on the ground = the area that catches the player (readable on video).
-        Box(go.transform, "Shadow (visual)", new Vector3(0f, 0.03f, 0f), new Vector3(1.3f, 0.02f, 1.3f), m.shadow, IgnoreRaycast, true, false)
+        // Each ghost's disc at its own height: two discs crossing in one plane would flicker.
+        float shadowY = 0.03f + 0.005f * (shadowCount++ % 4);
+        Box(go.transform, "Shadow (visual)", new Vector3(0f, shadowY, 0f), new Vector3(1.3f, 0.02f, 1.3f), m.shadow, IgnoreRaycast, true, false)
             .transform.localRotation = Quaternion.Euler(0f, 45f, 0f);
 
         var ghost = Undo.AddComponent<GraveGhost>(go);

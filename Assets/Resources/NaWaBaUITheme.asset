@@ -1,0 +1,17 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 8283268cd90c41b09ad0ecbcfa0a7231, type: 3}
+  m_Name: NaWaBaUITheme
+  m_EditorClassIdentifier: Assembly-CSharp::NaWaBaUITheme
+  font: {fileID: 12800000, guid: 2680490a906564c4db8392c38e93b34e, type: 3}
+  tmpFont: {fileID: 11400000, guid: 54de548db4453fd4dbaed0bacd837ce1, type: 2}
+  tmpOutlineMaterial: {fileID: 2100000, guid: 93e2f2b9458e39b428b2d5fb4c12d329, type: 2}

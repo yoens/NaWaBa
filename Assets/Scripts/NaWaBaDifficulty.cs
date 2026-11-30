@@ -73,6 +73,20 @@ public class NaWaBaDifficulty : ScriptableObject
     [Tooltip("Mirror rooms to solve (the rooms after these start already solved, doors open).")]
     [SerializeField, Range(1, 4)] private int mirrorRooms = 3;
 
+    [Header("숲 1 · 급류 타기")]
+    [Tooltip("Seconds to reach the finish gate (a fail restarts from the top with the whole time).")]
+    [SerializeField, Range(20f, 180f)] private float riverTimeLimit = 80f;
+    [Tooltip("Hits the boat can take; the last one breaks it (fail).")]
+    [SerializeField, Range(1, 10)] private int riverHull = 4;
+
+    [Header("숲 2 · 덩굴 협곡")]
+    [Tooltip("How close (m) the player must come to a vine for it to catch them.")]
+    [SerializeField, Range(0.5f, 2.5f)] private float vineGrabReach = 1.15f;
+
+    [Header("숲 3 · 유적 수로")]
+    [Tooltip("Water puzzles to solve (2 = first + last, 3 = + one middle, 4 = all). Skipped ones start solved.")]
+    [SerializeField, Range(2, 4)] private int aqueductSections = 3;
+
     public string DisplayName => displayName;
     public string WebLabel => webLabel;
     public int Order => order;
@@ -92,6 +106,10 @@ public class NaWaBaDifficulty : ScriptableObject
     public float CryptShowTime => cryptShowTime;
     public float CryptRunSpeed => cryptRunSpeed;
     public int MirrorRooms => mirrorRooms;
+    public float RiverTimeLimit => riverTimeLimit;
+    public int RiverHull => riverHull;
+    public float VineGrabReach => vineGrabReach;
+    public int AqueductSections => aqueductSections;
     public int MemoryRounds => memoryRounds;
     public int MemoryStartLength => memoryStartLength;
     public float MemoryShowStep => memoryShowStep;

@@ -13,8 +13,7 @@ public class LobbyCharacterSelector : MonoBehaviour
 
     private void Start()
     {
-        if (previewRoot == null ||
-            characterNameText == null ||
+        if (characterNameText == null ||
             characters == null ||
             characters.Length == 0)
         {
@@ -90,13 +89,14 @@ public class LobbyCharacterSelector : MonoBehaviour
             Destroy(currentPreview);
         }
 
-        currentPreview = Instantiate(
-            character.VisualPrefab,
-            previewRoot,
-            false);
-
-        currentPreview.transform.localPosition = Vector3.zero;
-        currentPreview.transform.localRotation = Quaternion.identity;
+        // The old standing preview, only when there is no walking player (lobby ship) to show it.
+        if (previewRoot != null && previewRoot.gameObject.activeInHierarchy &&
+            FindFirstObjectByType<PlayerCharacterVisual>() == null)
+        {
+            currentPreview = Instantiate(character.VisualPrefab, previewRoot, false);
+            currentPreview.transform.localPosition = Vector3.zero;
+            currentPreview.transform.localRotation = Quaternion.identity;
+        }
 
         characterNameText.text = character.DisplayName;
         GameSession.SelectCharacter(character);

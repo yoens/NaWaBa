@@ -119,6 +119,8 @@ public static class MirrorCaveBuilder
         cache.Clear();
         openCache.Clear();
         boundsCache.Clear();
+        floorSpots.Clear();
+        floorGroup = 0;
 
         GameObject gravestone = Kit(GraveyardFolder, "gravestone-cross");
         propScale = gravestone != null ? 1.2f / Mathf.Max(0.01f, Measure(gravestone).size.y) : 1f;
@@ -154,10 +156,13 @@ public static class MirrorCaveBuilder
         // The way up: stairs behind the last room's door, then the treasure room on top.
         Vector3 last = new Vector3(0f, 0f, RoomStep * (Puzzles.Length - 1));
         Vector3 stairsAt = last + Z * (14f * Wide);
+        floorGroup = -1;   // the stairs keep their own steps
         GameObject stairs = Solid(Tile(pieces, "stairs", stairsAt, -Z));
         float top = TopHeight(stairs, root.transform.TransformPoint(stairsAt + Z * (3.4f * Wide)));
         Vector3 treasureAt = last + new Vector3(0f, top, 24f * Wide);
+        floorGroup = 1;
         Room(pieces, deco, "room-small", treasureAt, new[] { -Z }, "Treasure Room");
+        FlatFloors(t, pieces);
         Lamp(lights, stairsAt + Vector3.up * (top * 0.5f + 2.5f), 10f, 1.6f);
         MirrorTreasure treasure = BuildTreasure(t, treasureAt, mats, lights, deco);
 
@@ -221,7 +226,8 @@ public static class MirrorCaveBuilder
 
         MirrorSource source = Source(r, Edge(p.sourceSide, p.sourceIndex), Inward(p.sourceSide), mats, lights);
         MirrorTarget target = Crystal(r, Edge(p.targetSide, p.targetIndex), -Inward(p.targetSide), mats);
-        GameObject plate = Plate(r, C(-1, -1), mats);
+        // Beside the entrance (south side, one cell left of the doorway): seen as soon as you come in.
+        GameObject plate = Plate(r, C((Size - 1) / 2 - 1, -1), mats);
 
         // Door at the exit opening (+Z wall); it sinks when the room is solved.
         GameObject door = Door(r, new Vector3(0f, 0f, 10f * Wide));
@@ -282,6 +288,7 @@ public static class MirrorCaveBuilder
     {
         GameObject prefab = Kit(GraveyardFolder, "pillar-square") ?? Kit(GraveyardFolder, "pillar-large");
         GameObject pillar;
+        Vector2 footprint;
         if (prefab != null)
         {
             Bounds b = Measure(prefab);
@@ -291,16 +298,20 @@ public static class MirrorCaveBuilder
             holder.transform.localPosition = CellCenter(c);
             Place(holder.transform, prefab, Vector3.zero, 0f, scale);
             pillar = holder;
+            footprint = new Vector2(b.size.x * scale, b.size.z * scale);
         }
         else
         {
             pillar = New($"Pillar {c.x},{c.y}", parent);
             pillar.transform.localPosition = CellCenter(c);
             Box("Stone", pillar.transform, Vector3.up * 1.2f, new Vector3(1.2f, 2.4f, 1.2f), mats.stand);
+            footprint = new Vector2(1.2f, 1.2f);
         }
+        // The collider matches what is seen (a wider box felt like an invisible wall and closed
+        // the gap between neighbouring cells). The light is stopped by the cell, not the collider.
         var box = pillar.AddComponent<BoxCollider>();
         box.center = Vector3.up * 1.3f;
-        box.size = new Vector3(1.5f, 2.6f, 1.5f);
+        box.size = new Vector3(Mathf.Clamp(footprint.x, 0.6f, 1.5f), 2.6f, Mathf.Clamp(footprint.y, 0.6f, 1.5f));
         pillar.layer = GroundLayer;
         pillar.AddComponent<MirrorBlock>();
     }
@@ -320,9 +331,10 @@ public static class MirrorCaveBuilder
         Box("Frame L", pane, new Vector3(-0.89f, 1.2f, 0f), new Vector3(0.08f, 1.76f, 0.1f), mats.frame);
         Box("Frame R", pane, new Vector3(0.89f, 1.2f, 0f), new Vector3(0.08f, 1.76f, 0.1f), mats.frame);
         Box("Post", go.transform, new Vector3(0f, 0.35f, 0f), new Vector3(0.2f, 0.4f, 0.2f), mats.frame);
+        // Same footprint as the stand / the turned glass (about 1.3 m), no invisible margin.
         var box = go.AddComponent<BoxCollider>();
         box.center = Vector3.up * 1.5f;
-        box.size = new Vector3(1.5f, 3f, 1.5f);
+        box.size = new Vector3(1.3f, 3f, 1.3f);
         var body = go.AddComponent<Rigidbody>();
         body.isKinematic = true;
         body.interpolation = RigidbodyInterpolation.None;
@@ -404,12 +416,27 @@ public static class MirrorCaveBuilder
         var go = New("Reset Plate", room);
         go.transform.localPosition = CellCenter(c);
         go.layer = IgnoreRaycastLayer;
-        GameObject disc = Shape(PrimitiveType.Cylinder, "Plate", go.transform, Vector3.up * 0.03f, new Vector3(1.5f, 0.03f, 1.5f), mats.plate);
-        disc.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        // A glowing ring + plate, a short lit post against the wall behind it and a blue light,
+        // so it reads as "something to step on" from across the room.
+        GameObject rim = Shape(PrimitiveType.Cylinder, "Rim", go.transform, Vector3.up * 0.03f, new Vector3(2f, 0.03f, 2f), mats.plateMark);
+        GameObject disc = Shape(PrimitiveType.Cylinder, "Plate", go.transform, Vector3.up * 0.07f, new Vector3(1.6f, 0.04f, 1.6f), mats.plate);
+        Vector3 back = Vector3.back * (Cell * 0.5f - 0.2f);
+        GameObject post = Shape(PrimitiveType.Cylinder, "Post", go.transform, back + Vector3.up * 0.8f, new Vector3(0.18f, 0.8f, 0.18f), mats.plateMark);
+        GameObject knob = Shape(PrimitiveType.Sphere, "Knob", go.transform, back + Vector3.up * 1.7f, Vector3.one * 0.4f, mats.plateMark);
+        foreach (GameObject m in new[] { rim, disc, post, knob })
+            m.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        var lightGo = New("Glow", go.transform);
+        lightGo.transform.localPosition = Vector3.up * 1.2f;
+        Light light = lightGo.AddComponent<Light>();
+        light.type = LightType.Point;
+        light.color = new Color(0.3f, 0.55f, 1f);
+        light.range = 5f;
+        light.intensity = 2.2f;
+        light.shadows = LightShadows.None;
         var box = go.AddComponent<BoxCollider>();
         box.isTrigger = true;
         box.center = Vector3.up * 0.6f;
-        box.size = new Vector3(1.5f, 1.2f, 1.5f);
+        box.size = new Vector3(1.6f, 1.2f, 1.6f);
         go.AddComponent<MirrorResetPlate>();
         return go;
     }
@@ -449,7 +476,8 @@ public static class MirrorCaveBuilder
             sb.center = Vector3.up * 0.55f;
             sb.size = new Vector3(1.4f, 1.1f, 1f);
         }
-        Box("Pedestal", go.transform, new Vector3(0f, -0.05f, 0f), new Vector3(2.4f, 0.1f, 2.4f), mats.frame);
+        // Top 1.5 cm above the floor: level with it, the two faces flicker (z-fighting).
+        Box("Pedestal", go.transform, new Vector3(0f, -0.035f, 0f), new Vector3(2.4f, 0.1f, 2.4f), mats.frame);
 
         GameObject coin = Kit(PlatformerFolder, "coin-gold");
         if (coin != null)
@@ -495,7 +523,7 @@ public static class MirrorCaveBuilder
 
     private class Mats
     {
-        public readonly Material glass, stand, frame, beam, source, crystalLit, crystalIdle, plate, mark;
+        public readonly Material glass, stand, frame, beam, source, crystalLit, crystalIdle, plate, plateMark, mark;
 
         public Mats()
         {
@@ -506,6 +534,7 @@ public static class MirrorCaveBuilder
             crystalIdle = Lit("MirrorCrystalIdleGlow", new Color(0.35f, 0.7f, 0.85f), 0f, 0.7f, new Color(0.08f, 0.35f, 0.5f));
             mark = Unlit("MirrorTargetMark", new Color(0.35f, 0.95f, 1f));
             plate = Lit("MirrorResetPlate", new Color(0.2f, 0.6f, 0.9f), 0f, 0.4f, new Color(0.1f, 0.4f, 0.8f));
+            plateMark = Unlit("MirrorResetMark", new Color(0.35f, 0.6f, 1f));
             beam = Unlit("MirrorBeam", new Color(1f, 0.93f, 0.62f));
             source = Unlit("MirrorSourceGlow", new Color(1f, 0.97f, 0.85f));
         }
@@ -701,7 +730,75 @@ public static class MirrorCaveBuilder
         GameObject prefab = Kit(CaveFolder, name);
         if (prefab == null) return null;
         float yaw = YawFor(prefab, open, exact: true);
+        RecordFloor(prefab, center, yaw);
         return Place(parent, prefab, center, yaw, Spread);
+    }
+
+    // ---------- flat walking floor ----------
+    // The cave floor meshes are slightly uneven and every tile has seams; the player's box
+    // collider catches on them, loses ground contact for a moment and plays the fall animation.
+    // So each floor gets one flat invisible box (Ground layer) at the floor height measured by
+    // rays; the cave meshes stay for the walls and the looks.
+
+    // The walk level is the median floor height: dips and seams are filled, and the stairs
+    // (which keep their mesh) meet the box without a ledge.
+    private static readonly List<(Vector3 center, Vector3 size, int group)> floorSpots = new List<(Vector3, Vector3, int)>();
+    private static int floorGroup;
+
+    private static void RecordFloor(GameObject prefab, Vector3 center, float yaw)
+    {
+        if (floorGroup < 0) return;
+        Vector3 size = Vector3.Scale(Measure(prefab).size, Spread);
+        if (Mathf.Abs(Mathf.DeltaAngle(yaw, 90f)) < 1f || Mathf.Abs(Mathf.DeltaAngle(yaw, 270f)) < 1f)
+            size = new Vector3(size.z, size.y, size.x);
+        floorSpots.Add((center, size, floorGroup));
+    }
+
+    private static void FlatFloors(Transform root, Transform pieces)
+    {
+        Physics.SyncTransforms();
+        Transform holder = New("Flat Floor (walk)", pieces).transform;
+        foreach (int group in floorSpots.Select(f => f.group).Distinct())
+        {
+            var spots = floorSpots.Where(f => f.group == group).ToList();
+            var heights = new List<float>();
+            foreach (var (center, size, _) in spots)
+                for (float x = -size.x * 0.4f; x <= size.x * 0.4f; x += 0.5f)
+                    for (float z = -size.z * 0.4f; z <= size.z * 0.4f; z += 0.5f)
+                    {
+                        Vector3 local = center + new Vector3(x, 2f, z);
+                        Vector3 from = root.TransformPoint(local);
+                        float best = float.NegativeInfinity;
+                        foreach (RaycastHit hit in Physics.RaycastAll(from, -root.up, 4f, 1 << GroundLayer, QueryTriggerInteraction.Ignore))
+                        {
+                            Transform hitT = hit.collider.transform;
+                            if (!hitT.IsChildOf(pieces) || hitT.IsChildOf(holder)) continue;
+                            best = Mathf.Max(best, root.InverseTransformPoint(hit.point).y);
+                        }
+                        if (!float.IsNegativeInfinity(best)) heights.Add(best - center.y);
+                    }
+            if (heights.Count == 0)
+            {
+                Debug.LogWarning($"[Mirror] flat floor {group}: no floor found under the cave pieces; skipped.");
+                continue;
+            }
+            heights.Sort();
+            float median = heights[heights.Count / 2];
+            float level = median;
+            float low = heights.Where(h => h >= median - 1f).Min();
+            float high = heights.Where(h => h <= median + 0.3f).Max();
+            Debug.Log($"[Mirror] flat floor {group}: mesh floor {low:0.###} .. {high:0.###} m (median {median:0.###}), " +
+                      $"walk level {level:0.###} m, {heights.Count} samples." +
+                      (high - level > 0.05f ? " Bumps above the walk level stay in the mesh." : ""));
+            foreach (var (center, size, _) in spots)
+            {
+                var go = New("Floor", holder);
+                go.layer = GroundLayer;
+                go.transform.localPosition = new Vector3(center.x, center.y + level - 0.25f, center.z);
+                var box = go.AddComponent<BoxCollider>();
+                box.size = new Vector3(size.x, 0.5f, size.z);
+            }
+        }
     }
 
     // A room with the given sides open; every other opening is shut with a rock gate.
@@ -710,6 +807,7 @@ public static class MirrorCaveBuilder
         GameObject prefab = Kit(CaveFolder, name);
         if (prefab == null) return;
         float yaw = YawFor(prefab, keepOpen, exact: false);
+        RecordFloor(prefab, center, yaw);
         GameObject room = Solid(Place(parent, prefab, center, yaw, Spread));
         room.name = label;
         Bounds b = Measure(prefab);
@@ -728,7 +826,8 @@ public static class MirrorCaveBuilder
             if (keepOpen.Any(e => Vector3.Dot(dir, e) > 0.9f)) continue;
             bool sideAlongX = Mathf.Abs(dir.z) > 0.5f;
             float rockYaw = sideAlongX == rockAlongX ? 0f : 90f;
-            GameObject shut = Solid(Place(deco, rock, center + dir * (half - rockHalf), rockYaw, Spread));
+            // 1.2 cm up: the rock's flat base would lie in the room floor's plane (flicker).
+            GameObject shut = Solid(Place(deco, rock, center + dir * (half - rockHalf) + Vector3.up * 0.012f, rockYaw, Spread));
             shut.name = "Shut " + label;
         }
     }

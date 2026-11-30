@@ -24,6 +24,15 @@ public class StageIntroCamera : MonoBehaviour
 
     public bool IsPlaying { get; private set; }
 
+    // Camera height / distance behind for the next Play, and its longest duration (the forest
+    // rapids fly higher over the water than the castle courses).
+    public void SetShot(float shotHeight, float shotBack, float maxSeconds)
+    {
+        height = shotHeight;
+        backDistance = shotBack;
+        durationRange.y = Mathf.Max(durationRange.x, maxSeconds);
+    }
+
     // route: points from the goal (first) to the player (last), at ground height.
     public void Play(IList<Vector3> route, ClimbCameraController followCamera, Action onFinished)
     {

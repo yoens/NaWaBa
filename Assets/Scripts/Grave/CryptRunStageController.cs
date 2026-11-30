@@ -38,6 +38,8 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
     [Header("Camera (first person = the player's eyes, the body is hidden)")]
     [SerializeField] private CameraView cameraView = CameraView.FirstPerson;
     [SerializeField] private float eyeHeight = 1.55f;
+    [Tooltip("First person: how far in front of the body's centre the eyes sit (clear of the head).")]
+    [SerializeField, Range(0f, 1.5f)] private float eyeForward = 0.6f;
     [SerializeField, Range(-10f, 40f)] private float lookDownRunning = 6f;   // degrees
     [SerializeField, Range(0f, 80f)] private float lookDownFalling = 45f;    // looks down while dropping
     [Tooltip("LowChase only: close behind the shoulder, below the wall tops.")]
@@ -84,8 +86,7 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
     private string nextScene = "";
     private string[] resultLines;
     private string statusLabel = "";
-    private GUIStyle titleStyle, lineStyle, buttonStyle, labelStyle, smallStyle;
-    private Texture2D arrowTexture, whiteTexture;
+    private Texture2D arrowTexture;
 
     private bool IsSinglePlayer => GameSession.Mode == GameMode.SinglePlayer;
 
@@ -166,6 +167,7 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
             }
         }
         if (!usesPersistentGateway) inputRouter.UseLocalInput();
+        StageChapter.Arrive("무덤 2 · 지하 갈림길", "무덤 아래로", "화살표 순서를 기억하고 갈림길마다 좌우를 골라 아래로.");
 
         // The player is moved along the path by this script: physics off, own chase camera.
         actor.Frozen = true;
@@ -189,6 +191,11 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
         }
         picks = new int[sequence.Length];
         BeginTry();
+    }
+
+    private void Start()
+    {
+        if (initialized && isActiveAndEnabled) HideBody(cameraView == CameraView.FirstPerson);
     }
 
     private void OnDisable()
@@ -219,7 +226,6 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
     private void OnDestroy()
     {
         if (arrowTexture != null) Destroy(arrowTexture);
-        if (whiteTexture != null) Destroy(whiteTexture);
     }
 
     public void PrepareToLeave() => enabled = false;
@@ -282,7 +288,7 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
             case State.Running:
                 ReadChoice();
                 Advance(dt);
-                if (state == State.Running) SetStatus($"FORK {Mathf.Min(forkIndex + 1, sequence.Length)}/{sequence.Length}");
+                if (state == State.Running) SetStatus(Loc.F("FORK {0}/{1}", Mathf.Min(forkIndex + 1, sequence.Length), sequence.Length));
                 break;
             case State.Failed:
                 timer -= dt;
@@ -293,7 +299,7 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
             case State.Advancing:
                 advanceLeft -= dt;
                 actor.ScriptedVelocity = Vector3.zero;
-                SetStatus(advanceLeft > 0f ? $"CLEAR!\nNEXT STAGE IN {Mathf.CeilToInt(advanceLeft)}" : "LOADING...");
+                SetStatus(advanceLeft > 0f ? Loc.F("CLEAR!\nNEXT STAGE IN {0}", Mathf.CeilToInt(advanceLeft)) : "LOADING...");
                 if (advanceLeft <= 0f && !StageSceneLoader.IsLoading &&
                     !StageSceneLoader.Load(nextScene, this, this, carryControl: true))
                     FinishRun(RunRecord.Current(gateway));
@@ -434,6 +440,7 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
         {
             state = State.Advancing;
             advanceLeft = nextStageDelay;
+            StageChapter.Continue("가장 깊은 곳 — 빛이 새어 드는 거울 동굴이 나타났다", nextStageDelay);
             if (usesPersistentGateway)
                 gateway.ReportRunEvent("stage_cleared", $"{player.Name}님이 {stageName} 클리어! 다음 스테이지로 이동합니다");
             return;
@@ -447,6 +454,7 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
         state = State.Finished;
         RunRecord.Finish();
         resultLines = RunRecord.SummaryLines();
+        StageSceneLoader.ResultShowing = true;
         Debug.Log("[Crypt] REGION CLEAR, last: " + player.Name, this);
         if (usesPersistentGateway)
         {
@@ -477,12 +485,15 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
     }
 
     // First person: the body still casts its shadow but is not drawn (it would fill the view).
+    // Called again from Start: the character model (PlayerCharacterVisual) is created in its own
+    // Awake, which runs after this controller's OnEnable (execution order -100).
     private void HideBody(bool hide)
     {
-        if (hide && hiddenBody.Count == 0 && actor != null)
+        if (hide && actor != null)
         {
             foreach (Renderer r in actor.GetComponentsInChildren<Renderer>(true))
             {
+                if (hiddenBody.Exists(h => h.renderer == r)) continue;
                 hiddenBody.Add((r, r.shadowCastingMode));
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly;
             }
@@ -507,7 +518,7 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
         forward.Normalize();
         rotation = Quaternion.LookRotation(forward, Vector3.up) * Quaternion.Euler(pitch, 0f, 0f);
         position = cameraView == CameraView.FirstPerson
-            ? t.position + Vector3.up * eyeHeight + forward * 0.15f
+            ? t.position + Vector3.up * eyeHeight + forward * eyeForward
             : t.position - forward * chaseBack + Vector3.up * chaseUp;
     }
 
@@ -574,120 +585,96 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
 
     private void SetStatus(string text)
     {
+        text = Loc.T(text);
         statusLabel = text;
         if (statusText != null && statusText.text != text) statusText.text = text;
     }
 
     private void OnGUI()
     {
+        NaWaBaGUI.Begin();
         if (!initialized) return;
-        EnsureStyles();
+        EnsureArrow();
         if (statusText == null && !string.IsNullOrEmpty(statusLabel))
-            GUI.Label(new Rect(0, 20, Screen.width, 70), statusLabel, labelStyle);
+            NaWaBaGUI.Status(statusLabel);
 
         bool paused = handoff.Paused && state != State.Finished && state != State.Advancing;
         if (!paused && state == State.Memory) DrawSequence();
         else if (state == State.Running || state == State.Failed || paused) DrawProgress();
-        if (state == State.Failed) DrawFailBanner();
-        if (state == State.Finished && resultLines != null) DrawResult();
+        if (state == State.Failed)
+            NaWaBaGUI.Banner(Loc.T(failedAtWall ? "NO TURN!" : "BLOCKED!") + "  ·  " + Loc.T("BACK TO THE START"), UITone.Danger, NaWaBaGUI.H * 0.42f);
+        if (state == State.Finished && resultLines != null)
+        {
+            switch (NaWaBaGUI.Result("REGION CLEAR!", RunRecord.DisplayLines()))
+            {
+                case 1: StageSceneLoader.LoadMap(this, this, newGameSceneName); break;
+                case 2: StageSceneLoader.Load(lobbySceneName, this, this); break;
+            }
+        }
     }
 
     // The whole row of arrows with a countdown bar.
     private void DrawSequence()
     {
+        float w = NaWaBaGUI.W;
         int n = sequence.Length;
-        float size = Mathf.Clamp((Screen.width - 80f) / Mathf.Max(1, n) - 10f, 36f, 96f);
+        float size = Mathf.Clamp((w - 80f) / Mathf.Max(1, n) - 10f, 36f, 96f);
         float rowWidth = n * (size + 10f) - 10f;
-        float x = (Screen.width - rowWidth) / 2f;
-        float y = Screen.height * 0.38f;
-        var panel = new Rect(x - 24f, y - 70f, rowWidth + 48f, size + 130f);
-        GUI.Box(panel, GUIContent.none);
-        GUI.Box(panel, GUIContent.none);
-        GUI.Label(new Rect(panel.x, panel.y + 8f, panel.width, 50f), "REMEMBER!  (기억하세요)", titleStyle);
+        float x = (w - rowWidth) / 2f;
+        float y = NaWaBaGUI.H * 0.38f;
+        var panel = new Rect(x - 30f, y - 40f, rowWidth + 60f, size + 110f);
+        NaWaBaGUI.Panel(panel);
+        var ribbon = new Rect((w - 420f) / 2f, panel.y - 38f, 420f, 66f);
+        NaWaBaGUI.Panel(ribbon, UITone.Accent);
+        NaWaBaGUI.Label(new Rect(ribbon.x, ribbon.y, ribbon.width, ribbon.height - NaWaBaUIArt.Depth), Loc.T("REMEMBER!"), 28, Color.white);
         for (int i = 0; i < n; i++)
         {
             var cell = new Rect(x + i * (size + 10f), y, size, size);
-            DrawCell(cell, new Color(0.12f, 0.12f, 0.16f, 0.95f));
-            DrawArrow(cell, sequence[i], new Color(1f, 0.85f, 0.3f));
-            GUI.Label(new Rect(cell.x, cell.yMax + 2f, size, 22f), (i + 1).ToString(), smallStyle);
+            NaWaBaGUI.Panel(cell, UITone.Inset);
+            DrawArrow(cell, sequence[i], NaWaBaUIArt.Gold);
+            NaWaBaGUI.Label(new Rect(cell.x, cell.yMax + 2f, size, 22f), (i + 1).ToString(), 16, NaWaBaUIArt.SubText);
         }
         float left = Mathf.Clamp01(timer / Mathf.Max(0.01f, showTime));
-        var bar = new Rect(x, y + size + 30f, rowWidth, 10f);
-        DrawCell(bar, new Color(0.2f, 0.2f, 0.25f, 0.9f));
-        DrawCell(new Rect(bar.x, bar.y, bar.width * left, bar.height), new Color(1f, 0.85f, 0.3f));
+        var bar = new Rect(x, y + size + 32f, rowWidth, 10f);
+        NaWaBaGUI.Fill(bar, new Color(0.06f, 0.08f, 0.12f, 0.95f));
+        NaWaBaGUI.Fill(new Rect(bar.x, bar.y, bar.width * left, bar.height), NaWaBaUIArt.Gold);
     }
 
     // Small row at the top: passed forks green, the current one shows the held choice.
     private void DrawProgress()
     {
+        float w = NaWaBaGUI.W;
         int n = sequence.Length;
-        const float size = 34f;
+        const float size = 38f;
         float rowWidth = n * (size + 6f) - 6f;
-        float x = (Screen.width - rowWidth) / 2f, y = 96f;
+        float x = (w - rowWidth) / 2f, y = 96f;
+        NaWaBaGUI.Panel(new Rect(x - 14f, y - 10f, rowWidth + 28f, size + 26f));
         for (int i = 0; i < n; i++)
         {
             var cell = new Rect(x + i * (size + 6f), y, size, size);
             bool passed = i < forkIndex;
             bool current = i == forkIndex && state == State.Running && leg == Leg.ToFork;
             bool failedHere = state == State.Failed && i == forkIndex;
-            Color back = passed ? new Color(0.15f, 0.55f, 0.25f, 0.95f)
-                : failedHere ? new Color(0.7f, 0.15f, 0.15f, 0.95f)
-                : current ? new Color(0.35f, 0.35f, 0.45f, 0.95f)
-                : new Color(0.1f, 0.1f, 0.13f, 0.85f);
-            DrawCell(cell, back);
+            UITone tone = passed ? UITone.Success : failedHere ? UITone.Danger : current ? UITone.Neutral : UITone.Inset;
+            NaWaBaGUI.Panel(cell, tone);
             if (passed) DrawArrow(cell, picks[i], Color.white);
             else if (failedHere && picks[i] != 0) DrawArrow(cell, picks[i], Color.white);
-            else GUI.Label(cell, "?", smallStyle);
+            else NaWaBaGUI.Label(new Rect(cell.x, cell.y, cell.width, cell.height - 4f), "?", 18, NaWaBaUIArt.SubText);
         }
 
         // Big indicator of the held direction for the next fork.
         if (state != State.Running || leg == Leg.ToFail) return;
-        float big = 70f;
-        var spot = new Rect((Screen.width - big) / 2f, Screen.height - big - 40f, big, big);
-        DrawCell(spot, new Color(0f, 0f, 0f, 0.45f));
-        if (choice != 0) DrawArrow(spot, choice, new Color(1f, 0.85f, 0.3f));
-        else GUI.Label(spot, "?", titleStyle);
-    }
-
-    private void DrawFailBanner()
-    {
-        var banner = new Rect(0f, Screen.height * 0.42f, Screen.width, 60f);
-        DrawCell(banner, new Color(0.35f, 0f, 0f, 0.7f));
-        GUI.Label(banner, failedAtWall ? "NO TURN! · 처음부터 다시" : "BLOCKED! · 처음부터 다시", titleStyle);
-    }
-
-    private void DrawResult()
-    {
-        float width = Mathf.Min(720f, Screen.width - 40f);
-        float height = 150f + resultLines.Length * 30f;
-        var panel = new Rect((Screen.width - width) / 2f, (Screen.height - height) / 2f, width, height);
-        GUI.Box(panel, GUIContent.none);
-        GUI.Box(panel, GUIContent.none);
-        GUI.Label(new Rect(panel.x, panel.y + 14, width, 44), "REGION CLEAR!", titleStyle);
-        float y = panel.y + 66;
-        foreach (string line in resultLines)
-        {
-            GUI.Label(new Rect(panel.x + 24, y, width - 48, 28), line, lineStyle);
-            y += 30f;
-        }
-        float buttonWidth = (width - 72f) / 2f;
-        if (GUI.Button(new Rect(panel.x + 24, panel.yMax - 62, buttonWidth, 44), "MAP (지도)", buttonStyle))
-            StageSceneLoader.LoadMap(this, this, newGameSceneName);
-        if (GUI.Button(new Rect(panel.x + 48 + buttonWidth, panel.yMax - 62, buttonWidth, 44), "LOBBY", buttonStyle))
-            StageSceneLoader.Load(lobbySceneName, this, this);
-    }
-
-    private void DrawCell(Rect rect, Color color)
-    {
-        Color old = GUI.color;
-        GUI.color = color;
-        GUI.DrawTexture(rect, whiteTexture);
-        GUI.color = old;
+        float big = 80f;
+        var spot = new Rect((w - big) / 2f, NaWaBaGUI.H - big - 40f, big, big);
+        NaWaBaGUI.Panel(spot);
+        if (choice != 0) DrawArrow(spot, choice, NaWaBaUIArt.Gold);
+        else NaWaBaGUI.Label(new Rect(spot.x, spot.y, spot.width, spot.height - 4f), "?", 32, NaWaBaUIArt.Gold);
     }
 
     private void DrawArrow(Rect cell, int side, Color color)
     {
-        Rect inner = new Rect(cell.x + cell.width * 0.15f, cell.y + cell.height * 0.15f, cell.width * 0.7f, cell.height * 0.7f);
+        if (Event.current.type != EventType.Repaint) return;
+        Rect inner = new Rect(cell.x + cell.width * 0.18f, cell.y + cell.height * 0.15f, cell.width * 0.64f, cell.height * 0.64f);
         Color old = GUI.color;
         GUI.color = color;
         // The texture points right; flip it for left.
@@ -695,23 +682,9 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
         GUI.color = old;
     }
 
-    private void EnsureStyles()
+    private void EnsureArrow()
     {
-        if (titleStyle != null) return;
-        titleStyle = new GUIStyle(GUI.skin.label) { fontSize = 32, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-        titleStyle.normal.textColor = new Color(1f, 0.85f, 0.2f);
-        lineStyle = new GUIStyle(GUI.skin.label) { fontSize = 19 };
-        lineStyle.normal.textColor = Color.white;
-        buttonStyle = new GUIStyle(GUI.skin.button) { fontSize = 18, fontStyle = FontStyle.Bold };
-        labelStyle = new GUIStyle(GUI.skin.label) { fontSize = 28, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-        labelStyle.normal.textColor = Color.white;
-        smallStyle = new GUIStyle(GUI.skin.label) { fontSize = 16, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-        smallStyle.normal.textColor = new Color(0.85f, 0.85f, 0.9f);
-
-        whiteTexture = new Texture2D(1, 1) { hideFlags = HideFlags.HideAndDontSave };
-        whiteTexture.SetPixel(0, 0, Color.white);
-        whiteTexture.Apply();
-
+        if (arrowTexture != null) return;
         // Arrow pointing right: a shaft and a head, white on transparent.
         const int s = 64;
         arrowTexture = new Texture2D(s, s, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave, wrapMode = TextureWrapMode.Clamp };

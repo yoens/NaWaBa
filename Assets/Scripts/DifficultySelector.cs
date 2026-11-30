@@ -30,12 +30,16 @@ public class DifficultySelector : MonoBehaviour
 
     private void OnEnable()
     {
+        Loc.Changed += Refresh;
+        GameSession.Changed += Refresh;
         if (button != null) button.onClick.AddListener(Next);
         Refresh();
     }
 
     private void OnDisable()
     {
+        Loc.Changed -= Refresh;
+        GameSession.Changed -= Refresh;
         if (button != null) button.onClick.RemoveListener(Next);
     }
 
@@ -51,6 +55,6 @@ public class DifficultySelector : MonoBehaviour
         if (!enabled || presets == null || presets.Length == 0) return;
         if (System.Array.IndexOf(presets, GameSession.Difficulty) < 0)
             GameSession.SelectDifficulty(presets[0]);
-        if (label != null) label.text = "DIFFICULTY: " + GameSession.Difficulty.DisplayName;
+        if (label != null) label.text = Loc.F("LEVEL: {0}", Loc.T(GameSession.Difficulty.DisplayName));
     }
 }

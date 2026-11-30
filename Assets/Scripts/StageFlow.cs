@@ -13,6 +13,10 @@ public static class StageSceneLoader
     private static bool loading;
     public static bool IsLoading => loading;
 
+    // A result screen (REGION CLEAR: MAP / LOBBY buttons) is showing: the follow camera frees the
+    // mouse and stops locking it on clicks, so the buttons can be clicked. Cleared by any load.
+    public static bool ResultShowing { get; set; }
+
     // ---------- stage order (Resources/NaWaBaStages) ----------
 
     // First stage of a new run. Falls back to the given scene when there is no stage list.
@@ -75,6 +79,9 @@ public static class StageSceneLoader
         }
 
         loading = true;
+        // The result screen's IMGUI buttons (MAP / LOBBY) have no sound of their own.
+        if (ResultShowing) NaWaBaAudio.Play(NaWaBaSfx.UiClick);
+        ResultShowing = false;
         if (carryControl && GameSession.Mode == GameMode.Multiplayer)
         {
             RemoteInputGateway gateway = MultiplayerHostSession.Instance != null
@@ -103,5 +110,6 @@ public static class StageSceneLoader
     private static void ResetStatics()
     {
         loading = false;
+        ResultShowing = false;
     }
 }

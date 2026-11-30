@@ -51,6 +51,9 @@ public class SnowSlope : MonoBehaviour
 
     [Header("Kenney look (optional)")]
     [SerializeField] private GameObject groundTilePrefab;           // e.g. block-snow-large
+    [Tooltip("Lay the Kenney snow blocks over the walking floor (start pad, slope, summit). Off = one smooth " +
+             "snow surface: the blocks' edges showed as a grid of squares (2026-11-29, user choice).")]
+    [SerializeField] private bool groundTiles;
     [SerializeField, Min(1f)] private float groundTileSize = 2.5f;
     [SerializeField] private GameObject wallBlockPrefab;            // e.g. block-snow
     [SerializeField] private GameObject[] treePrefabs;              // side trees
@@ -422,11 +425,11 @@ public class SnowSlope : MonoBehaviour
         float wallX = laneWidth * 0.5f + 0.25f;
         float padBack = -padDepth * 0.5f;
         float rise = Rise;
-        bool tiles = groundTilePrefab != null;
+        bool tiles = groundTiles && groundTilePrefab != null;
 
         // Start pad (y 0) and summit plateau (y = rise): flat boxes.
         GameObject pad = Box("StartPad", new Vector3(0f, -1.5f, (padBack + SlopeStartZ) * 0.5f),
-            new Vector3(totalWidth, 3f, padDepth), Quaternion.identity, padColor, groundLayer);
+            new Vector3(totalWidth, 3f, padDepth), Quaternion.identity, tiles ? padColor : snowColor, groundLayer);
         GameObject summit = Box("Summit", new Vector3(0f, rise - 1.5f, SummitZ + summitDepth * 0.5f),
             new Vector3(totalWidth, 3f, summitDepth), Quaternion.identity, snowColor, groundLayer);
 
@@ -648,7 +651,7 @@ public class SnowSlope : MonoBehaviour
         for (int iz = 0; iz < countZ; iz++)
         {
             Vector3 top = new Vector3(-halfWidth + sizeX * (ix + 0.5f), height, zFrom + sizeZ * (iz + 0.5f));
-            Tile(top, Vector3.up, Quaternion.identity, sizeX, sizeZ);
+            Tile(top, Vector3.up, Quaternion.identity, sizeX, sizeZ, (ix + iz) & 1);
         }
     }
 
@@ -663,17 +666,21 @@ public class SnowSlope : MonoBehaviour
         for (int i = 0; i < countS; i++)
         {
             Vector3 top = start + new Vector3(-halfWidth + sizeX * (ix + 0.5f), 0f, 0f) + up * (sizeS * (i + 0.5f));
-            Tile(top, normal, tilt, sizeX, sizeS);
+            Tile(top, normal, tilt, sizeX, sizeS, (ix + i) & 1);
         }
     }
 
-    // One ground block whose top face is centred on "top".
-    private void Tile(Vector3 top, Vector3 surfaceNormal, Quaternion rotation, float sizeX, float sizeZ)
+    // One ground block whose top face is centred on "top". The blocks sit a little above the
+    // plain ground box (whose top is exactly "top") and neighbours alternate between two heights:
+    // faces in the same plane would flicker where they overlap (z-fighting).
+    private const float TileLift = 0.012f, TileLiftStep = 0.008f;
+
+    private void Tile(Vector3 top, Vector3 surfaceNormal, Quaternion rotation, float sizeX, float sizeZ, int parity)
     {
         GameObject tile = Fit(groundTilePrefab, new Vector3(sizeX + 0.02f, 1f, sizeZ + 0.02f));
         tile.name = "SnowTile";
         tile.transform.localRotation = rotation;
-        tile.transform.localPosition = top - surfaceNormal * 1f;
+        tile.transform.localPosition = top - surfaceNormal * (1f - TileLift - TileLiftStep * parity);
     }
 
     // A row of blocks from "from" to "to" (ground level), standing up along "standUp".

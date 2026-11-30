@@ -56,7 +56,6 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
     private string message = "";
     private string[] resultLines;
     private string statusLabel = "";
-    private GUIStyle titleStyle, lineStyle, buttonStyle, labelStyle, hintStyle, markerStyle;
 
     private bool IsSinglePlayer => GameSession.Mode == GameMode.SinglePlayer;
     private bool IntroPlaying => intro != null && intro.IsPlaying;
@@ -152,6 +151,7 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
         if (!usesPersistentGateway) inputRouter.UseLocalInput();
 
         actor.Frozen = true;
+        StageChapter.Arrive("무덤 3 · 거울 동굴", "빛을 수정에", "거울로 빛을 꺾어 수정을 밝히면 문이 열린다.");
         intro = playIntro ? StageIntroCamera.For(followCamera) : null;
         if (intro != null) intro.Play(IntroRoute(), followCamera, OnIntroFinished);
         else OnIntroFinished();
@@ -253,7 +253,7 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
             case State.Playing:
                 UpdatePush(dt);
                 int solved = SolvedCount();
-                string head = solved >= PlayedRooms ? "THE WAY UP IS OPEN!" : $"MIRROR ROOM {solved + 1}/{PlayedRooms}";
+                string head = solved >= PlayedRooms ? "THE WAY UP IS OPEN!" : Loc.F("MIRROR ROOM {0}/{1}", solved + 1, PlayedRooms);
                 SetStatus(messageLeft > 0f ? message : head);
                 break;
             case State.Treasure:
@@ -263,7 +263,7 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
                 break;
             case State.Advancing:
                 advanceLeft -= dt;
-                SetStatus(advanceLeft > 0f ? $"CLEAR!\nNEXT STAGE IN {Mathf.CeilToInt(advanceLeft)}" : "LOADING...");
+                SetStatus(advanceLeft > 0f ? Loc.F("CLEAR!\nNEXT STAGE IN {0}", Mathf.CeilToInt(advanceLeft)) : "LOADING...");
                 if (advanceLeft <= 0f && !StageSceneLoader.IsLoading &&
                     !StageSceneLoader.Load(nextScene, this, this, carryControl: true))
                     FinishRun(RunRecord.Current(gateway));
@@ -353,6 +353,7 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
         int solved = SolvedCount();
         bool last = solved >= PlayedRooms;
         Show(last ? "THE WAY UP IS OPEN!" : "THE DOOR OPENS!");
+        NaWaBaAudio.Play(NaWaBaSfx.Checkpoint);
         Debug.Log($"[Mirror] {room.name} solved by {player.Name} ({solved}/{PlayedRooms})", this);
         if (usesPersistentGateway)
             gateway.ReportRunEvent("checkpoint", last
@@ -385,6 +386,7 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
         {
             state = State.Advancing;
             advanceLeft = nextStageDelay;
+            StageChapter.Continue("동굴 위로 이어진 계단 — 그 끝에 무언가 빛나고 있다", nextStageDelay);
             if (usesPersistentGateway)
                 gateway.ReportRunEvent("stage_cleared", $"{player.Name}님이 {stageName} 클리어! 다음 스테이지로 이동합니다");
             return;
@@ -398,6 +400,7 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
         state = State.Finished;
         RunRecord.Finish();
         resultLines = RunRecord.SummaryLines();
+        StageSceneLoader.ResultShowing = true;
         Debug.Log("[Mirror] REGION CLEAR, last: " + player.Name, this);
         if (usesPersistentGateway)
         {
@@ -446,39 +449,27 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
 
     private void SetStatus(string text)
     {
+        text = Loc.T(text);
         statusLabel = text;
         if (statusText != null && statusText.text != text) statusText.text = text;
     }
 
     private void OnGUI()
     {
+        NaWaBaGUI.Begin();
         if (!initialized) return;
-        EnsureStyles();
         if (statusText == null && !string.IsNullOrEmpty(statusLabel))
-            GUI.Label(new Rect(0, 20, Screen.width, 70), statusLabel, labelStyle);
+            NaWaBaGUI.Status(statusLabel);
         if (state == State.Playing && !handoff.Paused)
-            GUI.Label(new Rect(0, HintY(), Screen.width, 30),
-                "WALK INTO A MIRROR: PUSH  ·  JUMP NEXT TO IT: TURN  ·  BLUE PLATE: RESET", hintStyle);
+            NaWaBaGUI.Hint("WALK INTO A MIRROR: PUSH  ·  JUMP NEXT TO IT: TURN  ·  BLUE PLATE: RESET", HintY());
         if (state == State.Playing && !handoff.Paused) DrawTargetMarker();
         if (state != State.Finished || resultLines == null) return;
 
-        float width = Mathf.Min(720f, Screen.width - 40f);
-        float height = 150f + resultLines.Length * 30f;
-        var panel = new Rect((Screen.width - width) / 2f, (Screen.height - height) / 2f, width, height);
-        GUI.Box(panel, GUIContent.none);
-        GUI.Box(panel, GUIContent.none);
-        GUI.Label(new Rect(panel.x, panel.y + 14, width, 44), "REGION CLEAR!", titleStyle);
-        float y = panel.y + 66;
-        foreach (string line in resultLines)
+        switch (NaWaBaGUI.Result("REGION CLEAR!", RunRecord.DisplayLines()))
         {
-            GUI.Label(new Rect(panel.x + 24, y, width - 48, 28), line, lineStyle);
-            y += 30f;
+            case 1: StageSceneLoader.LoadMap(this, this, newGameSceneName); break;
+            case 2: StageSceneLoader.Load(lobbySceneName, this, this); break;
         }
-        float buttonWidth = (width - 72f) / 2f;
-        if (GUI.Button(new Rect(panel.x + 24, panel.yMax - 62, buttonWidth, 44), "MAP (지도)", buttonStyle))
-            StageSceneLoader.LoadMap(this, this, newGameSceneName);
-        if (GUI.Button(new Rect(panel.x + 48 + buttonWidth, panel.yMax - 62, buttonWidth, 44), "LOBBY", buttonStyle))
-            StageSceneLoader.Load(lobbySceneName, this, this);
     }
 
     // The controls line sits just above the scene's bottom buttons (RETRY / LOBBY …), wherever
@@ -507,7 +498,7 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
             }
             if (low < Screen.height * 0.3f) top = Mathf.Max(top, high);
         }
-        hintY = Screen.height - Mathf.Max(16f, top + 10f) - 30f;
+        hintY = (Screen.height - Mathf.Max(16f, top + 10f)) / NaWaBaGUI.Scale - 44f;
         return hintY;
     }
 
@@ -524,37 +515,23 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
 
         Vector3 p = view.WorldToScreenPoint(goal.transform.position + Vector3.up * 2.3f);
         bool behind = p.z < 0f;
-        Vector2 at = new Vector2(p.x, Screen.height - p.y);
-        if (behind) at = new Vector2(Screen.width - at.x, Screen.height - at.y);
+        float w = NaWaBaGUI.W, h = NaWaBaGUI.H;
+        Vector2 at = NaWaBaGUI.FromScreen(p);
+        if (behind) at = new Vector2(w - at.x, h - at.y);
         const float margin = 60f;
-        bool clamped = behind || at.x < margin || at.x > Screen.width - margin || at.y < margin || at.y > Screen.height - margin;
-        at.x = Mathf.Clamp(at.x, margin, Screen.width - margin);
-        at.y = Mathf.Clamp(at.y, margin + 40f, Screen.height - margin - 30f);
+        bool clamped = behind || at.x < margin || at.x > w - margin || at.y < margin || at.y > h - margin;
+        at.x = Mathf.Clamp(at.x, margin, w - margin);
+        at.y = Mathf.Clamp(at.y, margin + 40f, h - margin - 30f);
 
         float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 5f);
-        Color old = GUI.color;
-        GUI.color = new Color(0.4f, 0.95f, 1f, 0.65f + 0.35f * pulse);
-        string arrow = !clamped ? "V" : at.x <= margin ? "<" : at.x >= Screen.width - margin ? ">" : at.y <= margin + 40f ? "^" : "V";
-        GUI.Label(new Rect(at.x - 80f, at.y - 44f - pulse * 6f, 160f, 26f), "LIGHT HERE", markerStyle);
-        GUI.Label(new Rect(at.x - 80f, at.y - 20f - pulse * 6f, 160f, 30f), arrow, markerStyle);
-        GUI.color = old;
+        var color = new Color(0.45f, 0.95f, 1f, 0.7f + 0.3f * pulse);
+        string arrow = !clamped ? "V" : at.x <= margin ? "<" : at.x >= w - margin ? ">" : at.y <= margin + 40f ? "^" : "V";
+        var tag = new Rect(at.x - 76f, at.y - 50f - pulse * 6f, 152f, 34f);
+        NaWaBaGUI.Panel(tag, UITone.Panel);
+        NaWaBaGUI.Label(new Rect(tag.x, tag.y, tag.width, tag.height - 5f), Loc.T("LIGHT HERE"), 17, color);
+        NaWaBaGUI.Label(new Rect(at.x - 80f, at.y - 16f - pulse * 6f, 160f, 30f), arrow, 24, color);
     }
 
-    private void EnsureStyles()
-    {
-        if (titleStyle != null) return;
-        titleStyle = new GUIStyle(GUI.skin.label) { fontSize = 34, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-        titleStyle.normal.textColor = new Color(1f, 0.85f, 0.2f);
-        lineStyle = new GUIStyle(GUI.skin.label) { fontSize = 19 };
-        lineStyle.normal.textColor = Color.white;
-        buttonStyle = new GUIStyle(GUI.skin.button) { fontSize = 18, fontStyle = FontStyle.Bold };
-        labelStyle = new GUIStyle(GUI.skin.label) { fontSize = 28, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-        labelStyle.normal.textColor = Color.white;
-        hintStyle = new GUIStyle(GUI.skin.label) { fontSize = 16, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-        hintStyle.normal.textColor = new Color(0.75f, 0.95f, 1f);
-        markerStyle = new GUIStyle(GUI.skin.label) { fontSize = 20, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-        markerStyle.normal.textColor = Color.white;
-    }
 
     private T FindInScene<T>() where T : Component
     {

@@ -18,9 +18,14 @@ public static class GameSession
         Mode = mode;
     }
 
+    // Character or difficulty changed (lobby buttons and the deck stations show the same choice).
+    public static event System.Action Changed;
+
     public static void SelectCharacter(CharacterDefinition character)
     {
+        if (SelectedCharacter == character) return;
         SelectedCharacter = character;
+        Changed?.Invoke();
     }
 
     // Chosen in the lobby; read by each stage when it loads, so it never changes mid-run.
@@ -38,7 +43,9 @@ public static class GameSession
 
     public static void SelectDifficulty(NaWaBaDifficulty value)
     {
-        if (value != null) difficulty = value;
+        if (value == null || value == difficulty) return;
+        difficulty = value;
+        Changed?.Invoke();
     }
 
     [RuntimeInitializeOnLoadMethod(
@@ -48,5 +55,6 @@ public static class GameSession
         Mode = GameMode.SinglePlayer;
         SelectedCharacter = null;
         difficulty = null;
+        Changed = null;
     }
 }

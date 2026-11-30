@@ -76,6 +76,7 @@ public class TrapShooter : MonoBehaviour
             RuntimeMaterials.Paint(go.GetComponent<Renderer>(), new Color(0.35f, 0.25f, 0.15f));
         }
         go.name = "Arrow";
+        NaWaBaAudio.PlayAt(NaWaBaSfx.Arrow, transform.TransformPoint(new Vector3(-distance * 0.5f, height, lanes[lane])), 0.8f, 1f, 16f);
         go.layer = 2;
         go.transform.localPosition = new Vector3(-distance * 0.5f, height, lanes[lane]);
         var hit = new GameObject("Hit");

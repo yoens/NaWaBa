@@ -95,7 +95,8 @@ public static class GatePuzzleBuilder
     public static void BuildCourtyard(Transform t, float y, ClimbCourse settings, int groundLayer,
         float wallDepth, bool withEntrance)
     {
-        // Courtyard floor: one invisible solid box + snow tiles on top (visual).
+        // Courtyard floor: one smooth snow box (no snow blocks on top: their edges showed as a
+        // grid of squares, 2026-11-29).
         float floorBack = FloorBack, floorFront = GateZ + wallDepth + 6f, halfWidth = HalfWidth;
         var floor = GameObject.CreatePrimitive(PrimitiveType.Cube);
         Undo.RegisterCreatedObjectUndo(floor, "Build Gate Puzzle");
@@ -105,7 +106,6 @@ public static class GatePuzzleBuilder
         floor.transform.localPosition = new Vector3(0f, y - 1.5f, (floorBack + floorFront) * 0.5f);
         floor.transform.localScale = new Vector3(halfWidth * 2f, 3f, floorFront - floorBack);
         floor.GetComponent<Renderer>().sharedMaterial = ClimbCourseBuilder.MaterialAsset("CourtyardSnow", new Color(0.92f, 0.95f, 1f));
-        TileFloor(t, floorBack, floorFront, halfWidth, y);
 
         // Plates in a row in front of the gate, lamps above the doorway (same order and colours).
         var plates = New("Plates", t);
@@ -146,11 +146,22 @@ public static class GatePuzzleBuilder
         disc.name = "Disc";
         Object.DestroyImmediate(disc.GetComponent<Collider>());
         disc.transform.SetParent(plate.transform, false);
-        disc.transform.localPosition = new Vector3(0f, 0.04f, 0f);
-        disc.transform.localScale = new Vector3(2.6f, 0.04f, 2.6f);
+        // A raised button (sticks out 0.16 m, goes down when stood on: PressButton) on a dark rim.
+        disc.transform.localPosition = new Vector3(0f, 0.1f, 0f);
+        disc.transform.localScale = new Vector3(2.3f, 0.08f, 2.3f);
         Renderer renderer = disc.GetComponent<Renderer>();
         renderer.sharedMaterial = ClimbCourseBuilder.MaterialAsset($"Plate{index + 1}", Colours[index] * 0.6f);
 
+        var rim = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+        Undo.RegisterCreatedObjectUndo(rim, "Build Gate Puzzle");
+        rim.name = "Rim";
+        Object.DestroyImmediate(rim.GetComponent<Collider>());
+        rim.transform.SetParent(plate.transform, false);
+        rim.transform.localPosition = new Vector3(0f, 0.02f, 0f);
+        rim.transform.localScale = new Vector3(2.7f, 0.02f, 2.7f);
+        rim.GetComponent<Renderer>().sharedMaterial = ClimbCourseBuilder.MaterialAsset("PlateRim", new Color(0.25f, 0.25f, 0.28f));
+
+        Undo.AddComponent<PressButton>(plate).Configure(disc.transform, 0.12f);
         Undo.AddComponent<MemoryPlate>(plate).Configure(index, Colours[index], renderer);
     }
 
@@ -192,7 +203,9 @@ public static class GatePuzzleBuilder
             Bounds b = RendererBounds(piece);
             Vector3 scale = new Vector3(size / b.size.x, 1f / b.size.y, size / b.size.z);
             piece.transform.localScale = Vector3.Scale(piece.transform.localScale, scale);
-            piece.transform.localPosition = new Vector3(x, y - 1f, z);
+            // 1.2 cm above the floor box (same plane = flicker), neighbours 0.8 cm apart.
+            int parity = (Mathf.FloorToInt((x + halfWidth) / size) + Mathf.FloorToInt((z - zFrom) / size)) & 1;
+            piece.transform.localPosition = new Vector3(x, y - 1f + 0.012f + 0.008f * parity, z);
         }
     }
 

@@ -17,6 +17,8 @@ public class ClimbActorController : MonoBehaviour
     private float gravityMultiplier = 2.5f;
 
     [SerializeField] private float fallResetY = -5f;
+    [Tooltip("Lobby: walk with the keys while the mouse stays free for the menus.")]
+    [SerializeField] private bool moveWithoutCursorLock;
 
     // Ground colliders touched last physics step and the surface normal under each.
     private readonly Dictionary<Collider, Vector3> groundContacts = new();
@@ -30,6 +32,13 @@ public class ClimbActorController : MonoBehaviour
 
     private bool jumpRequested;
     private float ignoreGroundUntil;
+
+    // Footstep / landing sounds.
+    private const float LandAfterAir = 0.3f;
+    private bool soundGrounded = true, leftFoot;
+    private float airTime, stepClock, soundSpeed, measuredSpeed, landedAt = -10f;
+    private bool walking, animationSteps;
+    private Vector3 lastSoundPosition;
 
     // Walking up a slope moves the body upward, so the allowed vertical speed grows with
     // the slope (a jump is still far faster than that).
@@ -143,7 +152,7 @@ public class ClimbActorController : MonoBehaviour
 
     private bool LocalActive =>
         Application.isFocused &&
-        Cursor.lockState == CursorLockMode.Locked &&
+        (Cursor.lockState == CursorLockMode.Locked || (moveWithoutCursorLock && !NaWaBaSettings.IsOpen)) &&
         inputRouter.isActiveAndEnabled &&
         !inputRouter.IsRemoteControl &&
         climbCamera.isActiveAndEnabled;
@@ -167,6 +176,7 @@ public class ClimbActorController : MonoBehaviour
 
         startPosition = body.position;
         startRotation = body.rotation;
+        lastSoundPosition = startPosition;
         defaultUseGravity = body.useGravity;
         ClearRespawnPoint();
 
@@ -186,6 +196,8 @@ public class ClimbActorController : MonoBehaviour
 
     private void Update()
     {
+        UpdateSounds(Time.deltaTime);
+
         // 조작할 수 없는 동안 눌린 점프는 버립니다(나중에 갑자기 점프하지 않도록).
         bool jumpPressed = inputRouter.isActiveAndEnabled && inputRouter.ConsumeJump();
 
@@ -206,6 +218,15 @@ public class ClimbActorController : MonoBehaviour
     {
         bool wantsJump = jumpRequested;
         jumpRequested = false;
+
+        // How far the body really moved during the last physics step (footsteps). Measured here,
+        // not per frame: the body only moves in physics steps, so a fast frame rate saw "no
+        // movement" on most frames and the steps went silent.
+        Vector3 bodyNow = body.position;
+        Vector3 step = bodyNow - lastSoundPosition - carryVelocity * Time.fixedDeltaTime;
+        measuredSpeed = frozen ? 0f : new Vector2(step.x, step.z).magnitude / Mathf.Max(0.0001f, Time.fixedDeltaTime);
+        lastSoundPosition = bodyNow;
+
         if (frozen) return;
 
         if (body.position.y < fallResetY)
@@ -247,6 +268,7 @@ public class ClimbActorController : MonoBehaviour
             onSlope = false;
             float gravity = Mathf.Abs(Physics.gravity.y) * gravityScale;
             velocity.y = Mathf.Sqrt(2f * gravity * jumpHeight);
+            NaWaBaAudio.Play(NaWaBaSfx.Jump);
 
             // 점프 직전의 접촉 정보로 다시 점프하지 않도록 제거합니다.
             groundContacts.Clear();
@@ -331,6 +353,20 @@ public class ClimbActorController : MonoBehaviour
     }
 
     // Back to the current respawn point (the last checkpoint, or the start).
+    // Thrown straight up so the feet rise by about "height" metres (a spring). Sideways steering
+    // in the air works as after a jump.
+    public void Launch(float height)
+    {
+        if (body == null || frozen || body.isKinematic) return;
+        float gravity = Mathf.Abs(Physics.gravity.y) * Mathf.Max(1f, gravityMultiplier);
+        Vector3 v = body.linearVelocity;
+        v.y = Mathf.Sqrt(2f * gravity * Mathf.Max(0f, height));
+        body.linearVelocity = v;
+        groundContacts.Clear();
+        ignoreGroundUntil = Time.fixedTime + 0.15f;
+        jumpRequested = false;
+    }
+
     public void Respawn()
     {
         if (body != null) ResetPosition();
@@ -358,6 +394,82 @@ public class ClimbActorController : MonoBehaviour
         groundContacts.Clear();
         jumpRequested = false;
         ignoreGroundUntil = Time.fixedTime + 0.1f;
+        soundGrounded = true;
+        airTime = 0f;
+        soundSpeed = 0f;
+        lastSoundPosition = respawnPosition;   // a teleport is not a run
+    }
+
+    // Steps while walking on the ground, a thud after a real fall or jump. The pace follows how
+    // fast the player really moves (position change, so pushing into a wall is silent), feet
+    // alternate a little in pitch, and no step lands on top of a landing thud. A scripted path
+    // (the crypt run, a vine) uses the scripted speed; a frozen player (handoff pause) is silent.
+    private void UpdateSounds(float dt)
+    {
+        if (body == null || dt <= 0f) return;
+        float speed;
+        bool grounded;
+        if (ScriptedVelocity.HasValue)
+        {
+            Vector3 v = ScriptedVelocity.Value;
+            speed = new Vector2(v.x, v.z).magnitude;
+            grounded = ScriptedGrounded;
+        }
+        else
+        {
+            if (frozen || body.isKinematic) { soundSpeed = 0f; return; }
+            speed = measuredSpeed;
+            grounded = IsGrounded;
+        }
+        soundSpeed = Mathf.Lerp(soundSpeed, Mathf.Min(speed, moveSpeed * 2f), 1f - Mathf.Exp(-dt * 15f));
+        // Start / stop with a little hysteresis so the pace does not reset on a slow frame.
+        if (soundSpeed > 1.0f) walking = true;
+        else if (soundSpeed < 0.5f) walking = false;
+
+        if (grounded)
+        {
+            if (!soundGrounded && airTime > LandAfterAir)
+            {
+                NaWaBaAudio.Play(NaWaBaSfx.Land, Mathf.Clamp01(0.5f + airTime));
+                stepClock = -0.2f;   // the landing is the step
+                landedAt = Time.time;
+            }
+            airTime = 0f;
+            // The run animation calls AnimationFootstep on each foot contact; then the steps
+            // follow the feet and this timed pace is only the fallback (no events in the clip).
+            if (walking && !animationSteps)
+            {
+                float interval = Mathf.Clamp(NaWaBaAudio.Stride / Mathf.Max(0.5f, soundSpeed), 0.26f, 0.6f);
+                stepClock += dt;
+                if (stepClock >= interval)
+                {
+                    stepClock = Mathf.Min(stepClock - interval, interval * 0.5f);
+                    leftFoot = !leftFoot;
+                    float loud = Mathf.Lerp(0.75f, 1f, Mathf.InverseLerp(1f, moveSpeed, soundSpeed));
+                    NaWaBaAudio.Footstep(loud, leftFoot ? 0.95f : 1.05f);
+                }
+            }
+            else
+            {
+                stepClock = 0.15f;   // the first step comes shortly after starting to walk
+            }
+        }
+        else
+        {
+            airTime += dt;
+        }
+        soundGrounded = grounded;
+    }
+
+    // A foot of the run animation touches the ground (ClimbCharacterAnimator.OnFootstep).
+    public void AnimationFootstep(int foot)
+    {
+        animationSteps = true;
+        bool grounded = ScriptedVelocity.HasValue ? ScriptedGrounded : IsGrounded;
+        if (!grounded || !walking || (frozen && !ScriptedVelocity.HasValue)) return;
+        if (Time.time - landedAt < 0.15f) return;   // the landing thud is this step
+        float loud = Mathf.Lerp(0.75f, 1f, Mathf.InverseLerp(1f, moveSpeed, soundSpeed));
+        NaWaBaAudio.Footstep(loud, foot == 0 ? 0.95f : 1.05f);
     }
 
     private void OnDisable()
