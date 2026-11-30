@@ -30,11 +30,12 @@ MonoBehaviour:
   memoryShowStep: 0.85
   memoryNewSequenceOnMistake: 0
   trapSpeed: 0.8
+  keepTimeLimit: 150
   ghostSpeed: 0.75
   cryptShowTime: 5
   cryptRunSpeed: 8
-  mirrorRooms: 2
+  mirrorPushShare: 0.35
   riverTimeLimit: 95
   riverHull: 5
   vineGrabReach: 1.5
-  aqueductSections: 2
+  aqueductTurnShare: 0.35

@@ -64,7 +64,7 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
 
     private int[] sequence = new int[0];      // -1 left, +1 right
     private int[] picks = new int[0];         // what was chosen at each fork this try
-    private int forkIndex, choice;
+    private int forkIndex, choice, heldTurn;
     private bool failedAtWall;
     private readonly List<CryptCourse.Segment> path = new List<CryptCourse.Segment>();
     private int segment;
@@ -283,7 +283,11 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
                 timer -= dt;
                 actor.ScriptedVelocity = Vector3.zero;
                 SetStatus("REMEMBER!");
-                if (timer <= 0f) state = State.Running;
+                if (timer <= 0f)
+                {
+                    state = State.Running;
+                    NaWaBaAudio.Play(NaWaBaSfx.CountdownGo);
+                }
                 break;
             case State.Running:
                 ReadChoice();
@@ -316,8 +320,11 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
     {
         if (leg == Leg.ToFail) return;
         float x = inputRouter.ReadMove().x;
-        if (x > 0.5f) choice = 1;
-        else if (x < -0.5f) choice = -1;
+        int held = x > 0.5f ? 1 : x < -0.5f ? -1 : 0;
+        // Click on a new press only (a held key re-picks after every fork without a sound).
+        if (held != 0 && held != heldTurn && held != choice) NaWaBaAudio.Play(NaWaBaSfx.Select);
+        heldTurn = held;
+        if (held != 0) choice = held;
     }
 
     private float Speed => runSpeed * (1f + speedGainPerFork * Mathf.Min(forkIndex, sequence.Length));
@@ -409,9 +416,11 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
         if (!correct)
         {
             course.CloseGate(k, picked);
+            NaWaBaAudio.Play(NaWaBaSfx.DoorClose);   // the gate slams shut ahead
             leg = Leg.ToFail;
             return;
         }
+        NaWaBaAudio.Play(NaWaBaSfx.Correct);
         forkIndex = k + 1;
         leg = k >= sequence.Length - 1 ? Leg.ToGoal : Leg.ToFork;
     }

@@ -18,37 +18,37 @@ EditorBuildSettings:
     path: Assets/Scenes/WorldMap.unity
     guid: dbc5d7e224ee66f438d068a25156ceae
   - enabled: 1
-    path: Assets/Scenes/Stage_Dodge.unity
+    path: Assets/Scenes/Stage1/Stage_Dodge.unity
     guid: 7393bef795528bb49ac4154e2f6ac0d5
   - enabled: 1
-    path: Assets/Scenes/Stage_Climb.unity
+    path: Assets/Scenes/Stage1/Stage_Climb.unity
     guid: 9ac21d04c2b7ccb41bc5da780393dfaa
   - enabled: 1
-    path: Assets/Scenes/Stage_Gate.unity
+    path: Assets/Scenes/Stage1/Stage_Gate.unity
     guid: 2f82f333c25c46d0800ffa807ad4cd73
   - enabled: 1
-    path: Assets/Scenes/Stage_Keep.unity
+    path: Assets/Scenes/Stage1/Stage_Keep.unity
     guid: 62c472f814c4425bb24d27b88e3f6978
   - enabled: 1
-    path: Assets/Scenes/Stage_Grave.unity
+    path: Assets/Scenes/Stage2/Stage_Grave.unity
     guid: 644951b99d892df46ad0250cd5d1e395
   - enabled: 1
-    path: Assets/Scenes/Stage_Crypt.unity
+    path: Assets/Scenes/Stage2/Stage_Crypt.unity
     guid: 7ed9332373750a1479a80a895ca295c2
   - enabled: 1
-    path: Assets/Scenes/Stage_Mirror.unity
+    path: Assets/Scenes/Stage2/Stage_Mirror.unity
     guid: 9117e6dd9bca3a944b1ae1445a9cd203
   - enabled: 1
-    path: Assets/Scenes/Stage_River.unity
+    path: Assets/Scenes/Stage3/Stage_River.unity
     guid: bc78fc9a0cb8baa4a86d18a06a7f9ae7
   - enabled: 1
-    path: Assets/Scenes/Stage_Vine.unity
+    path: Assets/Scenes/Stage3/Stage_Vine.unity
     guid: d7c1b7b25e9723e428147dd9b5bc3c81
   - enabled: 1
-    path: Assets/Scenes/Stage_Aqueduct.unity
+    path: Assets/Scenes/Stage3/Stage_Aqueduct.unity
     guid: 3ff35caab4a94154f96b0611bb67a227
   - enabled: 1
-    path: Assets/Scenes/Stage_Vault.unity
+    path: Assets/Scenes/Stage3/Stage_Vault.unity
     guid: 5efc4f18f2826ac4f8f7556aa10c011a
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}

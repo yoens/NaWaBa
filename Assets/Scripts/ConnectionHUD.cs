@@ -52,7 +52,8 @@ public class ConnectionHUD : MonoBehaviour
         statusText.text = Loc.F("Server: {0} / Room: {1} / Guests: {2}\nMode: {3}\nPlayer: {4} / Waiting: {5} / Next: {6}",
             Loc.T(gateway.IsConnected ? "CONNECTED" : "DISCONNECTED"), gateway.RoomLabel, gateway.ParticipantCount,
             Loc.ControlState(gateway.ControlState), player, gateway.QueueCount, gateway.QueueSummary);
-        remoteButton.interactable = gateway.CanApprovePendingRequest;
+        // Only the request offered to the host as the runner; while a guest plays they approve (R9).
+        remoteButton.interactable = gateway.CanHostApprove;
         reclaimButton.interactable = gateway.HasAuthority;
         if (removeRequestButton != null)
             removeRequestButton.interactable = gateway.IsConnected && gateway.QueueCount > 0;

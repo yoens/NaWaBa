@@ -58,6 +58,9 @@ public class NaWaBaDifficulty : ScriptableObject
     [Header("Stage 4 · 성 안 함정 복도")]
     [Tooltip("Trap speed (1 = as built). Respawn after a hit follows the stage 2 Respawn setting.")]
     [SerializeField, Range(0.3f, 3f)] private float trapSpeed = 1f;
+    [Tooltip("Seconds to reach the treasure at the exit. Running out = back to the entrance with the whole time " +
+             "(checkpoints reset). Stops during handoffs.")]
+    [SerializeField, Range(30f, 300f)] private float keepTimeLimit = 120f;
 
     [Header("무덤 1 · 유령 순찰 길")]
     [Tooltip("Ghost patrol speed (1 = as built). A hit always returns to the last checkpoint.")]
@@ -70,8 +73,9 @@ public class NaWaBaDifficulty : ScriptableObject
     [SerializeField, Range(4f, 20f)] private float cryptRunSpeed = 10f;
 
     [Header("무덤 3 · 거울 동굴")]
-    [Tooltip("Mirror rooms to solve (the rooms after these start already solved, doors open).")]
-    [SerializeField, Range(1, 4)] private int mirrorRooms = 3;
+    [Tooltip("Every room is played. The mirrors start this far back along each room's shortest solution " +
+             "(1 = the built layout, 0.35 = about a third of its pushes left). Never starts solved.")]
+    [SerializeField, Range(0.2f, 1f)] private float mirrorPushShare = 0.65f;
 
     [Header("숲 1 · 급류 타기")]
     [Tooltip("Seconds to reach the finish gate (a fail restarts from the top with the whole time).")]
@@ -84,8 +88,9 @@ public class NaWaBaDifficulty : ScriptableObject
     [SerializeField, Range(0.5f, 2.5f)] private float vineGrabReach = 1.15f;
 
     [Header("숲 3 · 유적 수로")]
-    [Tooltip("Water puzzles to solve (2 = first + last, 3 = + one middle, 4 = all). Skipped ones start solved.")]
-    [SerializeField, Range(2, 4)] private int aqueductSections = 3;
+    [Tooltip("Every section is played. Share of the wrongly turned channel pieces that start wrong " +
+             "(1 = all as built; the others start in their solved turn). Never starts solved.")]
+    [SerializeField, Range(0.2f, 1f)] private float aqueductTurnShare = 0.65f;
 
     public string DisplayName => displayName;
     public string WebLabel => webLabel;
@@ -102,14 +107,15 @@ public class NaWaBaDifficulty : ScriptableObject
     public string CourseName => courseName;
     public float MoverSpeed => moverSpeed;
     public float TrapSpeed => trapSpeed;
+    public float KeepTimeLimit => keepTimeLimit;
     public float GhostSpeed => ghostSpeed;
     public float CryptShowTime => cryptShowTime;
     public float CryptRunSpeed => cryptRunSpeed;
-    public int MirrorRooms => mirrorRooms;
+    public float MirrorPushShare => mirrorPushShare;
     public float RiverTimeLimit => riverTimeLimit;
     public int RiverHull => riverHull;
     public float VineGrabReach => vineGrabReach;
-    public int AqueductSections => aqueductSections;
+    public float AqueductTurnShare => aqueductTurnShare;
     public int MemoryRounds => memoryRounds;
     public int MemoryStartLength => memoryStartLength;
     public float MemoryShowStep => memoryShowStep;

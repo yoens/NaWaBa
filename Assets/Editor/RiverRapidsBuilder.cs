@@ -20,8 +20,8 @@ using UnityEngine.SceneManagement;
 // freely afterwards; moving the water means building again.
 public static class RiverRapidsBuilder
 {
-    private const string ScenePath = "Assets/Scenes/Stage_River.unity";
-    private static readonly string[] SourceScenes = { "Assets/Scenes/Stage_Gate.unity", "Assets/Scenes/Stage_Grave.unity" };
+    private const string ScenePath = "Assets/Scenes/Stage3/Stage_River.unity";
+    private static readonly string[] SourceScenes = { "Assets/Scenes/Stage1/Stage_Gate.unity", "Assets/Scenes/Stage2/Stage_Grave.unity" };
     private const string StageTitle = "숲 1 · 급류 타기";
     private const int Region = 2;
     private const string RootName = "River (built)";
@@ -187,6 +187,7 @@ public static class RiverRapidsBuilder
         BuildScenery(scenery, course);
         Transform boat = BuildBoat(t);
         BuildFinish(scenery, course);
+        BuildDock(scenery);
         BuildFloaters(New("Drifting Leaves", t).transform, course);
         ApplyJungleLook();
 
@@ -683,6 +684,64 @@ public static class RiverRapidsBuilder
         Scaled(parent, "campfire_logs", OnGround(lake + new Vector3(-15f, 0f, -3f)), 0.7f);
         Scaled(parent, "canoe", OnGround(lake + new Vector3(-13f, 0f, 6f)), 0.7f, 30f);
         Scaled(parent, "log_stackLarge", OnGround(lake + new Vector3(16f, 0f, 6f)), 1.6f, 0f);
+    }
+
+    // ---------- the dock ----------
+
+    // A wooden dock running out from the far shore of the lake (the same dock the vine canyon
+    // starts from). After a clear the boat glides across the lake and rests beside it: the
+    // RiverDock's transform is that resting place (boat root on the water, facing along the dock).
+    private const float DockZ = 683f;
+    private const string DockName = "Finish Dock";
+
+    private static void BuildDock(Transform parent)
+    {
+        Material wood = ClimbCourseBuilder.MaterialAsset("RuinWood", new Color(0.45f, 0.3f, 0.16f));
+        float water = Height(DockZ);
+        var holder = New(DockName, parent);
+        holder.transform.localPosition = new Vector3(0.1f, water, DockZ);
+        holder.transform.localRotation = Quaternion.identity;
+        Undo.AddComponent<RiverDock>(holder);
+        Transform d = holder.transform;
+        // Planks left of the boat (the boat's middle is 1.3 m from the edge), out past the shore.
+        ForestBuildKit.Slab("Dock", d, -4.5f, -1.3f, -11f, 17f, 0.15f, 0.45f, wood, false);
+        for (float z = -10.5f; z <= 16.6f; z += 3.5f)
+            foreach (float x in new[] { -4.35f, -1.45f })
+                ForestBuildKit.Box("Dock Post", d, new Vector3(x, -0.45f, z), new Vector3(0.25f, 1.9f, 0.25f), wood, false);
+        foreach (float z in new[] { -1.5f, 2.5f })
+            ForestBuildKit.Box("Mooring Post", d, new Vector3(-1.45f, 0.6f, z), new Vector3(0.3f, 0.5f, 0.3f), wood, false);
+        Scaled(d, "sign", new Vector3(-3.6f, 0.45f, 15.5f), 1.4f, 180f);
+        Scaled(d, "campfire_logs", new Vector3(-6.5f, -0.05f, 19f), 0.6f, 0f);
+    }
+
+    // Adds (or replaces) only the dock in an existing Stage_River, without rebuilding the river.
+    [MenuItem("NaWaBa/숲 급류 선착장 만들기 (Stage_River)")]
+    private static void AddDock()
+    {
+        if (EditorApplication.isPlaying) return;
+        Scene scene = EditorSceneManager.GetActiveScene();
+        GameObject root = Find(scene, RootName);
+        Transform scenery = root != null ? root.transform.Find("Scenery") : null;
+        if (scenery == null)
+        {
+            EditorUtility.DisplayDialog("NaWaBa", "Stage_River 씬을 열고 실행하세요 (\"" + RootName + "/Scenery\"가 필요합니다).", "OK");
+            return;
+        }
+        cache.Clear();
+        boundsCache.Clear();
+        random = new System.Random(7);
+        Undo.IncrementCurrentGroup();
+        int group = Undo.GetCurrentGroup();
+        Undo.SetCurrentGroupName("River Dock");
+        Transform old = scenery.Find(DockName);
+        if (old != null) Undo.DestroyObjectImmediate(old.gameObject);
+        BuildDock(scenery);
+        Undo.CollapseUndoOperations(group);
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+        EditorUtility.DisplayDialog("NaWaBa · 숲 급류",
+            "호수 끝에 선착장을 만들고 씬을 저장했습니다.\n시간 안에 도착하면 보트가 호수를 건너 선착장 옆에 멈춘 뒤 다음 게임으로 넘어갑니다.\n" +
+            "보트가 멈출 자리는 \"" + DockName + "\"(RiverDock) 위치·방향입니다.", "OK");
     }
 
     private static Transform BuildBoat(Transform parent)

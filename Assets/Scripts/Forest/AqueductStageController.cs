@@ -7,17 +7,18 @@ using UnityEngine;
 // teaches it with one water wheel; the last one must split the water to both wheels beside the
 // door, which then sinks. Wrong connections never fail; the blue plate resets a section.
 // Control can change hands at any time (everything stops meanwhile).
-// Difficulty: how many sections are played (aqueductSections 2..4; skipped middle sections
-// start solved, their gates open).
+// Difficulty (2026-11-30, user choice): every section is played on every difficulty; fewer of
+// the turnable pieces start wrong on the easier ones (aqueductTurnShare Easy 0.35 / Normal 0.65 /
+// Hard 1 = as built, AqueductGrid.StartPartWay). No section ever starts solved.
 [DefaultExecutionOrder(-100)]
 public class AqueductStageController : ForestStageBase
 {
     [Header("Course (set by the builder)")]
     [SerializeField] private RuinDoor greatDoor;
-    [SerializeField] private Transform doorView;      // where the clear shot looks from
 
     [Header("Rules")]
-    [SerializeField, Range(2, 4)] private int sectionsToPlay = 3;
+    [Tooltip("Share of the wrongly turned pieces that start wrong (1 = as built). Difficulty overrides it.")]
+    [SerializeField, Range(0.2f, 1f)] private float turnShare = 0.65f;
     [SerializeField, Min(0.5f)] private float turnReach = 1.7f;
 
     private readonly List<AqueductGrid> grids = new List<AqueductGrid>();
@@ -46,7 +47,7 @@ public class AqueductStageController : ForestStageBase
         }
     }
 
-    private bool Played(AqueductGrid g) => g.Rank <= sectionsToPlay - 2;
+    private static bool Played(AqueductGrid g) => g != null;   // every section, every difficulty
 
     private AqueductGrid Current
     {
@@ -57,7 +58,7 @@ public class AqueductStageController : ForestStageBase
         }
     }
 
-    protected override void ApplyDifficulty(NaWaBaDifficulty difficulty) => sectionsToPlay = difficulty.AqueductSections;
+    protected override void ApplyDifficulty(NaWaBaDifficulty difficulty) => turnShare = difficulty.AqueductTurnShare;
 
     protected override bool Setup()
     {
@@ -88,9 +89,9 @@ public class AqueductStageController : ForestStageBase
     {
         if (!Initialized || prepared) return;
         prepared = true;
-        foreach (AqueductGrid g in grids)
-            if (!Played(g)) g.PresetSolved();
-        Debug.Log($"[Aqueduct] playing {grids.FindAll(Played).Count} of {grids.Count} sections", this);
+        foreach (AqueductGrid g in grids) g.StartPartWay(turnShare);
+        Debug.Log($"[Aqueduct] {grids.Count} sections, turn share {turnShare:0.##}: wrong pieces " +
+                  string.Join("/", grids.ConvertAll(g => g.WrongAtStart.ToString())), this);
     }
 
     // The great door -> the sections (last first) -> the player.
@@ -182,12 +183,58 @@ public class AqueductStageController : ForestStageBase
         Clear();
     }
 
+    // The clear: the player walks on into the temple passage (user request 2026-11-30: it has to
+    // feel like going into the temple), seen from the doorway behind them, until the fade.
+    private const float WalkInSpeed = 2.6f;
+    private const float WalkInDepth = 20f;   // m behind the door's line (the inner doorway is at 24)
+    private bool walkingIn;
+    private Vector3 walkFrom, walkAxis;
+
     protected override void OnClearOutro()
     {
-        if (followCamera == null || greatDoor == null) return;
-        Vector3 inside = greatDoor.transform.position + greatDoor.transform.forward * 8f + Vector3.up * 1.5f;
-        Vector3 eye = doorView != null ? doorView.position : actor.transform.position - actor.transform.forward * 5f + Vector3.up * 3f;
-        StageOutroShot.For(followCamera).Play(eye, inside, 2f, nextStageDelay, followCamera, false, false, null);
+        if (greatDoor == null) return;
+        walkAxis = greatDoor.transform.forward;
+        walkAxis.y = 0f;
+        walkAxis = walkAxis.sqrMagnitude > 0.0001f ? walkAxis.normalized : actor.transform.forward;
+        walkFrom = greatDoor.transform.position;   // x/z of the door (it has sunk into the floor)
+        walkFrom.y = actor.transform.position.y;
+        walkingIn = true;
+        if (followCamera == null) return;
+        Vector3 eye = walkFrom - walkAxis * 3.5f + Vector3.up * 2.6f;
+        Vector3 deep = walkFrom + walkAxis * (WalkInDepth + 3f) + Vector3.up * 1.4f;
+        StageOutroShot.For(followCamera).Play(eye, deep, 1.2f, nextStageDelay, followCamera, false, false, null);
+    }
+
+    protected override void TickOutro(float dt)
+    {
+        if (!walkingIn) return;
+        Vector3 p = actor.transform.position;
+        float along = Vector3.Dot(p - walkFrom, walkAxis);
+        // Towards the middle of the passage while going in.
+        Vector3 aim = walkFrom + walkAxis * Mathf.Min(along + 3f, WalkInDepth);
+        aim.y = p.y;
+        Vector3 to = aim - p;
+        if (along >= WalkInDepth - 0.3f || to.sqrMagnitude < 0.04f)
+        {
+            actor.ScriptedVelocity = Vector3.zero;
+            return;
+        }
+        Vector3 velocity = to.normalized * WalkInSpeed;
+        Vector3 next = p + velocity * dt;
+        Quaternion face = Quaternion.LookRotation(velocity, Vector3.up);
+        actor.transform.SetPositionAndRotation(next, face);
+        if (actor.TryGetComponent(out Rigidbody body))
+        {
+            body.position = next;
+            body.rotation = face;
+        }
+        actor.ScriptedVelocity = velocity;
+        actor.ScriptedGrounded = true;
+    }
+
+    private void OnDestroy()
+    {
+        if (walkingIn && actor != null) actor.ScriptedVelocity = null;
     }
 
     private Transform BuildMarker()

@@ -15,8 +15,8 @@ using UnityEngine;
 // the kit pieces are turned by measuring which of their sides are open, not by guessed angles.
 public static class CryptDescentBuilder
 {
-    private const string ScenePath = "Assets/Scenes/Stage_Crypt.unity";
-    private static readonly string[] SourceScenes = { "Assets/Scenes/Stage_Grave.unity", "Assets/Scenes/Stage_Gate.unity" };
+    private const string ScenePath = "Assets/Scenes/Stage2/Stage_Crypt.unity";
+    private static readonly string[] SourceScenes = { "Assets/Scenes/Stage2/Stage_Grave.unity", "Assets/Scenes/Stage1/Stage_Gate.unity" };
     private const string StageListPath = "Assets/Resources/NaWaBaStages.asset";
     private const string SceneName = "Stage_Crypt";
     private const string AfterScene = "Stage_Grave";
@@ -136,6 +136,7 @@ public static class CryptDescentBuilder
         EditorUtility.SetDirty(course);
         foreach (GameObject gate in left.Concat(right)) if (gate != null) gate.SetActive(false);
 
+        CaveCeilingBuilder.Add(root.transform, false);   // rock ceiling over the cave pieces
         Undo.CollapseUndoOperations(group);
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);

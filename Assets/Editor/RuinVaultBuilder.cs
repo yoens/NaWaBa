@@ -24,11 +24,11 @@ using UnityEngine;
 // hides a puzzle or a clue. Shadow shapes were checked to be all different (3 statues x 4 turns).
 public static class RuinVaultBuilder
 {
-    private const string ScenePath = "Assets/Scenes/Stage_Vault.unity";
+    private const string ScenePath = "Assets/Scenes/Stage3/Stage_Vault.unity";
     private static readonly string[] SourceScenes =
     {
-        "Assets/Scenes/Stage_Aqueduct.unity", "Assets/Scenes/Stage_Vine.unity",
-        "Assets/Scenes/Stage_River.unity", "Assets/Scenes/Stage_Gate.unity",
+        "Assets/Scenes/Stage3/Stage_Aqueduct.unity", "Assets/Scenes/Stage3/Stage_Vine.unity",
+        "Assets/Scenes/Stage3/Stage_River.unity", "Assets/Scenes/Stage1/Stage_Gate.unity",
     };
     private const string StageTitle = "숲 4 · 보물방";
     private const int Region = 2;

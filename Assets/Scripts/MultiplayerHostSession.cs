@@ -18,6 +18,10 @@ public class MultiplayerHostSession : MonoBehaviour
         root.SetActive(false);
         RemoteInputGateway gateway = root.AddComponent<RemoteInputGateway>();
         gateway.ConfigureManagedLobbySession();
+        // Protocol 9: the guests' video and the host's approval notice live with the session,
+        // so they survive stage changes.
+        root.AddComponent<NaWaBaRoomVideoHub>();
+        root.AddComponent<ApprovalToast>();
         MultiplayerHostSession owner = root.AddComponent<MultiplayerHostSession>();
         owner.Gateway = gateway;
         Instance = owner;

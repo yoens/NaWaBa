@@ -11,6 +11,8 @@ using UnityEngine;
 // Handoff rule (user decision, like the crypt): whoever starts a try keeps it until it fails
 // or succeeds, so new approvals are only allowed during the start countdown or after a fail.
 // Take Back / leaving still works at any time (the run pauses and continues as it was).
+// A clear in time: the boat glides on across the lake and comes to rest at the dock (RiverDock,
+// the dock the vine canyon starts from), then the next game fades in (user request 2026-11-30).
 [DefaultExecutionOrder(-100)]
 public class RiverStageController : MonoBehaviour, IStageFlow
 {
@@ -39,7 +41,16 @@ public class RiverStageController : MonoBehaviour, IStageFlow
 
     [Header("Boat handling")]
     [SerializeField, Min(0.5f)] private float sideSpeed = 8.5f;
-    [SerializeField, Min(1f)] private float sideAcceleration = 30f;
+    [Tooltip("How fast the sideways speed follows the steering (1/s): eases in instead of a fixed ramp.")]
+    [SerializeField, Min(0.5f)] private float steerResponse = 6f;
+    [Tooltip("How fast the boat glides to a stop sideways when steering is let go (1/s).")]
+    [SerializeField, Min(0.5f)] private float steerRelease = 3.5f;
+    [Tooltip("How fast the bend's push changes (1/s), so it does not jump where the bend changes.")]
+    [SerializeField, Min(0.5f)] private float bendPushEase = 3f;
+    [Tooltip("How much of the steering turns the boat's nose (the rest is drift).")]
+    [SerializeField, Range(0f, 1f)] private float steerYaw = 0.75f;
+    [Tooltip("How much the camera turns with the boat's nose (0 = follows the river only).")]
+    [SerializeField, Range(0f, 0.5f)] private float cameraFollowsNose = 0.12f;
     [Tooltip("Bends push the boat to the outside: speed^2 x curvature x this (m/s sideways).")]
     [SerializeField, Range(0f, 1.5f)] private float bendPush = 0.4f;
     [SerializeField, Min(0f)] private float maxBendPush = 4.5f;
@@ -78,12 +89,13 @@ public class RiverStageController : MonoBehaviour, IStageFlow
     private enum State { Intro, Ready, Running, Failed, Advancing, Finished }
 
     private State state = State.Ready;
+    private int countdownShown = -1;   // last countdown number that ticked
     private StageHandoff handoff;
     private RemoteInputSource stageRemoteInputSource;
     private bool initialized, usesPersistentGateway;
 
     private int lane;
-    private float s, lateral, lateralVelocity, speed, slowFactor = 1f, invulnerable;
+    private float s, lateral, lateralVelocity, speed, slowFactor = 1f, invulnerable, bendPushNow;
     private int hullLeft;
     private float elapsed, timer, advanceLeft, shake, hitFlash, bobClock, pitch;
     private bool failedOnTime, scraping;
@@ -92,6 +104,13 @@ public class RiverStageController : MonoBehaviour, IStageFlow
     private readonly List<RiverFloater> floaters = new List<RiverFloater>();
     private readonly List<RiverWaterFlow> flows = new List<RiverWaterFlow>();
     private TrailRenderer[] wakes = new TrailRenderer[0];
+
+    // After a clear: a curve from the finish gate to the dock, travelled slowing down to a stop.
+    private RiverDock dock;
+    private bool onDockPath;
+    private Vector3 dockP0, dockC1, dockC2, dockP1;
+    private float dockLength, dockTravelled, dockSpeed;
+    private readonly float[] dockTable = new float[33];   // arc length at t = i / 32
 
     private Camera view;
     private ClimbCameraController followCamera;
@@ -156,6 +175,7 @@ public class RiverStageController : MonoBehaviour, IStageFlow
         foreach (RiverWaterFlow w in FindObjectsByType<RiverWaterFlow>(FindObjectsInactive.Exclude, FindObjectsSortMode.None))
             if (w.gameObject.scene == gameObject.scene) flows.Add(w);
         if (boat != null) wakes = boat.GetComponentsInChildren<TrailRenderer>(true);
+        dock = FindInScene<RiverDock>();
 
         actorBody = actor.GetComponent<Rigidbody>();
         followCamera = FindInScene<ClimbCameraController>();
@@ -284,12 +304,14 @@ public class RiverStageController : MonoBehaviour, IStageFlow
         s = 0f;
         lateral = 0f;
         lateralVelocity = 0f;
+        bendPushNow = 0f;
         speed = 0f;
         slowFactor = 1f;
         invulnerable = 0f;
         hullLeft = hull;
         elapsed = 0f;
         failedOnTime = false;
+        onDockPath = false;
         foreach (RiverObstacle o in obstacles) if (o != null) o.ResetSway();
         PlaceBoat(0f, true);
         // No wake line from where the boat broke back to the start.
@@ -336,8 +358,16 @@ public class RiverStageController : MonoBehaviour, IStageFlow
                 PlaceBoat(dt, false);
                 // The countdown card in the middle shows the number; the top line stays short.
                 SetStatus(timer > 0f ? "READY" : "GO!");
+                int number = Mathf.CeilToInt(timer);
+                if (timer > 0f && number != countdownShown)
+                {
+                    countdownShown = number;   // also ticks again when the countdown restarts
+                    NaWaBaAudio.Play(NaWaBaSfx.Countdown);
+                }
                 if (timer <= 0f)
                 {
+                    countdownShown = -1;
+                    NaWaBaAudio.Play(NaWaBaSfx.CountdownGo);
                     state = State.Running;
                     speed = course.Get(lane).current;
                     invulnerable = startGrace;
@@ -364,8 +394,12 @@ public class RiverStageController : MonoBehaviour, IStageFlow
                 break;
             case State.Advancing:
                 advanceLeft -= dt;
-                speed = Mathf.MoveTowards(speed, 0f, dt * 4f);
-                PlaceBoat(dt, false);
+                if (onDockPath) GlideToDock(dt);
+                else
+                {
+                    speed = Mathf.MoveTowards(speed, 0f, dt * 4f);
+                    PlaceBoat(dt, false);
+                }
                 SetStatus(advanceLeft > 0f ? Loc.F("CLEAR!\nNEXT STAGE IN {0}", Mathf.CeilToInt(advanceLeft)) : "LOADING...");
                 if (advanceLeft <= 0f && !StageSceneLoader.IsLoading &&
                     !StageSceneLoader.Load(nextScene, this, this, carryControl: true))
@@ -401,8 +435,14 @@ public class RiverStageController : MonoBehaviour, IStageFlow
     // Downstream by the speed, sideways by the steering (and the bend's push); changes lane at the ends.
     private void Move(float dt, float steer)
     {
-        lateralVelocity = Mathf.MoveTowards(lateralVelocity, steer * sideSpeed, sideAcceleration * dt);
+        // Eased: picks up quickly when steering, glides out when let go (a fixed ramp felt stiff).
+        float target = steer * sideSpeed;
+        bool harder = Mathf.Abs(target) > Mathf.Abs(lateralVelocity) || Mathf.Sign(target) != Mathf.Sign(lateralVelocity);
+        float rate = Mathf.Abs(steer) > 0.05f && harder ? steerResponse : steerRelease;
+        lateralVelocity = Mathf.Lerp(lateralVelocity, target, 1f - Mathf.Exp(-rate * dt));
         float push = Mathf.Clamp(-course.Curvature(lane, s) * speed * speed * bendPush, -maxBendPush, maxBendPush);
+        bendPushNow = Mathf.Lerp(bendPushNow, push, 1f - Mathf.Exp(-bendPushEase * dt));
+        push = bendPushNow;
         lateral += (lateralVelocity + push) * dt;
         s += speed * dt;
 
@@ -502,19 +542,25 @@ public class RiverStageController : MonoBehaviour, IStageFlow
         Vector3 center = course.Sample(lane, s, out Vector3 tangent, out _);
         Vector3 right = RiverCourse.Right(tangent);
         Vector3 local = center + right * lateral;
-        Vector3 wantedHeading = (tangent * Mathf.Max(2f, speed) + right * lateralVelocity).normalized;
+        Vector3 wantedHeading = (tangent * Mathf.Max(2f, speed) + right * (lateralVelocity * steerYaw)).normalized;
         headingLocal = snap ? tangent : Vector3.Slerp(headingLocal, wantedHeading, Mathf.Clamp01(dt * 6f));
 
         Transform t = course.transform;
+        float wantedPitch = -Mathf.Atan(course.Slope(lane, s)) * Mathf.Rad2Deg;
+        pitch = snap ? wantedPitch : Mathf.Lerp(pitch, wantedPitch, Mathf.Clamp01(dt * 8f));
+        float roll = -lateralVelocity * 1.4f + (state == State.Failed ? 12f : 0f);
+        SetBoatPose(t.TransformPoint(local), t.TransformDirection(headingLocal), roll);
+    }
+
+    // Boat at a world point (on the water), facing along forward; the player stands in it.
+    private void SetBoatPose(Vector3 water, Vector3 forward, float roll)
+    {
         float bob = Mathf.Sin(bobClock * 2.3f) * 0.05f + (state == State.Failed ? -0.15f : 0f);
-        Vector3 position = t.TransformPoint(local) + Vector3.up * bob;
-        Vector3 forward = t.TransformDirection(headingLocal);
+        Vector3 position = water + Vector3.up * bob;
         forward.y = 0f;
         if (forward.sqrMagnitude < 0.0001f) forward = Vector3.forward;
         Quaternion yaw = Quaternion.LookRotation(forward.normalized, Vector3.up);
-        float wantedPitch = -Mathf.Atan(course.Slope(lane, s)) * Mathf.Rad2Deg;
-        pitch = snap ? wantedPitch : Mathf.Lerp(pitch, wantedPitch, Mathf.Clamp01(dt * 8f));
-        float roll = -lateralVelocity * 2.2f + Mathf.Sin(bobClock * 1.7f) * 1.5f + (state == State.Failed ? 12f : 0f);
+        roll += Mathf.Sin(bobClock * 1.7f) * 1.5f;
         Quaternion boatRotation = yaw * Quaternion.Euler(pitch, 0f, roll);
         if (boat != null) boat.SetPositionAndRotation(position, boatRotation);
 
@@ -550,14 +596,85 @@ public class RiverStageController : MonoBehaviour, IStageFlow
         if (StageSceneLoader.CanLoad(nextScene))
         {
             state = State.Advancing;
-            advanceLeft = nextStageDelay;
-            StageChapter.Continue("급류 끝 선착장에 닿았다 — 건너편 절벽 위에 유적이 보인다", nextStageDelay);
+            // On to the dock first (when the scene has one), then the next game.
+            advanceLeft = BeginDocking() + nextStageDelay;
+            StageChapter.Continue("급류 끝 선착장에 닿았다 — 건너편 절벽 위에 유적이 보인다", advanceLeft);
             if (usesPersistentGateway)
                 gateway.ReportRunEvent("stage_cleared", $"{player.Name}님이 {stageName} 클리어! ({elapsed:0}초) 다음 게임으로 이어집니다");
             return;
         }
         StageSceneLoader.CompleteRegion(gameObject.scene.name, nextScene);
         FinishRun(player);
+    }
+
+    // ---------- to the dock ----------
+
+    // Sets up the glide from where the boat crossed the finish to the dock. Returns how long it
+    // takes at most (0 without a dock).
+    private float BeginDocking()
+    {
+        onDockPath = false;
+        if (dock == null) return 0f;
+        Transform t = course.transform;
+        Vector3 center = course.Sample(lane, s, out Vector3 tangent, out _);
+        dockP0 = t.TransformPoint(center + RiverCourse.Right(tangent) * lateral);
+        Vector3 d0 = t.TransformDirection(headingLocal);
+        d0.y = 0f;
+        d0 = d0.sqrMagnitude > 0.0001f ? d0.normalized : Vector3.forward;
+        dockP1 = dock.transform.position;
+        Vector3 d1 = dock.transform.forward;
+        d1.y = 0f;
+        d1 = d1.sqrMagnitude > 0.0001f ? d1.normalized : d0;
+        float straight = Vector3.Distance(dockP0, dockP1);
+        if (straight < 1f) return 0f;
+        dockC1 = dockP0 + d0 * straight * 0.4f;
+        dockC2 = dockP1 - d1 * straight * 0.4f;
+        dockTable[0] = 0f;
+        Vector3 previous = dockP0;
+        for (int i = 1; i < dockTable.Length; i++)
+        {
+            Vector3 p = DockCurve(i / (float)(dockTable.Length - 1));
+            dockTable[i] = dockTable[i - 1] + Vector3.Distance(previous, p);
+            previous = p;
+        }
+        dockLength = dockTable[dockTable.Length - 1];
+        dockTravelled = 0f;
+        dockSpeed = Mathf.Clamp(speed, 8f, 14f);
+        onDockPath = true;
+        Debug.Log($"[River] gliding to the dock ({dockLength:0} m)", this);
+        return 2f * dockLength / dockSpeed;   // slowing down evenly to a stop
+    }
+
+    private Vector3 DockCurve(float u)
+    {
+        float v = 1f - u;
+        return v * v * v * dockP0 + 3f * v * v * u * dockC1 + 3f * v * u * u * dockC2 + u * u * u * dockP1;
+    }
+
+    private float DockParameter(float distance)
+    {
+        for (int i = 1; i < dockTable.Length; i++)
+        {
+            if (dockTable[i] < distance) continue;
+            float span = dockTable[i] - dockTable[i - 1];
+            float k = span > 0.0001f ? (distance - dockTable[i - 1]) / span : 0f;
+            return (i - 1 + k) / (dockTable.Length - 1);
+        }
+        return 1f;
+    }
+
+    // Slows down evenly (v^2 falls with the distance) and rests at the dock, bobbing.
+    private void GlideToDock(float dt)
+    {
+        float left = Mathf.Max(0f, 1f - dockTravelled / dockLength);
+        speed = left > 0f ? Mathf.Max(0.6f, dockSpeed * Mathf.Sqrt(left)) : 0f;
+        dockTravelled = Mathf.Min(dockLength, dockTravelled + speed * dt);
+        float u = DockParameter(dockTravelled);
+        Vector3 at = DockCurve(u);
+        Vector3 ahead = DockCurve(Mathf.Min(1f, u + 0.02f)) - DockCurve(Mathf.Max(0f, u - 0.02f));
+        pitch = Mathf.Lerp(pitch, 0f, Mathf.Clamp01(dt * 4f));
+        lateralVelocity = Mathf.Lerp(lateralVelocity, 0f, Mathf.Clamp01(dt * 3f));
+        SetBoatPose(at, ahead.sqrMagnitude > 0.0001f ? ahead : dock.transform.forward, -lateralVelocity * 1.4f);
     }
 
     private void FinishRun(RunRecord.Player player)
@@ -582,7 +699,8 @@ public class RiverStageController : MonoBehaviour, IStageFlow
     {
         Transform t = course.transform;
         course.Sample(lane, s, out Vector3 tangentLocal, out _);
-        Vector3 along = t.TransformDirection(Vector3.Slerp(tangentLocal, headingLocal, 0.3f));
+        Vector3 along = onDockPath && boat != null ? boat.forward
+            : t.TransformDirection(Vector3.Slerp(tangentLocal, headingLocal, cameraFollowsNose));
         along.y = 0f;
         along = along.sqrMagnitude > 0.0001f ? along.normalized : Vector3.forward;
         Vector3 at = boat != null ? boat.position : actor.transform.position;

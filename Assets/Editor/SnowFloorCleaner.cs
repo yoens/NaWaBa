@@ -12,9 +12,9 @@ using UnityEngine.SceneManagement;
 // summit's snow material (it was grey under the blocks). The builders no longer lay these blocks.
 public static class SnowFloorCleaner
 {
-    private const string DodgeScene = "Assets/Scenes/Stage_Dodge.unity";
-    private const string ClimbScene = "Assets/Scenes/Stage_Climb.unity";
-    private const string GateScene = "Assets/Scenes/Stage_Gate.unity";
+    private const string DodgeScene = "Assets/Scenes/Stage1/Stage_Dodge.unity";
+    private const string ClimbScene = "Assets/Scenes/Stage1/Stage_Climb.unity";
+    private const string GateScene = "Assets/Scenes/Stage1/Stage_Gate.unity";
 
     [MenuItem("NaWaBa/눈 바닥 블록 없애기 (1~3스테이지)")]
     private static void Run()

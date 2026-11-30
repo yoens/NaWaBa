@@ -14,7 +14,7 @@ using UnityEngine.UI;
 //   1. "Result" while a region's result screen shows
 //   2. the scene name       (Stage_Grave, WorldMap, Lobby, MainMenu ...)
 //   3. "Region<n>"          (region of the stage: Region0 cloud castle, Region1 graveyard, Region2 forest ...)
-//   4. "Menu"               (MainMenu and Lobby only)
+//   4. "Menu"               (MainMenu, Lobby and WorldMap)
 //   5. "Default"
 // No clip found = music fades out.
 //
@@ -314,7 +314,7 @@ public class NaWaBaAudio : MonoBehaviour
         NaWaBaStageList list = NaWaBaStageList.Instance;
         int region = list != null ? list.RegionOf(scene) : -1;
         if (region >= 0) keys.Add("Region" + region);
-        if (scene == "MainMenu" || scene == "Lobby") keys.Add("Menu");
+        if (scene == "MainMenu" || scene == "Lobby" || scene == "WorldMap") keys.Add("Menu");
         keys.Add("Default");
 
         foreach (string key in keys)

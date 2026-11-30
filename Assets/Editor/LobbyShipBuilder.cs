@@ -25,7 +25,7 @@ using UnityEngine.UI;
 public static class LobbyShipBuilder
 {
     private const string LobbyScene = "Assets/Scenes/Lobby.unity";
-    private const string RigScene = "Assets/Scenes/Stage_Gate.unity";
+    private const string RigScene = "Assets/Scenes/Stage1/Stage_Gate.unity";
     private const string ShipName = "LobbyShip (built)";
     private const string RigName = "Lobby Player Rig (built)";
     private const string Platformer = ForestBuildKit.PlatformerFolder;

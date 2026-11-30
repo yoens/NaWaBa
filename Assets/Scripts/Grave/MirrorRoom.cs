@@ -36,6 +36,11 @@ public class MirrorRoom : MonoBehaviour
     public bool Solved { get; private set; }
     public MirrorTarget Target => target;
     public float Cell => cell;
+    public int Size => size;
+    public MirrorSource Source => source != null ? source : GetComponentInChildren<MirrorSource>(true);
+    public MirrorTarget TargetInChildren => target != null ? target : GetComponentInChildren<MirrorTarget>(true);
+    // Pushes of the shortest solution from the start of this run (-1 = not known).
+    public int PushesLeft { get; private set; } = -1;
     public IReadOnlyList<MirrorPiece> Pieces => pieces;
     public event Action<MirrorRoom> SolvedNow;
 
@@ -125,22 +130,38 @@ public class MirrorRoom : MonoBehaviour
         return changed;
     }
 
-    // Rooms the difficulty skips: mirrors go to the stored solution, the door is open already.
-    public void PresetSolved()
+    // Difficulty: every room is played; the mirrors start "share" of the way back along the stored
+    // shortest solution (1 = as built). A state before the end of a shortest solution can never be
+    // solved yet, so the room never starts solved. Without a stored path the built layout is kept.
+    public void StartPartWay(float share)
     {
-        foreach (MirrorPiece piece in pieces)
-            if (piece.HasSolvedCell && Inside(piece.SolvedCell) && !blocked.Contains(piece.SolvedCell))
-                piece.MoveTo(piece.SolvedCell, true);
-        int n = Mathf.Min(pieces.Count, 12);
-        bool found = false;
-        for (int mask = 0; mask < (1 << n) && !found; mask++)
+        int length = pieces.Count > 0 ? pieces[0].PathLength : 0;
+        bool usable = length >= 2;
+        foreach (MirrorPiece piece in pieces) usable &= piece.PathLength == length;
+        // Moved in the editor after the path was worked out: the path no longer starts here.
+        foreach (MirrorPiece piece in pieces) usable &= usable && piece.PathCell(0) == piece.Cell;
+        if (!usable)
         {
-            for (int i = 0; i < n; i++) pieces[i].SetSlash((mask & (1 << i)) != 0, true);
-            found = Trace(null);
+            if (share < 0.999f)
+                Debug.LogWarning($"[Mirror] {name}: no stored solution (menu \"NaWaBa/거울 동굴 난이도 계산 (Stage_Mirror)\"); " +
+                                 "the built layout is played on every difficulty.", this);
+            return;
         }
-        if (!found) Debug.LogWarning($"[Mirror] {name}: the stored solution does not reach the crystal; door opened anyway.", this);
-        Solve(instant: true);
-        Draw();
+        int pushes = length - 1;
+        int index = Mathf.Clamp(pushes - Mathf.RoundToInt(Mathf.Clamp01(share) * pushes), 0, pushes - 1);
+        var cells = new HashSet<Vector2Int>();
+        foreach (MirrorPiece piece in pieces)
+        {
+            Vector2Int c = piece.PathCell(index);
+            if (!Inside(c) || blocked.Contains(c) || !cells.Add(c))
+            {
+                Debug.LogWarning($"[Mirror] {name}: the stored solution does not fit the room any more (run the menu again); " +
+                                 "the built layout is played.", this);
+                return;
+            }
+        }
+        foreach (MirrorPiece piece in pieces) piece.Restart(piece.PathCell(index));
+        PushesLeft = pushes - index;
     }
 
     // ---------- light ----------

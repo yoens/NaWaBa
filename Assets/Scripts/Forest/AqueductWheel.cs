@@ -14,6 +14,7 @@ public class AqueductWheel : MonoBehaviour
     [SerializeField] private bool startPowered;
 
     private float speed;
+    private AqueductStream flowing;
 
     public Vector2Int Cell => cell;
     public int Side => side;
@@ -33,13 +34,28 @@ public class AqueductWheel : MonoBehaviour
     private void Awake()
     {
         if (startPowered) Powered = true;
+        // The builder's "Stream" is a plain box of water in the air: keep it hidden and run
+        // the water through the trench under the wheel instead (its material is reused).
+        if (stream != null && stream.GetComponent<AqueductStream>() == null)
+        {
+            Renderer box = stream.GetComponent<Renderer>();
+            if (box != null && box.sharedMaterial != null)
+            {
+                stream.SetActive(false);
+                flowing = AqueductStream.Create(transform, box.sharedMaterial);
+                stream = flowing.gameObject;
+            }
+        }
+        else if (stream != null) flowing = stream.GetComponent<AqueductStream>();
     }
 
     private void Update()
     {
         if (stream != null && stream.activeSelf != Powered) stream.SetActive(Powered);
+        if (flowing != null) flowing.Paused = Frozen;
         if (Frozen || wheel == null) return;
         speed = Mathf.MoveTowards(speed, Powered ? spinSpeed : 0f, spinSpeed * Time.deltaTime);
-        wheel.Rotate(speed * Time.deltaTime, 0f, 0f, Space.Self);
+        // Undershot wheel: the water runs along +Z under it, so the bottom paddles go with it.
+        wheel.Rotate(-speed * Time.deltaTime, 0f, 0f, Space.Self);
     }
 }

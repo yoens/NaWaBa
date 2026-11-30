@@ -116,3 +116,9 @@ nawaba-host.local.json
 # Claude Code project notes (local only)
 /CLAUDE.md
 /CLAUDE.local.md
+
+# Codex project instructions (local only)
+/AGENTS.md
+
+# Agent handoff notes (local only)
+/HANDOFF.md

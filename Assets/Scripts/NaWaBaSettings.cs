@@ -14,7 +14,6 @@ public class NaWaBaSettings : MonoBehaviour
 
     private bool open;
     private EventSystem pausedEvents;
-    private bool sfxDragging;
 
     public static bool IsOpen => instance != null && instance.open;
 
@@ -123,10 +122,11 @@ public class NaWaBaSettings : MonoBehaviour
         // Sound
         NaWaBaGUI.Label(new Rect(x, y, inner, 28f), Loc.T("SOUND"), 20, NaWaBaUIArt.Gold, TextAnchor.MiddleLeft);
         y += 40f;
-        float music = VolumeRow(new Rect(x, y, inner, 40f), Loc.T("MUSIC (BGM)"), NaWaBaAudio.MusicVolume, false);
+        // Changing a setting makes no sound (user request 2026-11-30): no sample, no click.
+        float music = VolumeRow(new Rect(x, y, inner, 40f), Loc.T("MUSIC (BGM)"), NaWaBaAudio.MusicVolume);
         if (!Mathf.Approximately(music, NaWaBaAudio.MusicVolume)) NaWaBaAudio.MusicVolume = music;
         y += 52f;
-        float effects = VolumeRow(new Rect(x, y, inner, 40f), Loc.T("SOUND EFFECTS"), NaWaBaAudio.SfxVolume, true);
+        float effects = VolumeRow(new Rect(x, y, inner, 40f), Loc.T("SOUND EFFECTS"), NaWaBaAudio.SfxVolume);
         if (!Mathf.Approximately(effects, NaWaBaAudio.SfxVolume)) NaWaBaAudio.SfxVolume = effects;
         y += 64f;
 
@@ -138,12 +138,10 @@ public class NaWaBaSettings : MonoBehaviour
         if (NaWaBaGUI.Button(new Rect(x, y, half, 52f), "한국어", korean ? UITone.Primary : UITone.Neutral, 20) && !korean)
         {
             Loc.Current = GameLanguage.Korean;
-            NaWaBaAudio.Play(NaWaBaSfx.UiClick);
         }
         if (NaWaBaGUI.Button(new Rect(x + half + 16f, y, half, 52f), "English", !korean ? UITone.Primary : UITone.Neutral, 20) && korean)
         {
             Loc.Current = GameLanguage.English;
-            NaWaBaAudio.Play(NaWaBaSfx.UiClick);
         }
 
         float cw = Mathf.Min(240f, inner);
@@ -151,8 +149,8 @@ public class NaWaBaSettings : MonoBehaviour
             SetOpen(false);
     }
 
-    // Name on the left, slider, percent on the right. Effects play a sample when let go.
-    private float VolumeRow(Rect row, string name, float value, bool sample)
+    // Name on the left, slider, percent on the right.
+    private float VolumeRow(Rect row, string name, float value)
     {
         float nameWidth = Mathf.Min(190f, row.width * 0.34f);
         NaWaBaGUI.Label(new Rect(row.x, row.y, nameWidth, row.height), name, 18, NaWaBaUIArt.Text, TextAnchor.MiddleLeft);
@@ -160,16 +158,6 @@ public class NaWaBaSettings : MonoBehaviour
         float next = NaWaBaGUI.Slider(slider, value);
         NaWaBaGUI.Label(new Rect(row.xMax - 62f, row.y, 62f, row.height), $"{Mathf.RoundToInt(next * 100f)}%", 18,
             NaWaBaUIArt.SubText, TextAnchor.MiddleRight);
-        if (sample)
-        {
-            Event e = Event.current;
-            if (e.type == EventType.MouseDown && slider.Contains(e.mousePosition)) sfxDragging = true;
-            if (sfxDragging && e.rawType == EventType.MouseUp)
-            {
-                sfxDragging = false;
-                NaWaBaAudio.Play(NaWaBaSfx.Checkpoint);
-            }
-        }
         return Mathf.Abs(next - value) > 0.0001f ? next : value;
     }
 

@@ -12,6 +12,11 @@ public class ClimbCharacterAnimator : MonoBehaviour
     private static readonly int VerticalSpeedId =
         Animator.StringToHash("VerticalSpeed");
 
+    // Air poses of NaWaBaCharacterAnimator.controller: leaving them = the visible landing.
+    private static readonly int JumpStateId = Animator.StringToHash("jump");
+    private static readonly int FallStateId = Animator.StringToHash("fall");
+    private bool wasInAir;
+
     // Losing ground contact for a moment (tile seams, small bumps) should not flash the fall
     // animation; rising (a jump) still shows the air pose at once.
     [SerializeField, Min(0f)] private float groundedGrace = 0.15f;
@@ -81,5 +86,19 @@ public class ClimbCharacterAnimator : MonoBehaviour
         animator.SetFloat(SpeedId, horizontalSpeed);
         animator.SetBool(GroundedId, grounded);
         animator.SetFloat(VerticalSpeedId, velocity.y);
+        TrackLanding();
     }
+
+    // The landing sound follows the pose: it plays when the animator starts blending from the
+    // jump / fall state to a ground state (ClimbActorController.AnimationLanded).
+    private void TrackLanding()
+    {
+        bool inAir = IsAirState(animator.GetCurrentAnimatorStateInfo(0).shortNameHash);
+        if (animator.IsInTransition(0))
+            inAir = IsAirState(animator.GetNextAnimatorStateInfo(0).shortNameHash);
+        if (wasInAir && !inAir) actor.AnimationLanded();
+        wasInAir = inAir;
+    }
+
+    private static bool IsAirState(int hash) => hash == JumpStateId || hash == FallStateId;
 }

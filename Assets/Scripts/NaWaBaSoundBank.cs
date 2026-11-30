@@ -46,6 +46,11 @@ public enum NaWaBaSfx
     ChapterOut = 53,
     ChapterIn = 54,
     MapUnlock = 55,
+    Countdown = 56,     // start countdown tick (3, 2, 1)
+    CountdownGo = 57,   // GO / the run starts
+    Correct = 58,       // a right choice (not a whole stage)
+    Bounce = 59,        // trampoline
+    Select = 60,        // a choice changed (lobby station, crypt turn)
 }
 
 // Which clips play for each sound (Resources/NaWaBaSounds.asset). Made and filled with the Kenney

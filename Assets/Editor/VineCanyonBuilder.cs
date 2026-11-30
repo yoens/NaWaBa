@@ -19,8 +19,8 @@ using UnityEngine;
 // vine -> landing 4.5 m, the long vine (6.5 m) -> far ledge (1 m lower) 10.6 m.
 public static class VineCanyonBuilder
 {
-    private const string ScenePath = "Assets/Scenes/Stage_Vine.unity";
-    private static readonly string[] SourceScenes = { "Assets/Scenes/Stage_River.unity", "Assets/Scenes/Stage_Gate.unity" };
+    private const string ScenePath = "Assets/Scenes/Stage3/Stage_Vine.unity";
+    private static readonly string[] SourceScenes = { "Assets/Scenes/Stage3/Stage_River.unity", "Assets/Scenes/Stage1/Stage_Gate.unity" };
     private const string StageTitle = "숲 2 · 덩굴 협곡";
     private const int Region = 2;
     private const string RootName = "VineCanyon (built)";

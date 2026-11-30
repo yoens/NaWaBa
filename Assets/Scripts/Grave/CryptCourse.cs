@@ -31,6 +31,7 @@ public class CryptCourse : MonoBehaviour
 
     public int ForkCount => forkCount;
     public float Tile => tile;
+    public float Drop => drop;
     private float Radius => tile * 0.375f;                    // turn radius inside a tile
 
     public Vector3 StartPoint => new Vector3(0f, 0f, -3f * tile);

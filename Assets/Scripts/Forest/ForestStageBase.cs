@@ -74,7 +74,8 @@ public abstract class ForestStageBase : MonoBehaviour, IStageFlow
     protected virtual bool ApprovalAllowedNow => true;        // new handoffs (Take Back always works)
     protected abstract void Tick(float dt);                   // only while playing, not paused
     protected virtual void OnPausedChanged(bool paused) { }
-    protected virtual void OnClearOutro() { }                 // e.g. a camera shot of what comes next
+    protected virtual void OnClearOutro() { }
+    protected virtual void TickOutro(float dt) { }                // each frame between the clear and the next game                 // e.g. a camera shot of what comes next
     protected virtual string PlayingStatus => "";
     protected virtual void DrawGameGUI() { }
 
@@ -248,6 +249,7 @@ public abstract class ForestStageBase : MonoBehaviour, IStageFlow
                 break;
             case Phase.Advancing:
                 advanceLeft -= dt;
+                TickOutro(dt);
                 SetStatus(advanceLeft > 0f ? "CLEAR!" : "LOADING...");
                 if (advanceLeft <= 0f && !StageSceneLoader.IsLoading &&
                     !StageSceneLoader.Load(nextScene, this, this, carryControl: true))

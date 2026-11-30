@@ -89,12 +89,7 @@ public static class StageSceneLoader
             if (gateway != null) gateway.BeginStageCarry();
         }
         leaving?.PrepareToLeave();
-
-        // The persistent gateway accepts one video sender. Release this stage's
-        // sender before the next stage registers its own.
-        foreach (NaWaBaRoomVideoSender sender in
-                 Object.FindObjectsByType<NaWaBaRoomVideoSender>(FindObjectsSortMode.None))
-            sender.enabled = false;
+        // The guests' video belongs to the session (NaWaBaRoomVideoHub) and keeps running.
 
         AsyncOperation operation = SceneManager.LoadSceneAsync(sceneName, LoadSceneMode.Single);
         if (operation == null)

@@ -6,6 +6,9 @@ using UnityEngine;
 // swinging axes, saws, floor spikes and arrow traps. A hit sends the player back to the
 // last checkpoint (Hard: to the entrance). Control can change hands any time; all traps
 // freeze during the handoff. Reaching the exit ends the run (or moves on to the next stage).
+// Time limit (user request 2026-11-30, by difficulty: keepTimeLimit): the clock runs while
+// playing (also while knocked down), stops for the intro, handoffs and the treasure. Running out
+// = back to the entrance with the whole time again, checkpoints reset.
 [DefaultExecutionOrder(-100)]
 public class KeepStageController : MonoBehaviour, IStageFlow
 {
@@ -22,6 +25,8 @@ public class KeepStageController : MonoBehaviour, IStageFlow
     [Header("Rules (difficulty overrides trap speed and respawn)")]
     [SerializeField, Range(0.3f, 3f)] private float trapSpeed = 1f;
     [SerializeField] private bool respawnAtEntrance;            // off = last checkpoint
+    [SerializeField, Range(30f, 300f)] private float timeLimit = 120f;
+    [SerializeField, Min(0.2f)] private float timeOverPause = 2.5f;
     [SerializeField, Min(0f)] private float hitFreeze = 1f;     // seconds frozen after a hit
     [SerializeField, Min(0f)] private float safeTime = 1f;      // no damage right after respawn
     [SerializeField, Min(0f)] private float hostResumeDelay = 1.5f;
@@ -36,7 +41,7 @@ public class KeepStageController : MonoBehaviour, IStageFlow
 
     private const string StageControls = "move,jump,look";
 
-    private enum State { Intro, Playing, Hit, Treasure, Finished, Advancing }
+    private enum State { Intro, Playing, Hit, TimeOver, Treasure, Finished, Advancing }
 
     private State state = State.Intro;
     private StageHandoff handoff;
@@ -44,7 +49,7 @@ public class KeepStageController : MonoBehaviour, IStageFlow
     private RemoteInputSource stageRemoteInputSource;
     private readonly List<TrapCheckpoint> checkpoints = new List<TrapCheckpoint>();
     private int progress;
-    private float timer, safeLeft, advanceLeft;
+    private float timer, safeLeft, advanceLeft, elapsed;
     private bool initialized, usesPersistentGateway;
     private string nextScene = "";
     private string[] resultLines;
@@ -52,6 +57,7 @@ public class KeepStageController : MonoBehaviour, IStageFlow
 
     private bool IsSinglePlayer => GameSession.Mode == GameMode.SinglePlayer;
     private bool IntroPlaying => intro != null && intro.IsPlaying;
+    private float TimeLeft => Mathf.Max(0f, timeLimit - elapsed);
 
     private void Awake()
     {
@@ -85,6 +91,7 @@ public class KeepStageController : MonoBehaviour, IStageFlow
         if (difficulty != null)
         {
             trapSpeed = difficulty.TrapSpeed;
+            timeLimit = difficulty.KeepTimeLimit;
             respawnAtEntrance = !difficulty.UseCheckpoints;
             if (!string.IsNullOrEmpty(difficulty.WebLabel) && !stageName.Contains("("))
                 stageName = $"{stageName} ({difficulty.WebLabel})";
@@ -128,6 +135,7 @@ public class KeepStageController : MonoBehaviour, IStageFlow
         state = State.Intro;
         resultLines = null;
         progress = 0;
+        elapsed = 0f;
         actor.ClearRespawnPoint();
         foreach (TrapCheckpoint checkpoint in checkpoints) checkpoint.MarkReached(false);
         handoff.Reset();
@@ -214,7 +222,8 @@ public class KeepStageController : MonoBehaviour, IStageFlow
 
         bool paused = handoff.Paused && !done;
         bool running = !paused && !IntroPlaying && !done;
-        actor.Frozen = paused || IntroPlaying || done || state == State.Hit || state == State.Treasure;
+        actor.Frozen = paused || IntroPlaying || done || state == State.Hit || state == State.TimeOver ||
+                       state == State.Treasure;
 
         // Traps keep moving while the player is knocked down, but stop for handoffs.
         TrapClock.Delta = running ? dt * trapSpeed : 0f;
@@ -227,6 +236,11 @@ public class KeepStageController : MonoBehaviour, IStageFlow
         }
         if (running) RunRecord.AddControlTime(gateway, dt);
         if (safeLeft > 0f) safeLeft -= dt;
+        if (running && (state == State.Playing || state == State.Hit))
+        {
+            elapsed += dt;
+            if (TimeLeft <= 0f) OnTimeOver();
+        }
 
         switch (state)
         {
@@ -234,7 +248,14 @@ public class KeepStageController : MonoBehaviour, IStageFlow
                 SetStatus("REACH THE EXIT!\n(SPACE: SKIP)");
                 break;
             case State.Playing:
-                SetStatus(progress > 0 ? Loc.F("CHECKPOINT {0}/{1}", CheckpointNumber(), checkpoints.Count) : Loc.StageName(stageName));
+                int seconds = Mathf.CeilToInt(TimeLeft);
+                SetStatus(progress > 0 ? Loc.F("TIME {0}s  ·  CHECKPOINT {1}/{2}", seconds, CheckpointNumber(), checkpoints.Count)
+                                       : Loc.StageName(stageName) + "\n" + Loc.F("TIME {0}s", seconds));
+                break;
+            case State.TimeOver:
+                timer -= dt;
+                SetStatus("TIME OVER!\nBACK TO THE ENTRANCE");
+                if (timer <= 0f) RestartFromEntrance();
                 break;
             case State.Hit:
                 timer -= dt;
@@ -281,6 +302,28 @@ public class KeepStageController : MonoBehaviour, IStageFlow
             gateway.ReportRunEvent("failed", respawnAtEntrance || progress == 0
                 ? $"{player.Name} 함정에 걸림! 입구에서 다시 시작"
                 : $"{player.Name} 함정에 걸림! 체크포인트 {CheckpointNumber()}에서 다시 시작");
+    }
+
+    private void OnTimeOver()
+    {
+        RunRecord.Player player = RunRecord.NoteFail(gateway);
+        state = State.TimeOver;
+        timer = timeOverPause;
+        Debug.Log($"[Keep] {player.Name} ran out of time", this);
+        if (usesPersistentGateway)
+            gateway.ReportRunEvent("failed", $"{player.Name} 시간 초과! 입구에서 다시 시작");
+    }
+
+    // The whole time again from the entrance; checkpoints are reached again on the way.
+    private void RestartFromEntrance()
+    {
+        progress = 0;
+        foreach (TrapCheckpoint checkpoint in checkpoints) checkpoint.MarkReached(false);
+        actor.ClearRespawnPoint();
+        actor.RespawnAtStart();
+        elapsed = 0f;
+        safeLeft = safeTime;
+        state = State.Playing;
     }
 
     private void Respawn()

@@ -44,6 +44,8 @@ public static class NaWaBaStrings
         ("LOCAL", "호스트 조작"),
         ("START IN {0}", "{0}초 후 시작"),
         ("CONNECTING VIDEO", "영상 연결 중"),
+        ("GETTING READY", "준비 중"),
+        ("{0} wants to play · {1}s · [Y] Approve", "{0}님이 나와봐 신청 · {1}초 · [Y] 승인"),
         ("APPROVE", "승인"),
         ("TAKE BACK", "되찾기"),
         ("CONNECTED", "연결됨"),
@@ -190,6 +192,9 @@ public static class NaWaBaStrings
         // ---------- 4 keep ----------
         ("REACH THE EXIT!\n(SPACE: SKIP)", "출구까지 가자!\n(SPACE: 건너뛰기)"),
         ("OUCH!", "아야!"),
+        ("TIME {0}s", "남은 시간 {0}초"),
+        ("TIME {0}s  ·  CHECKPOINT {1}/{2}", "남은 시간 {0}초  ·  체크포인트 {1}/{2}"),
+        ("TIME OVER!\nBACK TO THE ENTRANCE", "시간 초과!\n입구에서 다시"),
 
         // ---------- graveyard 1 ----------
         ("AVOID THE GHOSTS!\n(SPACE: SKIP)", "유령을 피해라!\n(SPACE: 건너뛰기)"),
@@ -233,6 +238,8 @@ public static class NaWaBaStrings
         ("CROSS THE CANYON!\n(SPACE: SKIP)", "협곡을 건너라!\n(SPACE: 건너뛰기)"),
         ("FORWARD / BACK: SWING  ·  JUMP: LET GO (AT THE FRONT OF THE SWING)", "앞/뒤: 흔들기  ·  점프: 놓기 (앞으로 흔들릴 때)"),
         ("JUMP AT A VINE TO CATCH IT  ·  FORWARD / BACK: SWING  ·  JUMP: LET GO", "덩굴로 점프해 잡기  ·  앞/뒤: 흔들기  ·  점프: 놓기"),
+        ("FORWARD / BACK: CLIMB UP / DOWN  ·  JUMP: LET GO (AT THE FRONT OF THE SWING)", "앞/뒤: 덩굴 오르기/내려가기  ·  점프: 놓기 (앞으로 흔들릴 때)"),
+        ("JUMP AT A VINE TO CATCH IT  ·  FORWARD / BACK: CLIMB  ·  JUMP: LET GO", "덩굴로 점프해 잡기  ·  앞/뒤: 오르내리기  ·  점프: 놓기"),
         ("THE RUIN...", "유적이다..."),
         ("VINE CANYON", "덩굴 협곡"),
         ("FELL! BACK TO THE CHECKPOINT", "추락! 체크포인트로"),

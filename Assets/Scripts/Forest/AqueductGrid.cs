@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
 // One water puzzle of the ruin (숲 3 · 유적 수로). A grid of cells lies around this object
@@ -105,16 +106,45 @@ public class AqueductGrid : MonoBehaviour
         return changed;
     }
 
-    // Sections the difficulty skips: pieces in their solved turn, gate already open.
-    public void PresetSolved()
+    // Difficulty (2026-11-30, user choice): every section is played. Of the turnable pieces that
+    // start wrong, only "share" of them stay wrong (1 = as built); the others start in their solved
+    // turn. The ones kept wrong are spread along the water's way in the solution, and the section
+    // never starts solved (one more wrong piece is put back until a wheel is dry).
+    public void StartPartWay(float share)
     {
-        foreach (AqueductPipe p in pieces.Values) p.Solve();
-        Flow(0f);
-        if (PoweredCount < wheels.Length)
-            Debug.LogWarning($"[Aqueduct] {name}: the stored solution does not reach every wheel; gate opened anyway.", this);
-        Solved = true;
-        if (gate != null) gate.Open(true);
+        var wrong = new List<AqueductPipe>();
+        foreach (AqueductPipe p in pieces.Values) if (p.Rotatable && !p.StartsSolved) wrong.Add(p);
+        int keep = Mathf.Clamp(Mathf.RoundToInt(Mathf.Clamp01(share) * wrong.Count), 1, Mathf.Max(1, wrong.Count));
+        if (wrong.Count == 0 || keep >= wrong.Count) { WrongAtStart = wrong.Count; return; }
+
+        // Order: on the solved water way first (by distance from the source), then the rest.
+        Spread(p => p.SolvedTurns, depth);
+        var onWay = wrong.Where(p => depth.ContainsKey(p.Cell)).OrderBy(p => depth[p.Cell]).ToList();
+        var offWay = wrong.Where(p => !depth.ContainsKey(p.Cell)).ToList();
+        var order = onWay.Concat(offWay).ToList();
+        var kept = new HashSet<AqueductPipe>();
+        int spread = Mathf.Min(keep, onWay.Count);
+        for (int i = 0; i < spread; i++)
+            kept.Add(onWay[Mathf.Min(onWay.Count - 1, Mathf.FloorToInt((i + 0.5f) * onWay.Count / spread))]);
+        foreach (AqueductPipe p in order)
+        {
+            if (kept.Count >= keep) break;
+            kept.Add(p);
+        }
+        var original = wrong.ToDictionary(p => p, p => p.Turns);
+        foreach (AqueductPipe p in wrong) if (!kept.Contains(p)) p.Restart(p.SolvedTurns);
+        // Never solved at the start: put pieces back as built until some wheel is dry.
+        foreach (AqueductPipe p in order)
+        {
+            if (Spread(q => q.Turns, depth) < wheels.Length) break;
+            if (kept.Add(p)) p.Restart(original[p]);
+        }
+        WrongAtStart = kept.Count;
+        dirty = true;
     }
+
+    // Wrong pieces at the start of this run (for the log).
+    public int WrongAtStart { get; private set; } = -1;
 
     // ---------- water ----------
 
@@ -138,27 +168,7 @@ public class AqueductGrid : MonoBehaviour
     // turns, the section is solved once the water has visibly reached the last one.
     private void Flow(float step)
     {
-        depth.Clear();
-        queue.Clear();
-        if (pieces.TryGetValue(sourceCell, out AqueductPipe first) && first.Opens(sourceSide))
-        {
-            depth[sourceCell] = 0;
-            queue.Enqueue(sourceCell);
-        }
-        while (queue.Count > 0)
-        {
-            Vector2Int at = queue.Dequeue();
-            AqueductPipe p = pieces[at];
-            for (int side = 0; side < 4; side++)
-            {
-                if (!p.Opens(side)) continue;
-                Vector2Int next = at + Step[side];
-                if (depth.ContainsKey(next) || !pieces.TryGetValue(next, out AqueductPipe q)) continue;
-                if (!q.Opens((side + 2) % 4)) continue;
-                depth[next] = depth[at] + 1;
-                queue.Enqueue(next);
-            }
-        }
+        Spread(p => p.Turns, depth);
         foreach (KeyValuePair<Vector2Int, AqueductPipe> kv in pieces)
             kv.Value.SetWet(depth.TryGetValue(kv.Key, out int d), d * step);
 
@@ -172,6 +182,37 @@ public class AqueductGrid : MonoBehaviour
         }
         PoweredCount = powered;
         poweredAt = powered == wheels.Length && wheels.Length > 0 && !Solved ? Time.time + (last + 1) * step + 0.3f : -1f;
+    }
+
+    // Where the water gets to with the pieces turned by "turnOf" (depth = pieces from the
+    // source); returns how many wheels would turn. Changes nothing.
+    private int Spread(Func<AqueductPipe, int> turnOf, Dictionary<Vector2Int, int> reached)
+    {
+        reached.Clear();
+        queue.Clear();
+        if (pieces.TryGetValue(sourceCell, out AqueductPipe first) && first.OpensAt(turnOf(first), sourceSide))
+        {
+            reached[sourceCell] = 0;
+            queue.Enqueue(sourceCell);
+        }
+        while (queue.Count > 0)
+        {
+            Vector2Int at = queue.Dequeue();
+            AqueductPipe p = pieces[at];
+            for (int side = 0; side < 4; side++)
+            {
+                if (!p.OpensAt(turnOf(p), side)) continue;
+                Vector2Int next = at + Step[side];
+                if (reached.ContainsKey(next) || !pieces.TryGetValue(next, out AqueductPipe q)) continue;
+                if (!q.OpensAt(turnOf(q), (side + 2) % 4)) continue;
+                reached[next] = reached[at] + 1;
+                queue.Enqueue(next);
+            }
+        }
+        int powered = 0;
+        foreach (AqueductWheel w in wheels)
+            if (w != null && reached.ContainsKey(w.Cell) && pieces[w.Cell].OpensAt(turnOf(pieces[w.Cell]), w.Side)) powered++;
+        return powered;
     }
 
     private void OnDrawGizmosSelected()

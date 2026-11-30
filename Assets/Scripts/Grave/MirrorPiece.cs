@@ -7,9 +7,12 @@ public class MirrorPiece : MonoBehaviour
 {
     [SerializeField] private Transform pane;
     [SerializeField] private bool slash = true;
-    [Tooltip("Where this mirror stands in a solution (used when the difficulty skips the room).")]
+    [Tooltip("Where this mirror stands in a solution (as built).")]
     [SerializeField] private bool hasSolvedCell;
     [SerializeField] private Vector2Int solvedCell;
+    [Tooltip("Its cell at every push of the room's shortest solution (first = as built, last = solved). " +
+             "Made by the menu \"NaWaBa/거울 동굴 난이도 계산 (Stage_Mirror)\"; easier difficulties start part-way.")]
+    [SerializeField] private Vector2Int[] solutionPath = new Vector2Int[0];
     [SerializeField, Min(0.05f)] private float moveTime = 0.25f;
     [SerializeField, Min(30f)] private float turnSpeed = 480f;   // degrees per second
 
@@ -22,6 +25,10 @@ public class MirrorPiece : MonoBehaviour
     public bool Slash => slash;
     public bool HasSolvedCell => hasSolvedCell;
     public Vector2Int SolvedCell => solvedCell;
+    public int PathLength => solutionPath != null ? solutionPath.Length : 0;
+    public Vector2Int PathCell(int i) => solutionPath[i];
+
+    public void SetSolutionPath(Vector2Int[] cells) => solutionPath = cells ?? new Vector2Int[0];
     public bool Frozen { get; set; }
     public bool Moving => room != null && (RoomLocal - goal).sqrMagnitude > 0.0004f;
     public MirrorRoom Room => room;
@@ -45,6 +52,13 @@ public class MirrorPiece : MonoBehaviour
         startSlash = slash;
         MoveTo(at, true);
         SetSlash(slash, true);
+    }
+
+    // A new start cell for this run (difficulty); the reset plate returns here.
+    public void Restart(Vector2Int at)
+    {
+        startCell = at;
+        MoveTo(at, true);
     }
 
     public void MoveTo(Vector2Int at, bool instant)

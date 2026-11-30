@@ -17,9 +17,9 @@ using UnityEngine;
 // reads them from their positions (snapped to the nearest cell).
 public static class MirrorCaveBuilder
 {
-    private const string ScenePath = "Assets/Scenes/Stage_Mirror.unity";
+    private const string ScenePath = "Assets/Scenes/Stage2/Stage_Mirror.unity";
     private static readonly string[] SourceScenes =
-        { "Assets/Scenes/Stage_Crypt.unity", "Assets/Scenes/Stage_Grave.unity", "Assets/Scenes/Stage_Gate.unity" };
+        { "Assets/Scenes/Stage2/Stage_Crypt.unity", "Assets/Scenes/Stage2/Stage_Grave.unity", "Assets/Scenes/Stage1/Stage_Gate.unity" };
     private const string StageListPath = "Assets/Resources/NaWaBaStages.asset";
     private const string SceneName = "Stage_Mirror";
     private const string AfterScene = "Stage_Crypt";
@@ -166,6 +166,9 @@ public static class MirrorCaveBuilder
         Lamp(lights, stairsAt + Vector3.up * (top * 0.5f + 2.5f), 10f, 1.6f);
         MirrorTreasure treasure = BuildTreasure(t, treasureAt, mats, lights, deco);
 
+        // Shortest solutions: the easier difficulties start part-way along them.
+        foreach (MirrorRoom built in rooms) MirrorPathBuilder.Compute(built);
+
         var so = new SerializedObject(stage);
         SerializedProperty list = so.FindProperty("rooms");
         list.arraySize = rooms.Count;
@@ -173,6 +176,7 @@ public static class MirrorCaveBuilder
         so.FindProperty("treasure").objectReferenceValue = treasure;
         so.ApplyModifiedProperties();
 
+        CaveCeilingBuilder.Add(root.transform, true);   // rock ceiling over the cave pieces
         Undo.CollapseUndoOperations(group);
         EditorSceneManager.MarkSceneDirty(scene);
         EditorSceneManager.SaveScene(scene);
@@ -180,7 +184,9 @@ public static class MirrorCaveBuilder
         Debug.Log($"[Mirror] built {rooms.Count} mirror rooms, stairs top {top:0.##} m. Scene saved.");
         EditorUtility.DisplayDialog("NaWaBa · 거울 동굴",
             "거울 동굴을 만들고 씬을 저장했습니다.\n" + ScenePath + "\n\n" +
-            "· 방 개수: 난이도 에셋의 Mirror Rooms (Easy 2 / Normal 3 / Hard 4)\n" +
+            "· 모든 난이도에서 방 4개를 다 풉니다. 쉬움·보통은 같은 방에서 거울이 풀이 중간부터 시작\n" +
+            "  (난이도 에셋 Mirror Push Share: 쉬움 0.35 / 보통 0.65 / 어려움 1)\n" +
+            "· 거울·기둥을 손으로 옮겼으면 메뉴 \"거울 동굴 난이도 계산\"을 다시 실행하세요.\n" +
             "· 거울·기둥·빛·수정은 씬에서 옮겨도 됩니다(가까운 칸에 맞춰짐).\n" +
             "· Console에 [Mirror] 경고가 있으면 확인하세요.", "OK");
     }

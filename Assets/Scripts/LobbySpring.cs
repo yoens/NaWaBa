@@ -40,8 +40,7 @@ public class LobbySpring : MonoBehaviour
         actor.Launch(height);
         readyAt = Time.time + cooldown;
         squash = 1f;
-        NaWaBaAudio.Play(NaWaBaSfx.Jump, 1f, 0.7f);
-        NaWaBaAudio.Play(NaWaBaSfx.Button, 0.8f, 1.3f);
+        NaWaBaAudio.Play(NaWaBaSfx.Bounce);
     }
 
     private void Update()

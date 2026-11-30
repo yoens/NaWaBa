@@ -18,8 +18,8 @@ public static class GraveyardBuilder
 {
     private static int shadowCount;
 
-    private const string ScenePath = "Assets/Scenes/Stage_Grave.unity";
-    private const string SourceScenePath = "Assets/Scenes/Stage_Gate.unity";
+    private const string ScenePath = "Assets/Scenes/Stage2/Stage_Grave.unity";
+    private const string SourceScenePath = "Assets/Scenes/Stage1/Stage_Gate.unity";
     private const string StageListPath = "Assets/Resources/NaWaBaStages.asset";
     private const string SceneName = "Stage_Grave";
     private const string StageTitle = "무덤 1 · 유령 순찰 길";

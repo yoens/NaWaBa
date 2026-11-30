@@ -36,6 +36,12 @@ public class ClimbActorController : MonoBehaviour
     // Footstep / landing sounds.
     private const float LandAfterAir = 0.3f;
     private bool soundGrounded = true, leftFoot;
+    private bool jumpAwaitingLanding;
+    // Landing thud timed by the animation (ClimbCharacterAnimator.OnAnimationLanded): the body
+    // touching down only arms it, the switch from the air pose to the ground pose plays it.
+    private const float LandWaitForAnimation = 0.25f;
+    private bool animationLandings, landPending;
+    private float landPendingAir, landPendingAt = -10f, animationLandedAt = -10f;
     private float airTime, stepClock, soundSpeed, measuredSpeed, landedAt = -10f;
     private bool walking, animationSteps;
     private Vector3 lastSoundPosition;
@@ -268,7 +274,7 @@ public class ClimbActorController : MonoBehaviour
             onSlope = false;
             float gravity = Mathf.Abs(Physics.gravity.y) * gravityScale;
             velocity.y = Mathf.Sqrt(2f * gravity * jumpHeight);
-            NaWaBaAudio.Play(NaWaBaSfx.Jump);
+            jumpAwaitingLanding = true;
 
             // 점프 직전의 접촉 정보로 다시 점프하지 않도록 제거합니다.
             groundContacts.Clear();
@@ -364,6 +370,7 @@ public class ClimbActorController : MonoBehaviour
         body.linearVelocity = v;
         groundContacts.Clear();
         ignoreGroundUntil = Time.fixedTime + 0.15f;
+        jumpAwaitingLanding = true;
         jumpRequested = false;
     }
 
@@ -395,6 +402,8 @@ public class ClimbActorController : MonoBehaviour
         jumpRequested = false;
         ignoreGroundUntil = Time.fixedTime + 0.1f;
         soundGrounded = true;
+        jumpAwaitingLanding = false;
+        landPending = false;
         airTime = 0f;
         soundSpeed = 0f;
         lastSoundPosition = respawnPosition;   // a teleport is not a run
@@ -428,12 +437,27 @@ public class ClimbActorController : MonoBehaviour
 
         if (grounded)
         {
-            if (!soundGrounded && airTime > LandAfterAir)
+            // A jump (or a trampoline launch) makes no sound at all, its landing neither (user
+            // request 2026-11-30); only a real fall (walking off an edge) still thuds.
+            if (jumpAwaitingLanding)
             {
-                NaWaBaAudio.Play(NaWaBaSfx.Land, Mathf.Clamp01(0.5f + airTime));
-                stepClock = -0.2f;   // the landing is the step
-                landedAt = Time.time;
+                jumpAwaitingLanding = false;
+                landedAt = Time.time;   // the first step right after it stays quiet too
             }
+            else if (!soundGrounded && airTime > LandAfterAir)
+            {
+                if (!animationLandings || Time.time - animationLandedAt < LandWaitForAnimation)
+                    PlayLand(airTime);   // no animation timing, or the pose already landed
+                else
+                {
+                    landPending = true;
+                    landPendingAir = airTime;
+                    landPendingAt = Time.time;
+                    landedAt = Time.time;   // no footstep before the thud
+                }
+            }
+            // The animation never switched (scripted pose, missing state): do not lose the thud.
+            if (landPending && Time.time - landPendingAt > LandWaitForAnimation) PlayLand(landPendingAir);
             airTime = 0f;
             // The run animation calls AnimationFootstep on each foot contact; then the steps
             // follow the feet and this timed pace is only the fallback (no events in the clip).
@@ -461,12 +485,29 @@ public class ClimbActorController : MonoBehaviour
         soundGrounded = grounded;
     }
 
+    private void PlayLand(float air)
+    {
+        landPending = false;
+        NaWaBaAudio.Play(NaWaBaSfx.Land, Mathf.Clamp01(0.5f + air));
+        stepClock = -0.2f;   // the landing is the step
+        landedAt = Time.time;
+    }
+
+    // The character animation went from the jump / fall pose back to a ground pose
+    // (ClimbCharacterAnimator): the landing thud plays now, on the visible landing.
+    public void AnimationLanded()
+    {
+        animationLandings = true;
+        animationLandedAt = Time.time;
+        if (landPending && !(frozen && !ScriptedVelocity.HasValue)) PlayLand(landPendingAir);
+    }
+
     // A foot of the run animation touches the ground (ClimbCharacterAnimator.OnFootstep).
     public void AnimationFootstep(int foot)
     {
         animationSteps = true;
         bool grounded = ScriptedVelocity.HasValue ? ScriptedGrounded : IsGrounded;
-        if (!grounded || !walking || (frozen && !ScriptedVelocity.HasValue)) return;
+        if (!grounded || !walking || jumpAwaitingLanding || landPending || (frozen && !ScriptedVelocity.HasValue)) return;
         if (Time.time - landedAt < 0.15f) return;   // the landing thud is this step
         float loud = Mathf.Lerp(0.75f, 1f, Mathf.InverseLerp(1f, moveSpeed, soundSpeed));
         NaWaBaAudio.Footstep(loud, foot == 0 ? 0.95f : 1.05f);

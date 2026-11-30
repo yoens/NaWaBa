@@ -8,7 +8,7 @@ public class AqueductPipe : MonoBehaviour
 {
     [SerializeField, Range(1, 15)] private int openings = 5;      // straight N-S
     [SerializeField] private bool rotatable = true;
-    [SerializeField, Range(0, 3)] private int solvedTurns;         // for sections the difficulty skips
+    [SerializeField, Range(0, 3)] private int solvedTurns;         // the turn in the stored solution
     [SerializeField] private GameObject[] water = new GameObject[0];
     [SerializeField, Min(0.05f)] private float turnTime = 0.18f;
 
@@ -42,10 +42,31 @@ public class AqueductPipe : MonoBehaviour
     }
 
     // Opening on a side (0 N, 1 E, 2 S, 3 W) with the current turn.
-    public bool Opens(int side)
+    public bool Opens(int side) => OpensAt(turns, side);
+
+    public bool OpensAt(int turn, int side)
     {
-        int local = ((side - turns) % 4 + 4) % 4;
+        int local = ((side - turn) % 4 + 4) % 4;
         return (openings & (1 << local)) != 0;
+    }
+
+    public int SolvedTurns => solvedTurns % 4;
+
+    // The two turns give the same openings (a straight piece looks the same turned 180°).
+    public bool SameShape(int a, int b)
+    {
+        for (int side = 0; side < 4; side++) if (OpensAt(a, side) != OpensAt(b, side)) return false;
+        return true;
+    }
+
+    public bool StartsSolved => SameShape(startTurns, SolvedTurns);
+
+    // A new start turn for this run (difficulty); the reset plate returns here. Shown at once.
+    public void Restart(int turn)
+    {
+        startTurns = turns = ((turn % 4) + 4) % 4;
+        shownTurns = turns;
+        transform.localRotation = Quaternion.Euler(0f, shownTurns * 90f, 0f);
     }
 
     public void Turn()

@@ -314,11 +314,8 @@ public static class ForestBuildKit
         var center = New("Great Door Center", t);
         center.transform.localPosition = new Vector3(0f, GreatDoorHeight * 0.5f, dz);
         shell.greatDoorCenter = center.transform;
-        // A dark passage behind it (the vault starts there).
-        Slab("Passage Floor", t, -hw, hw, dz, dz + 8f, -1f, 0.012f, m.stoneDark);   // 1.2 cm above the ruin floor (no flicker)
-        Slab("Passage Wall L", t, -hw - 1f, -hw, dz + 0.6f, dz + 8f, 0f, GreatDoorHeight, m.stoneDark);
-        Slab("Passage Wall R", t, hw, hw + 1f, dz + 0.6f, dz + 8f, 0f, GreatDoorHeight, m.stoneDark);
-        Slab("Passage End", t, -hw, hw, dz + 8f, dz + 9f, 0f, GreatDoorHeight, m.stoneDark);
+        // The temple behind it (the vault starts there).
+        BuildTemplePassage(t, m);
 
         // Wheels and springs at the positions of the water puzzles.
         for (int s = 0; s < Sections.Length; s++)
@@ -353,6 +350,65 @@ public static class ForestBuildKit
                 Nature(deco, Random.NextDouble() < 0.5 ? "tree_palmTall" : "tree_palmDetailedTall", new Vector3(side * (w + R(3f, 7f)), 0f, z), R(9f, 13f));
         Slab("Outer Ground", t, -w - 12f, w + 12f, -1f, GreatDoorZ + 10f, -1.2f, -0.05f, m.moss, false);
         return shell;
+    }
+
+    // ---------- the temple passage behind the great door ----------
+
+    public const string TemplePassageName = "Temple Passage";
+    public const float TemplePassageLength = 24f;
+
+    // A roofed hall into the temple (user request 2026-11-30: the open door showed a wall 8 m in,
+    // it has to feel like going into the temple): the door's width and height, 24 m deep, half
+    // pillars and ceiling beams every 5 m, torches that grow dimmer further in, and at the end an
+    // inner doorway into darkness (the vault). Under "Temple Passage" in the shell's root.
+    public static Transform BuildTemplePassage(Transform shellRoot, Mats m)
+    {
+        Transform t = New(TemplePassageName, shellRoot).transform;
+        Transform deco = New("Decoration", t).transform;
+        float dz = GreatDoorZ, hw = GreatDoorWidth * 0.5f, h = GreatDoorHeight, end = dz + TemplePassageLength;
+        Material shadow = ClimbCourseBuilder.MaterialAsset("RuinShadow", new Color(0.03f, 0.03f, 0.035f));
+
+        Slab("Passage Floor", t, -hw, hw, dz, end, -1f, 0.012f, m.stoneDark);   // 1.2 cm above the ruin floor (no flicker)
+        Slab("Passage Wall L", t, -hw - 1f, -hw, dz + 0.6f, end, 0f, h, m.stoneDark);
+        Slab("Passage Wall R", t, hw, hw + 1f, dz + 0.6f, end, 0f, h, m.stoneDark);
+        // The roof meets the great lintel's underside (y = door height) right behind it.
+        Slab("Passage Ceiling", t, -hw - 1f, hw + 1f, dz + 0.9f, end + 1f, h, h + 0.8f, m.stoneDark, false);
+
+        for (int i = 1; i <= 4; i++)
+        {
+            float z = dz + i * 5f;
+            foreach (float side in new[] { -1f, 1f })
+            {
+                Box("Half Pillar", t, new Vector3(side * (hw - 0.2f), h * 0.5f, z), new Vector3(0.42f, h - 0.02f, 0.9f), m.stone, false);
+                if (i <= 3)
+                {
+                    // Torch: a bracket and a warm light, dimmer further in.
+                    Box("Torch", deco, new Vector3(side * (hw - 0.55f), 2.5f, z - 2.5f), new Vector3(0.22f, 0.5f, 0.22f), m.wood, false);
+                    Box("Flame", deco, new Vector3(side * (hw - 0.55f), 2.85f, z - 2.5f), new Vector3(0.18f, 0.22f, 0.18f), m.gold, false);
+                    Lamp(deco, new Vector3(side * (hw - 0.9f), 3f, z - 2.5f), new Color(1f, 0.62f, 0.3f), 7f, 1.7f - i * 0.35f);
+                }
+            }
+            Box("Ceiling Beam", t, new Vector3(0f, h - 0.25f, z), new Vector3(GreatDoorWidth - 0.04f, 0.5f, 0.7f), m.stone, false);
+        }
+        Nature(deco, "hanging_moss", new Vector3(-hw + 0.1f, 3.2f, dz + 2.2f), 2.4f, 90f);
+        Nature(deco, "hanging_moss", new Vector3(hw - 0.1f, 3f, dz + 6.5f), 2f, -90f);
+
+        // The inner doorway at the end: frame, lintel with a head, and darkness behind.
+        const float doorHalf = 1.4f, doorHeight = 4.2f;
+        Slab("Passage End L", t, -hw, -doorHalf, end, end + 1f, 0f, h, m.stoneDark);
+        Slab("Passage End R", t, doorHalf, hw, end, end + 1f, 0f, h, m.stoneDark);
+        Slab("Passage End Top", t, -doorHalf, doorHalf, end, end + 1f, doorHeight, h, m.stoneDark);
+        foreach (float side in new[] { -1f, 1f })
+            Box("Inner Door Pillar", t, new Vector3(side * (doorHalf + 0.3f), doorHeight * 0.5f, end - 0.25f), new Vector3(0.6f, doorHeight, 0.5f), m.stone, false);
+        Box("Inner Door Lintel", t, new Vector3(0f, doorHeight + 0.3f, end - 0.25f), new Vector3(doorHalf * 2f + 1.2f, 0.6f, 0.5f), m.stone, false);
+        Nature(deco, "statue_head", new Vector3(0f, doorHeight + 0.6f, end - 0.3f), 1.1f, 180f);
+        // Darkness: a short dark recess behind the doorway (nothing lights it).
+        Slab("Inner Dark Floor", t, -doorHalf, doorHalf, end, end + 4f, -1f, 0.012f, shadow);
+        Slab("Inner Dark Wall L", t, -doorHalf - 0.5f, -doorHalf, end + 1f, end + 4f, 0f, doorHeight, shadow);
+        Slab("Inner Dark Wall R", t, doorHalf, doorHalf + 0.5f, end + 1f, end + 4f, 0f, doorHeight, shadow);
+        Slab("Inner Dark Top", t, -doorHalf - 0.5f, doorHalf + 0.5f, end + 1f, end + 4f, doorHeight, doorHeight + 0.5f, shadow, false);
+        Slab("Inner Dark Back", t, -doorHalf, doorHalf, end + 4f, end + 4.5f, 0f, doorHeight, shadow);
+        return t;
     }
 
     public static AqueductWheel BuildWheel(Transform parent, string name, Vector3 at, int side, Vector2Int cell, Mats m, bool water)
@@ -420,7 +476,7 @@ public static class ForestBuildKit
 
     private static PieceSpec P(int x, int z, int mask, int start, int solved, bool rot = true) => new PieceSpec(x, z, mask, start, solved, rot);
 
-    // rank: 0 = always played, 1 = Normal+, 2 = Hard (aqueductSections 2 / 3 / 4).
+    // rank: order of the sections (all are played since 2026-11-30; difficulty = AqueductGrid.StartPartWay).
     public static readonly SectionSpec[] Sections =
     {
         new SectionSpec { label = "첫 물레", rank = 0, columns = 3, rows = 3, source = new Vector2Int(0, 0), sourceSide = 3,

@@ -8,8 +8,9 @@ using UnityEngine;
 // the room's mirrors back. No fail; control can change hands any time (all stops meanwhile).
 // After the last room a stairway leads up to the treasure; opening it clears the stage
 // (the region, when it is the region's last game).
-// Difficulty = how many rooms are played (Easy 2 / Normal 3 / Hard 4); rooms after those
-// start already solved, with their doors open.
+// Difficulty (2026-11-30, user choice): every room is played on every difficulty; the mirrors
+// start part-way along each room's shortest solution (mirrorPushShare Easy 0.35 / Normal 0.65 /
+// Hard 1 = as built), so easier = fewer pushes. No room ever starts solved.
 [DefaultExecutionOrder(-100)]
 public class MirrorStageController : MonoBehaviour, IStageFlow
 {
@@ -27,8 +28,10 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
     [SerializeField] private string stageId = "mirror";
     [SerializeField] private string stageName = "무덤 3 · 거울 동굴";
 
-    [Header("Rules (difficulty overrides the room count)")]
-    [SerializeField, Range(1, 4)] private int roomsToPlay = 3;
+    [Header("Rules (difficulty overrides the push share)")]
+    [Tooltip("Every room is played; the mirrors start this share of the shortest solution away from it " +
+             "(1 = as built). See MirrorRoom.StartPartWay.")]
+    [SerializeField, Range(0.2f, 1f)] private float pushShare = 0.65f;
     [SerializeField, Min(0.05f)] private float pushHold = 0.18f;      // seconds of walking into a mirror
     [SerializeField, Min(0.5f)] private float turnReach = 1.9f;       // metres from a mirror's centre
     [SerializeField, Min(0f)] private float hostResumeDelay = 1.5f;
@@ -59,7 +62,7 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
 
     private bool IsSinglePlayer => GameSession.Mode == GameMode.SinglePlayer;
     private bool IntroPlaying => intro != null && intro.IsPlaying;
-    private int PlayedRooms => Mathf.Clamp(roomsToPlay, 1, Mathf.Max(1, rooms.Length));
+    private int PlayedRooms => Mathf.Max(1, rooms.Length);   // every room, on every difficulty (2026-11-30)
 
     private void Awake()
     {
@@ -92,7 +95,7 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
         NaWaBaDifficulty difficulty = GameSession.Difficulty;
         if (difficulty != null)
         {
-            roomsToPlay = difficulty.MirrorRooms;
+            pushShare = difficulty.MirrorPushShare;
             if (!string.IsNullOrEmpty(difficulty.WebLabel) && !stageName.Contains("("))
                 stageName = $"{stageName} ({difficulty.WebLabel})";
         }
@@ -157,17 +160,22 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
         else OnIntroFinished();
     }
 
-    // The rooms set themselves up in their own Awake (after this controller's), so the rooms
-    // the difficulty skips are solved here.
+    // The rooms set themselves up in their own Awake (after this controller's), so the
+    // difficulty's start layout is applied here.
     private void Start()
     {
         if (!initialized || roomsPrepared) return;
         roomsPrepared = true;
         presetting = true;
-        for (int i = PlayedRooms; i < rooms.Length; i++)
-            if (rooms[i] != null) rooms[i].PresetSolved();
+        var pushes = new List<string>();
+        foreach (MirrorRoom room in rooms)
+        {
+            if (room == null) continue;
+            room.StartPartWay(pushShare);
+            pushes.Add(room.PushesLeft >= 0 ? room.PushesLeft.ToString() : "?");
+        }
         presetting = false;
-        Debug.Log($"[Mirror] playing {PlayedRooms} of {rooms.Length} rooms", this);
+        Debug.Log($"[Mirror] {rooms.Length} rooms, push share {pushShare:0.##}: pushes {string.Join("/", pushes)}", this);
     }
 
     private void OnDisable()

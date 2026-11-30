@@ -8,6 +8,12 @@ using System.Threading.Tasks;
 using UnityEngine;
 using Stopwatch = System.Diagnostics.Stopwatch;
 
+// Protocol 9 (NAWABA_SPEC_v9): every web guest watches the host's screen from the moment they join
+// (NaWaBaRoomVideoHub, one peer per guest = "viewer"); a grant goes to a guest whose video already
+// plays and never renegotiates video. Requests are offered to the current runner (the player, or
+// the host when nobody plays remotely) for 10 s: the host approves its own offers (CanHostApprove,
+// Approve button / Y key) and carries out a web runner's approval (runner_approved). Only the host
+// takes control back.
 public class RemoteInputGateway : MonoBehaviour
 {
     // Keep these names: existing Inspector references are preserved when overwriting this file.
@@ -141,7 +147,7 @@ public class RemoteInputGateway : MonoBehaviour
         return true;
     }
 
-    private const int ProtocolVersion = 8;
+    private const int ProtocolVersion = 9;
     private const int MaxPendingMessages = 32;
     private const double InputTimeout = 0.5;
     private Session session;
@@ -153,9 +159,7 @@ public class RemoteInputGateway : MonoBehaviour
     private double lastVideoAt;
     private double countdownEndsAt;
     private bool videoReady;
-    private string localVideoGrant = "";
-    private bool localVideoConnected;
-    private NaWaBaRoomVideoSender videoSender;
+    private NaWaBaRoomVideoHub videoHub;
     // Stage change with a remote controller: authority is kept, video/input are not.
     private bool carrying;
     private bool resumePending;
@@ -163,44 +167,52 @@ public class RemoteInputGateway : MonoBehaviour
     public string CurrentGrantId => authority != null ? authority.grantId ?? "" : "";
     public int RemoteCountdown => countdownEndsAt > 0
         ? Math.Max(0, (int)Math.Ceiling(countdownEndsAt - ClockNow())) : 0;
-    public event Action<string> RemoteVideoRequested;
-    public event Action<string, string> RemoteVideoAnswer;
 
-    public bool RegisterVideoSender(NaWaBaRoomVideoSender sender)
+    // ---------- the guests' video (NaWaBaRoomVideoHub) ----------
+    // Raised on Unity's main thread for the session's video hub.
+    public event Action<string> ViewerJoined;                       // viewerId
+    public event Action<string> ViewerLeft;                         // viewerId
+    public event Action<string, string, string> VideoAnswerReceived;// viewerId, videoId, sdp
+    public event Action<string, string> VideoReadyReceived;         // viewerId, videoId
+    public event Action<string, string> VideoFailedReceived;        // viewerId, videoId (browser side)
+    public event Action<string> VideoRetryRequested;                // viewerId ("reconnect video")
+    public event Action RoomReset;                                  // new room or disconnected: no guests
+
+    public bool RegisterVideoHub(NaWaBaRoomVideoHub hub)
     {
-        if (sender == null || (videoSender != null && videoSender != sender)) return false;
-        videoSender = sender;
+        if (hub == null || (videoHub != null && videoHub != hub)) return false;
+        videoHub = hub;
         return true;
     }
 
-    public void UnregisterVideoSender(NaWaBaRoomVideoSender sender)
+    public void UnregisterVideoHub(NaWaBaRoomVideoHub hub)
     {
-        if (videoSender != sender) return;
-        videoSender = null;
-        if (HasAuthority && !carrying) ReclaimControl();
+        if (videoHub != hub) return;
+        videoHub = null;
+        if (HasAuthority) ReclaimControl();
     }
 
-    public bool SendVideoOffer(string grant, string sdp)
+    private bool VideoHubReady => videoHub != null && videoHub.isActiveAndEnabled;
+
+    // The server closes the host connection on a malformed ID, so only well-formed ones are sent.
+    private static bool IsUuid(string value) =>
+        !string.IsNullOrEmpty(value) && value.Length == 36 && Guid.TryParseExact(value, "D", out Guid parsed) &&
+        parsed.ToString("D") == value;
+
+    public bool SendVideoOffer(string viewerId, string videoId, string sdp)
     {
-        if (string.IsNullOrEmpty(grant) || CurrentGrantId != grant || string.IsNullOrEmpty(sdp) ||
-            Encoding.UTF8.GetByteCount(sdp) > 60000) return false;
-        return Queue(new Message { type = "video_offer", controllerId = authority.controllerId,
-            requestId = authority.requestId, grantId = grant, sdp = sdp });
+        if (!IsUuid(viewerId) || !IsUuid(videoId) || string.IsNullOrEmpty(sdp) ||
+            Encoding.UTF8.GetByteCount(sdp) > 60000 || !sdp.StartsWith("v=0", StringComparison.Ordinal)) return false;
+        return Queue(new Message { type = "video_offer", viewerId = viewerId, videoId = videoId, sdp = sdp });
     }
 
-    public void SetLocalVideoConnected(string grant, bool connected)
+    // A guest's video attempt failed on this side. If it was the player's, control comes back now
+    // (the server revokes it too).
+    public void ReportVideoFailure(string viewerId, string videoId)
     {
-        if (string.IsNullOrEmpty(grant) || CurrentGrantId != grant) return;
-        localVideoGrant = grant;
-        localVideoConnected = connected;
-    }
-
-    public void ReportVideoFailure(string grant)
-    {
-        if (string.IsNullOrEmpty(grant) || CurrentGrantId != grant) return;
-        Queue(new Message { type = "video_failed", controllerId = authority.controllerId,
-            requestId = authority.requestId, grantId = grant });
-        ClearAuthority();
+        if (!IsUuid(viewerId) || !IsUuid(videoId)) return;
+        Queue(new Message { type = "video_failed", viewerId = viewerId, videoId = videoId });
+        if (authority != null && authority.viewerId == viewerId) ClearAuthority();
     }
 
     public bool IsConnected => session != null && session.connected &&
@@ -208,10 +220,26 @@ public class RemoteInputGateway : MonoBehaviour
     public string PendingControllerId { get; private set; } = "";
     public string PendingRequestId { get; private set; } = "";
     public string PendingNickname { get; private set; } = "";
-    // Approval is possible when nobody plays remotely, or while a participant plays
-    // (that hands control over). Not while a handoff or stage change is still being prepared.
+    // A handover is possible when nobody plays remotely, or while a participant plays (their
+    // approval hands control over). Not while a handoff or stage change is still being prepared.
     public bool HasPendingRequest => IsConnected && PendingRequestId.Length > 0 &&
         !carrying && (authority == null || controlling);
+
+    // The request the server offers to the host as the runner (R1/R5): shown with its time left.
+    public string OfferedControllerId { get; private set; } = "";
+    public string OfferedRequestId { get; private set; } = "";
+    public string OfferedNickname { get; private set; } = "";
+    private double offerExpiresAt;
+    public bool HasHostOffer => IsConnected && OfferedRequestId.Length > 0 && authority == null;
+    public float HostOfferSecondsLeft => HasHostOffer ? (float)Math.Max(0, offerExpiresAt - ClockNow()) : 0f;
+
+    private void ClearOffer()
+    {
+        OfferedControllerId = "";
+        OfferedRequestId = "";
+        OfferedNickname = "";
+        offerExpiresAt = 0;
+    }
     public string ControllerId => authority != null ? authority.controllerId ?? "" : "";
 
     // Server-ordered request list (front = the one Approve will grant).
@@ -233,10 +261,16 @@ public class RemoteInputGateway : MonoBehaviour
     // A stage can temporarily disallow approvals without disconnecting the host.
     // A live video sender and valid stage input targets are also required.
     public bool AllowRemoteApproval { get; set; } = true;
-    public bool CanApprovePendingRequest => AllowRemoteApproval && HasPendingRequest &&
-        videoSender != null && videoSender.isActiveAndEnabled &&
+    // The stage can take a new player now (sent to the server as approval_state when it changes).
+    private bool StageAcceptsHandover => AllowRemoteApproval && !carrying && VideoHubReady &&
         inputRouter != null && inputRouter.isActiveAndEnabled &&
         remoteInputSource != null && remoteInputSource.isActiveAndEnabled;
+    private bool? sentApprovalState;
+    public bool CanApprovePendingRequest => StageAcceptsHandover && HasPendingRequest;
+    // The host approves only as the runner (nobody plays remotely) and only the request offered
+    // to it; while a guest plays, that guest approves (R9). Take Back stays available.
+    public bool CanHostApprove => CanApprovePendingRequest && authority == null && HasHostOffer &&
+        OfferedRequestId == PendingRequestId && OfferedControllerId == PendingControllerId;
 
     // Raised only on Unity's main thread, after the corresponding state changes.
     public event Action RemoteControlPreparing;
@@ -244,7 +278,7 @@ public class RemoteInputGateway : MonoBehaviour
     public event Action RemoteControlEnded;
     public string PlayerName => authority != null ? authority.nickname : PendingNickname;
     public string ControlState => controlling ? "REMOTE" : authority == null ? "LOCAL" :
-        videoReady ? "START IN " + RemoteCountdown : "CONNECTING VIDEO";
+        videoReady ? "START IN " + RemoteCountdown : "GETTING READY";
 
     [Serializable]
     private class HostConfig
@@ -302,6 +336,12 @@ public class RemoteInputGateway : MonoBehaviour
         public string requestId;
         public string grantId;
         public string nickname;
+        public string viewerId;            // the guest's video identity (not their controllerId)
+        public string videoId;             // one video attempt
+        public string targetControllerId;  // request_offered (to the runner)
+        public string targetRequestId;     // request_offered / offer_cleared
+        public int expiresInMs;            // request_offered
+        public bool allowed;               // approval_state
         public string reason;
         public string inviteUrl;
         public string sdp;
@@ -358,6 +398,7 @@ public class RemoteInputGateway : MonoBehaviour
         PendingRequestId = "";
         PendingNickname = "";
         queueNames = Array.Empty<string>();
+        ClearOffer();
     }
 
     // Host-side "remove from list" for the front request (e.g. someone who is away).
@@ -384,8 +425,6 @@ public class RemoteInputGateway : MonoBehaviour
     {
         controlling = false;
         videoReady = false;
-        localVideoConnected = false;
-        localVideoGrant = "";
         countdownEndsAt = 0;
         lastVideoAt = 0;
         lastSequence = -1;
@@ -395,7 +434,7 @@ public class RemoteInputGateway : MonoBehaviour
     }
 
     // Called just before loading the next stage. A remote controller keeps their turn:
-    // the server pauses the grant and the next stage asks for a fresh video + countdown.
+    // the server pauses the grant and the next stage asks for a new countdown (the video goes on).
     public bool BeginStageCarry()
     {
         if (!controlling || authority == null || string.IsNullOrEmpty(authority.grantId)) return false;
@@ -488,7 +527,7 @@ public class RemoteInputGateway : MonoBehaviour
             using (var linked = CancellationTokenSource.CreateLinkedTokenSource(current.cancellation.Token))
             {
                 socket.Options.SetRequestHeader("X-NaWaBa-Host-Key", hostKey);
-                socket.Options.SetRequestHeader("X-NaWaBa-Protocol", "8");
+                socket.Options.SetRequestHeader("X-NaWaBa-Protocol", "9");
                 socket.Options.SetRequestHeader("X-NaWaBa-Guest-Status", "1");
                 linked.CancelAfter(TimeSpan.FromSeconds(120));
                 await socket.ConnectAsync(new Uri(address), linked.Token).ConfigureAwait(false);
@@ -576,11 +615,19 @@ public class RemoteInputGateway : MonoBehaviour
         return true;
     }
 
+    // The host's own approval (Approve button / Y): only of the request offered to it as the runner.
     public void ApprovePendingRequest()
     {
+        if (!CanHostApprove) return;
+        ClearOffer();
+        Approve();
+    }
+
+    private void Approve()
+    {
         if (!CanApprovePendingRequest) return;
-        // Approving while someone else plays: the server ends their grant ("replaced").
-        // Locally we skip RemoteControlEnded so the stage stays paused for the newcomer.
+        // Handing over from a web runner: the server ends their grant ("handed_over"). Locally
+        // RemoteControlEnded is skipped so the stage stays paused for the newcomer.
         if (authority != null) ResetControlState();
         authority = new Message {
             controllerId = PendingControllerId, requestId = PendingRequestId,
@@ -651,8 +698,7 @@ public class RemoteInputGateway : MonoBehaviour
             enabled = false;
             return;
         }
-        if (carrying && resumePending && helloReceived && authority != null &&
-            videoSender != null && videoSender.isActiveAndEnabled &&
+        if (carrying && resumePending && helloReceived && authority != null && VideoHubReady &&
             inputRouter != null && inputRouter.isActiveAndEnabled)
         {
             resumePending = false;
@@ -687,7 +733,9 @@ public class RemoteInputGateway : MonoBehaviour
                     guestConnected = guestStatusSupported && message.guestConnected;
                     participantCount = guestConnected ? Mathf.Max(0, message.participantCount) : 0;
                     helloReceived = true;
-                    Debug.Log("NaWaBa connected (protocol 8), room: " + RoomId, this);
+                    sentApprovalState = null;
+                    Debug.Log("NaWaBa connected (protocol 9), room: " + RoomId, this);
+                    RoomReset?.Invoke();
                     SendStageStatus();
                     continue;
                 }
@@ -733,6 +781,56 @@ public class RemoteInputGateway : MonoBehaviour
                     PendingControllerId = entries.Length > 0 ? entries[0].controllerId : "";
                     PendingRequestId = entries.Length > 0 ? entries[0].requestId : "";
                     PendingNickname = entries.Length > 0 ? entries[0].nickname : "";
+                    if (OfferedRequestId.Length > 0 && OfferedRequestId != PendingRequestId) ClearOffer();
+                    continue;
+                }
+                if (message.type == "viewer_joined" || message.type == "viewer_left" || message.type == "video_retry")
+                {
+                    if (!IsUuid(message.viewerId)) throw new InvalidOperationException("Invalid viewer ID.");
+                    if (message.type == "viewer_joined") ViewerJoined?.Invoke(message.viewerId);
+                    else if (message.type == "viewer_left") ViewerLeft?.Invoke(message.viewerId);
+                    else VideoRetryRequested?.Invoke(message.viewerId);
+                    continue;
+                }
+                if (message.type == "video_answer" || message.type == "video_ready" || message.type == "video_failed")
+                {
+                    if (!IsUuid(message.viewerId) || !IsUuid(message.videoId))
+                        throw new InvalidOperationException("Invalid video message.");
+                    if (message.type == "video_answer")
+                    {
+                        if (string.IsNullOrEmpty(message.sdp) || Encoding.UTF8.GetByteCount(message.sdp) > 60000)
+                            throw new InvalidOperationException("Invalid video answer.");
+                        VideoAnswerReceived?.Invoke(message.viewerId, message.videoId, message.sdp);
+                    }
+                    else if (message.type == "video_ready") VideoReadyReceived?.Invoke(message.viewerId, message.videoId);
+                    else VideoFailedReceived?.Invoke(message.viewerId, message.videoId);
+                    continue;
+                }
+                if (message.type == "request_offered")
+                {
+                    // Offered to the host as the runner: Approve / Y within the time shown.
+                    if (string.IsNullOrEmpty(message.targetControllerId) || string.IsNullOrEmpty(message.targetRequestId) ||
+                        message.targetRequestId.Length > 64 || string.IsNullOrWhiteSpace(message.nickname) ||
+                        message.nickname.Length > 20 || message.expiresInMs < 0 || message.expiresInMs > 60000)
+                        throw new InvalidOperationException("Invalid request offer.");
+                    OfferedControllerId = message.targetControllerId;
+                    OfferedRequestId = message.targetRequestId;
+                    OfferedNickname = message.nickname;
+                    offerExpiresAt = packet.receivedAt + message.expiresInMs / 1000.0;
+                    continue;
+                }
+                if (message.type == "offer_cleared")
+                {
+                    if (message.targetRequestId == OfferedRequestId) ClearOffer();
+                    continue;
+                }
+                if (message.type == "runner_approved")
+                {
+                    // The web runner approved the front request: carry it out (the stage stays
+                    // paused while control passes). If this side cannot, the server cleans up.
+                    if (message.controllerId == PendingControllerId && message.requestId == PendingRequestId &&
+                        authority != null && !stale)
+                        Approve();
                     continue;
                 }
                 if (message.type == "request_rejected")
@@ -745,18 +843,10 @@ public class RemoteInputGateway : MonoBehaviour
                 {
                     if (!SameRequest(message, authority)) continue;
                     if (stale) { ReclaimControl(); continue; }
-                    if (string.IsNullOrEmpty(message.grantId))
-                        throw new InvalidOperationException("Missing grant ID.");
+                    if (string.IsNullOrEmpty(message.grantId) || !IsUuid(message.viewerId))
+                        throw new InvalidOperationException("Missing grant or viewer ID.");
                     authority.grantId = message.grantId;
-                    RemoteVideoRequested?.Invoke(message.grantId);
-                    continue;
-                }
-                if (message.type == "video_answer")
-                {
-                    if (!CurrentGrant(message)) continue;
-                    if (string.IsNullOrEmpty(message.sdp) || Encoding.UTF8.GetByteCount(message.sdp) > 60000)
-                        throw new InvalidOperationException("Invalid video answer.");
-                    RemoteVideoAnswer?.Invoke(message.grantId, message.sdp);
+                    authority.viewerId = message.viewerId;   // whose video must be playing to start
                     continue;
                 }
                 if (message.type == "countdown_started")
@@ -778,7 +868,7 @@ public class RemoteInputGateway : MonoBehaviour
                 {
                     if (!CurrentGrant(message) || controlling) continue;
                     if (stale) { ReclaimControl(); continue; }
-                    if (!videoReady || !localVideoConnected || localVideoGrant != CurrentGrantId ||
+                    if (!videoReady || videoHub == null || !videoHub.IsViewerConnected(authority.viewerId) ||
                         ClockNow() - lastVideoAt >= 1.5 ||
                         inputRouter == null || remoteInputSource == null ||
                         !inputRouter.isActiveAndEnabled || !remoteInputSource.isActiveAndEnabled)
@@ -822,6 +912,11 @@ public class RemoteInputGateway : MonoBehaviour
             }
             if (authority != null && videoReady && ClockNow() - lastVideoAt >= 1.5)
                 ReleaseControl("video_timeout");
+            // Tell the server whether requests may be offered now (only when it changes).
+            bool acceptsHandover = helloReceived && StageAcceptsHandover;
+            if (helloReceived && sentApprovalState != acceptsHandover &&
+                Queue(new Message { type = "approval_state", allowed = acceptsHandover }))
+                sentApprovalState = acceptsHandover;
             if (controlling && ClockNow() - lastInputAt >= InputTimeout)
                 ReleaseControl("input_timeout");
             if (controlling && (inputRouter == null || remoteInputSource == null ||
@@ -842,6 +937,8 @@ public class RemoteInputGateway : MonoBehaviour
 
     private void OnDisable()
     {
+        RoomReset?.Invoke();
+        sentApprovalState = null;
         helloReceived = false;
         inviteUrl = "";
         RoomId = "";

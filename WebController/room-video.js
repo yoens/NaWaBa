@@ -1,4 +1,6 @@
-/* One receive-only peer per approved grant. Signaling uses the existing room socket. */
+/* Protocol 9: one receive-only peer per video attempt (videoId). The host offers video to every
+   guest as soon as they join, independent of control; a new offer (a retry) replaces the old one.
+   Signaling uses the existing room socket. */
 (() => {
     "use strict";
     class NaWaBaRoomVideoReceiver {
@@ -9,14 +11,16 @@
             playButton.addEventListener("click", () => this.tryPlay());
         }
         current(s) { return this.session === s && !s.closed; }
-        start(grantId) {
+        get videoId() { return this.session ? this.session.videoId : ""; }
+        // A new attempt from the host: replaces whatever was there.
+        async acceptOffer(videoId, sdp) {
             this.stop();
             if (typeof RTCPeerConnection !== "function" ||
                 typeof this.video.requestVideoFrameCallback !== "function") {
-                this.onFailure("영상 재생을 지원하는 최신 Chrome 또는 Edge로 접속하세요.");
+                this.onFailure(videoId, "영상 재생을 지원하는 최신 Chrome 또는 Edge로 접속하세요.", true);
                 return;
             }
-            const s = { grantId, peer: null, stream: null, closed: false, offerSeen: false,
+            const s = { videoId, peer: null, stream: null, closed: false,
                 answerSent: false, readySent: false, frameAt: 0, frames: 0, frameCallback: null,
                 cancelGather: null, statsTimer: null, readingStats: false, previousStats: null,
                 // Diagnostics: what this browser could gather, and why it failed.
@@ -41,19 +45,19 @@
                     if (state === "failed" && !s.route) {
                         console.warn("[NaWaBa video] ICE failed", this.diagnosis(s));
                         const noStun = s.candidates.srflx === 0 && s.candidates.relay === 0;
-                        this.onFailure((noStun
+                        this.fail(s, (noStun
                             ? "영상 연결 실패: 이 PC에서 STUN 서버에 닿지 못했습니다. VPN·백신·방화벽이 UDP를 막고 있는지 확인하세요. "
                             : this.hasRelay()
                                 ? "영상 연결 실패: 릴레이 서버를 거쳐도 연결되지 않았습니다. "
                                 : "영상 연결 실패: 이 네트워크에서는 직접 연결이 막혀 있을 수 있습니다 (TURN 릴레이 서버 필요). ") +
                             this.diagnosis(s));
                     } else if (state === "failed" || state === "closed")
-                        this.onFailure("영상 연결이 끊겨 조작을 중지했습니다. 다시 신청하세요. " + this.diagnosis(s));
+                        this.fail(s, "영상 연결이 끊겼습니다. " + this.diagnosis(s));
                     else if (state === "disconnected")
                         // Often recovers by itself within a few seconds; fail only if it does not.
                         s.dropTimer = setTimeout(() => {
                             if (this.current(s) && s.peer.connectionState === "disconnected")
-                                this.onFailure("영상 연결이 끊겨 조작을 중지했습니다. 다시 신청하세요. " + this.diagnosis(s));
+                                this.fail(s, "영상 연결이 끊겼습니다. " + this.diagnosis(s));
                         }, 4000);
                 };
                 s.peer.ontrack = event => {
@@ -61,7 +65,7 @@
                     if (s.stream) return;
                     s.stream = new MediaStream([event.track]);
                     event.track.onended = () => {
-                        if (this.current(s)) this.onFailure("영상 전송이 종료되었습니다.");
+                        if (this.current(s)) this.fail(s, "영상 전송이 종료되었습니다.");
                     };
                     this.video.srcObject = s.stream;
                     this.watchFrames(s);
@@ -69,15 +73,6 @@
                 };
                 s.statsTimer = setInterval(() => this.readStats(s), 1000);
                 this.stats.textContent = "영상 연결 중…";
-            } catch {
-                if (this.current(s)) this.onFailure("영상 수신기를 만들 수 없습니다.");
-            }
-        }
-        async acceptOffer(grantId, sdp) {
-            const s = this.session;
-            if (!s || s.grantId !== grantId || s.offerSeen) return;
-            s.offerSeen = true;
-            try {
                 if (typeof sdp !== "string" || sdp.length > 60000 || !sdp.startsWith("v=0"))
                     throw new Error("Invalid offer");
                 await s.peer.setRemoteDescription({ type: "offer", sdp });
@@ -88,14 +83,21 @@
                 if (!this.current(s)) return;
                 await this.gather(s);
                 if (!this.current(s)) return;
-                if (!this.onAnswer(s.grantId, s.peer.localDescription.sdp)) throw new Error("Signaling failed");
+                if (!this.onAnswer(s.videoId, s.peer.localDescription.sdp)) throw new Error("Signaling failed");
                 s.answerSent = true;
                 this.maybeReady(s);
             } catch (error) {
                 console.warn("[NaWaBa video] negotiation failed", error, this.diagnosis(s));
-                if (this.current(s)) this.onFailure("영상 연결에 실패했습니다. 네트워크를 확인한 뒤 다시 신청하세요. " +
+                this.fail(s, "영상 연결에 실패했습니다. " +
                     `(${error && error.message ? error.message : error}) ` + this.diagnosis(s));
             }
+        }
+        // Ends this attempt and tells the page (once).
+        fail(s, text) {
+            if (!this.current(s)) return;
+            const videoId = s.videoId;
+            this.stop();
+            this.onFailure(videoId, text, false);
         }
         // One line for bug reports: what was gathered and where it stopped.
         diagnosis(s) {
@@ -109,6 +111,7 @@
             return new Promise((resolve, reject) => {
                 const finish = error => {
                     clearTimeout(timer);
+                    clearTimeout(early);
                     s.peer.removeEventListener("icegatheringstatechange", check);
                     s.cancelGather = null;
                     if (error) reject(error); else resolve();
@@ -119,12 +122,8 @@
                 // gathering take 10 s or more. Do not wait for it: answer with what we have.
                 const early = setTimeout(() => { if (found()) finish(); }, 4000);
                 const timer = setTimeout(() => finish(found() ? null : new Error("ICE 후보를 하나도 찾지 못함")), 15000);
-                const done = finish;
-                s.cancelGather = () => { clearTimeout(early); done(new Error("Cancelled")); };
+                s.cancelGather = () => finish(new Error("Cancelled"));
                 s.peer.addEventListener("icegatheringstatechange", check);
-                s.peer.addEventListener("icegatheringstatechange", () => {
-                    if (s.peer.iceGatheringState === "complete") clearTimeout(early);
-                });
                 check();
             });
         }
@@ -137,7 +136,7 @@
             } catch {
                 if (!this.current(s)) return;
                 this.playButton.hidden = false;
-                this.onStatus("‘영상 재생’을 누르면 화면 확인 후 카운트다운이 시작됩니다.");
+                this.onStatus("‘영상 재생’을 누르면 호스트 화면이 보입니다.");
             }
         }
         watchFrames(s) {
@@ -152,11 +151,13 @@
                 this.watchFrames(s);
             });
         }
+        // First frame of this attempt on screen (after the answer went out): video_ready.
         maybeReady(s) {
             if (!this.current(s) || s.readySent || !s.answerSent || !s.frameAt) return;
             s.readySent = true;
-            this.onReady(s.grantId);
+            this.onReady(s.videoId);
         }
+        // The picture plays and a frame arrived within the last second.
         isFresh() {
             const s = this.session;
             return !!s && s.readySent && s.frameAt > 0 && performance.now() - s.frameAt < 1000;
@@ -269,7 +270,7 @@
             this.video.pause();
             this.video.srcObject = null;
             this.playButton.hidden = true;
-            this.stats.textContent = "승인 후 게임 영상이 표시됩니다.";
+            this.stats.textContent = "영상 연결 대기 중…";
         }
     }
     window.NaWaBaRoomVideoReceiver = NaWaBaRoomVideoReceiver;

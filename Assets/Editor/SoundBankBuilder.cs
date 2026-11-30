@@ -5,7 +5,7 @@ using UnityEditor;
 using UnityEngine;
 
 // Menu "NaWaBa/사운드 설정 (Kenney 효과음 연결)": makes Resources/NaWaBaSounds.asset (NaWaBaSoundBank)
-// and fills it with the Kenney sounds in Assets/Kenney (impact / rpg / ui audio). Entries the user
+// and fills it with the Kenney sounds in Assets/Kenney (impact / rpg / ui / interface / digital audio). Entries the user
 // already set are kept unless "전부 기본값으로" is chosen. Also makes Assets/Resources/NaWaBaBGM/
 // (drop music files there, see NaWaBaAudio).
 public static class SoundBankBuilder
@@ -16,6 +16,8 @@ public static class SoundBankBuilder
     private const string Impact = "Assets/Kenney/kenney_impact-sounds/Audio";
     private const string Rpg = "Assets/Kenney/kenney_rpg-audio/Audio";
     private const string Ui = "Assets/Kenney/kenney_ui-audio/Audio";
+    private const string Interface = "Assets/Kenney/kenney_interface-sounds/Audio";
+    private const string Digital = "Assets/Kenney/kenney_digital-audio/Audio";
 
     private struct Def
     {
@@ -33,17 +35,17 @@ public static class SoundBankBuilder
     {
         D(NaWaBaSfx.UiHover,      Ui,     0.30f, 1.00f, 0.04f, "rollover2"),
         D(NaWaBaSfx.UiClick,      Ui,     0.60f, 1.00f, 0.03f, "click1"),
-        D(NaWaBaSfx.UiBack,       Ui,     0.60f, 0.90f, 0.03f, "click2"),
-        D(NaWaBaSfx.UiDeny,       Ui,     0.50f, 0.70f, 0.00f, "switch7"),
+        D(NaWaBaSfx.UiBack,       Interface, 0.60f, 1.00f, 0.03f, "back_002"),
+        D(NaWaBaSfx.UiDeny,       Interface, 0.50f, 1.00f, 0.00f, "error_004"),
         D(NaWaBaSfx.UiMove,       Ui,     0.40f, 1.00f, 0.04f, "rollover3"),
 
-        D(NaWaBaSfx.Footstep,     Rpg,    0.26f, 1.00f, 0.05f, "footstep0*"),
+        D(NaWaBaSfx.Footstep,     Impact, 0.26f, 1.00f, 0.05f, "footstep_carpet_"),
         D(NaWaBaSfx.Jump,         Rpg,    0.40f, 1.10f, 0.08f, "cloth1", "cloth2", "cloth3", "cloth4"),
-        D(NaWaBaSfx.Land,         Impact, 0.45f, 1.00f, 0.08f, "impactSoft_medium_"),
+        D(NaWaBaSfx.Land,         Impact, 0.40f, 1.00f, 0.04f, "impactSoft_heavy_000", "impactSoft_heavy_004"),
 
         D(NaWaBaSfx.Fail,         Impact, 0.70f, 0.90f, 0.05f, "impactPunch_heavy_"),
         D(NaWaBaSfx.Fall,         Impact, 0.70f, 0.80f, 0.05f, "impactSoft_heavy_"),
-        D(NaWaBaSfx.Checkpoint,   Impact, 0.55f, 1.30f, 0.02f, "impactGlass_light_"),
+        D(NaWaBaSfx.Checkpoint,   Interface, 0.55f, 1.00f, 0.02f, "confirmation_001"),
         D(NaWaBaSfx.StageClear,   Impact, 0.70f, 1.00f, 0.00f, "impactBell_heavy_000"),
         D(NaWaBaSfx.RegionClear,  Impact, 0.80f, 0.85f, 0.00f, "impactBell_heavy_002"),
         D(NaWaBaSfx.Hit,          Impact, 0.75f, 1.00f, 0.08f, "impactWood_heavy_"),
@@ -58,17 +60,23 @@ public static class SoundBankBuilder
         D(NaWaBaSfx.Lever,        Rpg,    0.70f, 0.90f, 0.03f, "metalLatch"),
         D(NaWaBaSfx.Discover,     Impact, 0.60f, 1.10f, 0.02f, "impactGlass_medium_"),
         D(NaWaBaSfx.Tone,         Impact, 0.55f, 1.00f, 0.00f, "impactBell_heavy_001"),
-        D(NaWaBaSfx.Treasure,     Rpg,    0.80f, 1.00f, 0.03f, "handleCoins", "handleCoins2"),
+        D(NaWaBaSfx.Treasure,     Impact, 0.65f, 0.90f, 0.00f, "impactBell_heavy_001"),
         D(NaWaBaSfx.Grab,         Rpg,    0.55f, 1.00f, 0.08f, "handleSmallLeather", "handleSmallLeather2"),
         D(NaWaBaSfx.Release,      Rpg,    0.50f, 1.10f, 0.08f, "clothBelt", "clothBelt2"),
         D(NaWaBaSfx.Arrow,        Rpg,    0.35f, 1.20f, 0.08f, "drawKnife*"),
 
-        D(NaWaBaSfx.HandoffStart, Ui,     0.60f, 1.00f, 0.00f, "switch20"),
-        D(NaWaBaSfx.HandoffGo,    Ui,     0.70f, 1.20f, 0.00f, "click5"),
-        D(NaWaBaSfx.HandoffBack,  Ui,     0.60f, 0.80f, 0.00f, "switch15"),
+        D(NaWaBaSfx.HandoffStart, Interface, 0.60f, 1.00f, 0.00f, "maximize_002"),
+        D(NaWaBaSfx.HandoffGo,    Interface, 0.70f, 1.00f, 0.00f, "confirmation_003"),
+        D(NaWaBaSfx.HandoffBack,  Interface, 0.60f, 1.00f, 0.00f, "minimize_002"),
         D(NaWaBaSfx.ChapterOut,   Rpg,    0.60f, 0.90f, 0.00f, "bookFlip2"),
         D(NaWaBaSfx.ChapterIn,    Rpg,    0.60f, 1.00f, 0.00f, "bookOpen"),
         D(NaWaBaSfx.MapUnlock,    Impact, 0.80f, 1.20f, 0.00f, "impactBell_heavy_003"),
+
+        D(NaWaBaSfx.Countdown,    Interface, 0.60f, 1.00f, 0.00f, "bong_001"),
+        D(NaWaBaSfx.CountdownGo,  Interface, 0.75f, 1.50f, 0.00f, "bong_001"),
+        D(NaWaBaSfx.Correct,      Interface, 0.55f, 1.00f, 0.03f, "select_003"),
+        D(NaWaBaSfx.Bounce,       Digital,   0.60f, 1.00f, 0.06f, "phaseJump1"),
+        D(NaWaBaSfx.Select,       Interface, 0.50f, 1.00f, 0.04f, "toggle_002"),
     };
 
     // Ground sound per scene (scenes not listed use the Footstep effect).
@@ -145,6 +153,8 @@ public static class SoundBankBuilder
                           IsOldStepDefault(entry.volume);   // untouched earlier defaults
             if (!empty && !overwrite) continue;
             AudioClip[] clips = Load(step.folder, new[] { step.prefix });
+            if (step.prefix == "footstep_grass_")
+                clips = clips.OrderBy(clip => clip.length).Take(3).ToArray();
             if (clips.Length == 0) { missing.Add($"footsteps {step.scene} ({step.prefix})"); continue; }
             if (entry == null)
             {

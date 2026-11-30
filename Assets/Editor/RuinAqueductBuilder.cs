@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 
 // Menu: NaWaBa > 숲 유적 수로 만들기 (Stage_Aqueduct)
@@ -15,13 +16,16 @@ using UnityEngine;
 // solution (used when the difficulty skips a section) then needs the same change.
 public static class RuinAqueductBuilder
 {
-    private const string ScenePath = "Assets/Scenes/Stage_Aqueduct.unity";
+    private const string ScenePath = "Assets/Scenes/Stage3/Stage_Aqueduct.unity";
     private static readonly string[] SourceScenes =
-        { "Assets/Scenes/Stage_Vine.unity", "Assets/Scenes/Stage_River.unity", "Assets/Scenes/Stage_Gate.unity" };
+        { "Assets/Scenes/Stage3/Stage_Vine.unity", "Assets/Scenes/Stage3/Stage_River.unity", "Assets/Scenes/Stage1/Stage_Gate.unity" };
     private const string StageTitle = "숲 3 · 유적 수로";
     private const int Region = 2;
     private const string RootName = "RuinAqueduct (built)";
     private const string DialogTitle = "NaWaBa · 숲 유적 수로";
+    // The clear trigger: a few steps inside the temple passage, past the door's line.
+    private static readonly Vector3 ExitCenter = new Vector3(0f, 1.2f, ForestBuildKit.GreatDoorZ + 6f);
+    private static readonly Vector3 ExitSize = new Vector3(5f, 2.4f, 4f);
 
     [MenuItem("NaWaBa/숲 유적 수로 만들기 (Stage_Aqueduct)")]
     private static void Build()
@@ -48,20 +52,64 @@ public static class RuinAqueductBuilder
             pieces += BuildSection(shell, s, m);
 
         ForestBuildKit.Trigger("Exit (behind the great door)", shell.root,
-            new Vector3(0f, 1.2f, ForestBuildKit.GreatDoorZ + 4f), new Vector3(5f, 2.4f, 5f), out GameObject exit);
+            ExitCenter, ExitSize, out GameObject exit);
         exit.AddComponent<AqueductExit>();
-        var view = ForestBuildKit.New("Door View", shell.root);
-        view.transform.localPosition = new Vector3(6f, 5f, ForestBuildKit.GreatDoorZ - 12f);
 
         ForestBuildKit.SetRef(stage, "greatDoor", shell.greatDoor);
-        ForestBuildKit.SetRef(stage, "doorView", view.transform);
         ForestBuildKit.ApplyJungleLook(0.011f);
 
         ForestBuildKit.Finish(root,
             "유적 수로를 만들고 씬을 저장했습니다.\n" + ScenePath + "\n\n" +
             $"· 수로 퍼즐 4개(조각 {pieces}개): 첫 물레 → 굽은 물길 → 십자 수로 → 두 물레(석문)\n" +
             "· 밝은 조각 = 돌릴 수 있음(옆에서 점프), 어두운 조각 = 고정, 파란 판 = 그 구역 초기화\n" +
-            "· 난이도: Aqueduct Sections (Easy 2 = 첫·마지막, Normal 3, Hard 4)", DialogTitle);
+            "· 난이도: 모든 구역을 풂, 틀린 채 시작하는 조각 비율 Aqueduct Turn Share (쉬움 0.35 · 보통 0.65 · 어려움 1)\n" +
+            "· 석문 안 = 사원 통로(지붕·횃불·안쪽 어두운 문), 들어가면 클리어하고 안쪽으로 걸어 들어감", DialogTitle);
+    }
+
+    // Replaces only what is behind the great door with the temple passage (and moves the clear
+    // trigger into it), without rebuilding the puzzles.
+    [MenuItem("NaWaBa/유적 석문 안 사원 통로 만들기 (Stage_Aqueduct)")]
+    private static void BuildPassageOnly()
+    {
+        if (EditorApplication.isPlaying) return;
+        var scene = EditorSceneManager.GetActiveScene();
+        AqueductStageController stage = Object.FindFirstObjectByType<AqueductStageController>();
+        var so = stage != null ? new SerializedObject(stage) : null;
+        var door = so != null ? so.FindProperty("greatDoor").objectReferenceValue as RuinDoor : null;
+        Transform shellRoot = door != null ? door.transform.parent : null;
+        if (shellRoot == null)
+        {
+            EditorUtility.DisplayDialog(DialogTitle, "Stage_Aqueduct 씬을 열고 실행하세요 (석문이 연결된 AqueductStageController가 필요합니다).", "OK");
+            return;
+        }
+        Undo.IncrementCurrentGroup();
+        int group = Undo.GetCurrentGroup();
+        Undo.SetCurrentGroupName("Temple Passage");
+        var old = new List<GameObject>();
+        foreach (Transform child in shellRoot)
+            if (child.name == ForestBuildKit.TemplePassageName || child.name.StartsWith("Passage "))
+                old.Add(child.gameObject);
+        foreach (GameObject go in old) Undo.DestroyObjectImmediate(go);
+        ForestBuildKit.ClearCaches();
+        ForestBuildKit.BuildTemplePassage(shellRoot, ForestBuildKit.Mats.Load());
+        AqueductExit exit = shellRoot.GetComponentInChildren<AqueductExit>(true);
+        if (exit != null)
+        {
+            Undo.RecordObject(exit.transform, "Temple Passage");
+            exit.transform.localPosition = ExitCenter;
+            if (exit.TryGetComponent(out BoxCollider box))
+            {
+                Undo.RecordObject(box, "Temple Passage");
+                box.size = ExitSize;
+            }
+        }
+        Undo.CollapseUndoOperations(group);
+        EditorSceneManager.MarkSceneDirty(scene);
+        EditorSceneManager.SaveScene(scene);
+        EditorUtility.DisplayDialog(DialogTitle,
+            $"석문 안을 사원 통로로 바꾸고 씬을 저장했습니다(예전 통로 조각 {old.Count}개 교체).\n" +
+            "지붕 덮인 24 m 통로, 반기둥·들보, 안으로 갈수록 어두워지는 횃불, 끝에 어두운 안쪽 문.\n" +
+            (exit != null ? "클리어 지점을 통로 안쪽으로 옮겼습니다." : "AqueductExit를 찾지 못했습니다 — 클리어 지점은 그대로입니다."), "OK");
     }
 
     private static int BuildSection(ForestBuildKit.Shell shell, int s, ForestBuildKit.Mats m)

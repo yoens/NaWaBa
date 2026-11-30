@@ -82,6 +82,10 @@ public class LobbyStation : MonoBehaviour
     private void Activate()
     {
         flash = 0.4f;
+        if (kind == Kind.PreviousCharacter || kind == Kind.NextCharacter || kind == Kind.Difficulty)
+            NaWaBaAudio.Play(NaWaBaSfx.Select);
+        else if (kind == Kind.Start || kind == Kind.MainMenu)
+            NaWaBaAudio.Play(NaWaBaSfx.UiClick);
         switch (kind)
         {
             case Kind.PreviousCharacter:
