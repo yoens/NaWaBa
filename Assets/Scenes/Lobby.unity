@@ -16889,6 +16889,14 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 323910e28d4c8ef4d9e81dafa472f23e, type: 2}
   - {fileID: 11400000, guid: 40a33c375c6d2e44a86704024ef7d8b9, type: 2}
   - {fileID: 11400000, guid: f9ff0cdc373076c468921b4bdfb5f16d, type: 2}
+  - {fileID: 11400000, guid: fa3ecde7ee5878a49a1feb1171e2cf4a, type: 2}
+  - {fileID: 11400000, guid: a6f53086518c5824c952fd0da2946bb2, type: 2}
+  - {fileID: 11400000, guid: 372e48282fc91504eb04e7ed2a9b9d98, type: 2}
+  - {fileID: 11400000, guid: d8bdaf41cfd60e64db04d2ca091718dc, type: 2}
+  - {fileID: 11400000, guid: 1a18ab37c6a40e94695662eb0a5c86fe, type: 2}
+  - {fileID: 11400000, guid: 72980530a09a9844f9659156f9117319, type: 2}
+  - {fileID: 11400000, guid: 4744c7a29885c0343b5366c193a7e049, type: 2}
+  - {fileID: 11400000, guid: b17a32eed8a15a14f8b59780fdeccbc9, type: 2}
   previewRoot: {fileID: 705344609}
   characterNameText: {fileID: 484659973}
 --- !u!114 &432504062
@@ -16920,6 +16928,7 @@ MonoBehaviour:
   inviteUrlInput: {fileID: 171825874}
   copyInviteButton: {fileID: 1291511704}
   reconnectButton: {fileID: 808973804}
+  videoQualityButton: {fileID: 0}
 --- !u!1 &434952519
 GameObject:
   m_ObjectHideFlags: 0
