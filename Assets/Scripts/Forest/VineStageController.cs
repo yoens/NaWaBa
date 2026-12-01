@@ -50,6 +50,10 @@ public class VineStageController : ForestStageBase
     private Mode mode = Mode.Walking;
     private readonly List<VineRope> vines = new List<VineRope>();
     private VineRope held;
+    // The vine just let go of: not caught again until the player lands or catches another one.
+    // (Letting go near the end of a swing barely moves the player, who then fell along the same
+    // vine and was caught again as soon as regrabDelay ran out: "jump does not let go".)
+    private VineRope released;
     private float holdLength, omega;
     private Vector3 flyVelocity;
     private float handHeight = 1.6f, footOffset, bodyRadius = 0.3f;
@@ -109,6 +113,7 @@ public class VineStageController : ForestStageBase
     {
         mode = Mode.Walking;
         held = null;
+        released = null;
         checkpointOrder = 0;
         revealed = false;
         if (actorBody != null)
@@ -125,6 +130,7 @@ public class VineStageController : ForestStageBase
         {
             actor.ScriptedVelocity = null;
             actor.ScriptedGrounded = true;
+            actor.JumpInputTakenByStage = false;
         }
         if (actorBody != null) actorBody.interpolation = savedInterpolation;
     }
@@ -149,9 +155,12 @@ public class VineStageController : ForestStageBase
 
     protected override void Tick(float dt)
     {
+        // While hanging only this controller reads the jump (letting go), for web players too.
+        actor.JumpInputTakenByStage = mode == Mode.Hanging;
         switch (mode)
         {
             case Mode.Walking:
+                released = null;
                 actor.ScriptedVelocity = null;
                 if (!actor.IsGrounded) TryGrab(actorBody != null ? actorBody.linearVelocity : Vector3.zero);
                 break;
@@ -176,13 +185,14 @@ public class VineStageController : ForestStageBase
         float bestDistance = grabReach, bestAlong = 0f;
         foreach (VineRope v in vines)
         {
-            if (v == null || v == held || Time.time < v.CooldownUntil) continue;
+            if (v == null || v == held || v == released || Time.time < v.CooldownUntil) continue;
             float d = v.DistanceTo(Hands, out float along);
             if (d < bestDistance) { best = v; bestDistance = d; bestAlong = along; }
         }
         if (best == null) return false;
 
         held = best;
+        released = null;
         held.Held = true;
         NaWaBaAudio.Play(NaWaBaSfx.Grab);
         holdLength = Mathf.Clamp(bestAlong, Mathf.Min(highestGrip, best.Length), best.Length);
@@ -195,6 +205,7 @@ public class VineStageController : ForestStageBase
         omega = Mathf.Clamp(Vector3.Dot(velocity, tangent) / holdLength, -3f, 3f);
         mode = Mode.Hanging;
         actor.Frozen = true;
+        actor.JumpInputTakenByStage = true;
         PlaceOnVine();
         return true;
     }
@@ -239,6 +250,7 @@ public class VineStageController : ForestStageBase
             Vector3 tangent = held.Forward * Mathf.Cos(theta) + Vector3.up * Mathf.Sin(theta);
             Vector3 v = tangent * (omega * holdLength) + Vector3.up * releaseBoost;
             held.CooldownUntil = Time.time + regrabDelay;
+            released = held;
             NaWaBaAudio.Play(NaWaBaSfx.Release);
             StartFlying(v);
         }

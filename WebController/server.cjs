@@ -3,10 +3,10 @@
 const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
-const { randomUUID, randomBytes, timingSafeEqual } = require("node:crypto");
+const { randomUUID, randomBytes, randomInt, timingSafeEqual } = require("node:crypto");
 const { readServerConfig, sanitizeIceServers } = require("./server-config.cjs");
 
-// Protocol 9: update server.cjs, index.html and RemoteInputGateway.cs together.
+// Protocol 10: update server.cjs, index.html and RemoteInputGateway.cs together.
 // Each room belongs to one live host connection. No client can select another
 // room after authentication. This in-memory registry is for ONE server process.
 //
@@ -17,8 +17,16 @@ const { readServerConfig, sanitizeIceServers } = require("./server-config.cjs");
 //  B. Requests are offered to the current runner (the guest holding the grant, else the host),
 //     who has 10 s to approve; a web runner's approval is carried out by the host
 //     (runner_approved -> approve_control). Only the host can take control back.
+//
+// Protocol 10 (NAWABA_SPEC_GameMultiplayer_v2, step 1):
+//  C. Every room gets a 6-character code (room_code). Game players join with it on /player
+//     (player_hello -> player_welcome / join_failed). Web guests + game players <= maxParticipants.
+//  D. game_msg relays an opaque payload string between the host and its game players (never to
+//     web guests). The server fills in "from" and only applies the class policy: "state" may be
+//     dropped (rate or a backed-up receiver), "reliable" is never dropped - a sender over its
+//     limit is closed (rate_limited), a receiver too far behind is closed (slow_consumer).
 function createApplication(options = {}) {
-    const PROTOCOL = 9;
+    const PROTOCOL = 10;
     const { hostKey } = options;
     const validKey = key => typeof key === "string" && /^[a-f0-9]{64}$/.test(key);
     if (!validKey(hostKey)) throw new Error("A 32-byte host key is required.");
@@ -43,6 +51,18 @@ function createApplication(options = {}) {
     const maxConnections = options.maxConnections ?? 96;
     // Web guests per room (V1): every one of them receives its own video stream from the host.
     const maxParticipants = options.maxParticipants ?? 4;
+    // Game relay (D): payload size, per-sender rates, receiver backlog limits.
+    const gamePayloadMax = options.gamePayloadMax ?? 8192;
+    const gameStatePerSecond = options.gameStatePerSecond ?? 60;
+    const gameReliablePerSecond = options.gameReliablePerSecond ?? 40;
+    const stateDropBytes = options.stateDropBytes ?? 262144;
+    const slowConsumerBytes = options.slowConsumerBytes ?? 1048576;
+    const bufferedAmount = options.bufferedAmount || (socket => socket.bufferedAmount);
+    // Room code guessing (C): failed joins per client address per minute.
+    const joinFailuresPerMinute = options.joinFailuresPerMinute ?? 10;
+    // Behind a proxy (Render) the client address is the last X-Forwarded-For entry (added by
+    // the proxy itself; earlier entries come from the client and can be forged).
+    const trustProxy = options.trustProxy === true;
     const log = options.log || console.log;
     // STUN/TURN servers handed to both the Unity host and the browsers (same list for both).
     const iceServers = sanitizeIceServers(options.iceServers) ||
@@ -51,6 +71,11 @@ function createApplication(options = {}) {
     const rooms = new Map();
     const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
     const validUuid = value => typeof value === "string" && UUID.test(value);
+    // No I, O, 0, 1 (easy to confuse when read out).
+    const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    const ROOM_CODE = /^[A-HJ-NP-Z2-9]{6}$/;
+    const roomsByCode = new Map();
+    const joinFailures = new Map();   // client address -> failure times (ms)
 
 
     const server = http.createServer((request, response) => {
@@ -177,6 +202,83 @@ function createApplication(options = {}) {
             value.startsWith("v=0") && value.includes("m=video");
     }
 
+    // ---------- game players (C, D) ----------
+
+    function newRoomCode() {
+        let code;
+        do {
+            code = "";
+            for (let i = 0; i < 6; i++) code += CODE_ALPHABET[randomInt(CODE_ALPHABET.length)];
+        } while (roomsByCode.has(code));
+        return code;
+    }
+    // Web guests and game players share the room's seats.
+    function seatsTaken(room) {
+        return room.participants.size + room.players.size;
+    }
+    function clientAddress(request) {
+        if (trustProxy) {
+            const forwarded = String(request.headers["x-forwarded-for"] || "").split(",")
+                .map(part => part.trim()).filter(Boolean);
+            if (forwarded.length) return forwarded[forwarded.length - 1];
+        }
+        return request.socket.remoteAddress || "?";
+    }
+    function recentFailures(address, now) {
+        const list = (joinFailures.get(address) || []).filter(at => now - at < 60000);
+        if (list.length) joinFailures.set(address, list); else joinFailures.delete(address);
+        return list;
+    }
+    // Before a room is known (join_failed): no roomId.
+    function sendRaw(socket, message) {
+        if (!isOpen(socket)) return;
+        try { socket.send(JSON.stringify({ ...message, protocolVersion: PROTOCOL })); } catch { socket.terminate(); }
+    }
+    function validNickname(value) {
+        return typeof value === "string" && value.trim().length >= 1 && value.trim().length <= 20 &&
+            !/[\u0000-\u001f\u007f]/.test(value);
+    }
+    function validBuild(value) {
+        return typeof value === "string" && /^[A-Za-z0-9._+-]{1,64}$/.test(value);
+    }
+    // Per sender and second: "state" over the limit is dropped, "reliable" over it closes the sender.
+    function gameLimiter() {
+        let windowAt = performance.now(), state = 0, reliable = 0;
+        return cls => {
+            const now = performance.now();
+            if (now - windowAt >= 1000) { windowAt = now; state = 0; reliable = 0; }
+            if (cls === "state") return ++state <= gameStatePerSecond ? "send" : "drop";
+            return ++reliable <= gameReliablePerSecond ? "send" : "close";
+        };
+    }
+    // Checks a game_msg envelope; null = malformed (the sender is closed).
+    function gameEnvelope(message) {
+        if (message.cls !== "state" && message.cls !== "reliable") return null;
+        if (typeof message.payload !== "string" || message.payload.length === 0 ||
+            Buffer.byteLength(message.payload, "utf8") > gamePayloadMax) return null;
+        return { cls: message.cls, payload: message.payload };
+    }
+    // Delivers one relayed message. A receiver that is far behind is closed (never a silent
+    // loss of reliable data); state for a backed-up receiver is dropped.
+    function deliverGame(room, socket, from, envelope) {
+        if (!isOpen(socket)) return false;
+        const backlog = bufferedAmount(socket);
+        if (backlog > slowConsumerBytes) {
+            socket.closeReason = "slow_consumer";
+            socket.close(1013, "slow_consumer");
+            return false;
+        }
+        if (envelope.cls === "state" && backlog > stateDropBytes) return false;
+        try {
+            socket.send(JSON.stringify({ type: "game_msg", from, cls: envelope.cls, payload: envelope.payload,
+                protocolVersion: PROTOCOL, roomId: room.id }));
+            return true;
+        } catch {
+            socket.terminate();
+            return false;
+        }
+    }
+
     // ---------- viewers (A) ----------
 
     function viewerById(room, viewerId) {
@@ -263,6 +365,7 @@ function createApplication(options = {}) {
         if (room.closed) return;
         room.closed = true;
         rooms.delete(room.id); // Old invites become invalid immediately.
+        if (roomsByCode.get(room.code) === room) roomsByCode.delete(room.code);
         room.host = null;
         room.offer = null;
         room.pendingHandover = null;
@@ -274,6 +377,11 @@ function createApplication(options = {}) {
         for (const socket of room.participants.values()) socket.close(1000, "Room closed");
         room.participants.clear();
         room.viewers.clear();
+        for (const player of room.players.values()) {
+            send(room, player.socket, { type: "room_closed" });
+            player.socket.close(1000, "Room closed");
+        }
+        room.players.clear();
         log(`[room ${room.id}] closed`);
     }
 
@@ -303,7 +411,7 @@ function createApplication(options = {}) {
                 return;
             }
             if (request.headers["x-nawaba-protocol"] !== String(PROTOCOL)) {
-                socket.close(1008, "Update Unity client to protocol 9");
+                socket.close(1008, `Update Unity client to protocol ${PROTOCOL}`);
                 return;
             }
             if (rooms.size >= maxRooms) { socket.close(1013, "Room limit reached"); return; }
@@ -311,15 +419,18 @@ function createApplication(options = {}) {
             do { id = randomUUID(); } while (rooms.has(id));
             let joinKey;
             do { joinKey = randomBytes(32).toString("hex"); } while (joinKey === hostKey);
-            const room = { id, joinKey, host: socket, participants: new Map(), viewers: new Map(),
+            const room = { id, joinKey, code: newRoomCode(), host: socket, participants: new Map(), viewers: new Map(),
+                players: new Map(), hostGameLimit: gameLimiter(),
                 queue: [], grant: null, closed: false,
                 approvalAllowed: false, offer: null, pendingHandover: null,
                 stage: { stageId: "lobby", stageName: "", controls: "" },
                 reportGuestStatus: request.headers["x-nawaba-guest-status"] === "1" };
             rooms.set(id, room);
+            roomsByCode.set(room.code, room);
             send(room, socket, { type: "host_hello", inviteUrl: `${origin()}/#room=${id}&join=${joinKey}`,
                 guestStatusSupported: room.reportGuestStatus, guestConnected: false, participantCount: 0,
                 iceServers });
+            send(room, socket, { type: "room_code", code: room.code });
             log(`[room ${id}] created`);
             socket.on("message", (data, binary) => {
                 if (room.closed || room.host !== socket) return;
@@ -449,9 +560,47 @@ function createApplication(options = {}) {
                     if (matches(message, entry)) dropRequest(room, entry.controllerId, "host_removed");
                     return;
                 }
+                if (message.type === "game_msg") {
+                    const envelope = gameEnvelope(message);
+                    const to = message.to;
+                    if (!envelope || (to !== "players" && !validUuid(to))) {
+                        socket.close(1008, "Invalid game message");
+                        return;
+                    }
+                    const verdict = room.hostGameLimit(envelope.cls);
+                    if (verdict === "close") { socket.close(1008, "rate_limited"); return; }
+                    if (verdict === "drop") return;
+                    if (to === "players") {
+                        for (const [playerId, player] of room.players) deliverGame(room, player.socket, "host", envelope);
+                    } else {
+                        // The player may have left meanwhile.
+                        const player = room.players.get(to);
+                        if (player) deliverGame(room, player.socket, "host", envelope);
+                    }
+                    return;
+                }
+                if (message.type === "remove_player") {
+                    // The host turns a game player away (e.g. another game build).
+                    const reasons = ["build_mismatch", "removed"];
+                    if (!validUuid(message.playerId) || !reasons.includes(message.reason)) {
+                        socket.close(1008, "Invalid player removal");
+                        return;
+                    }
+                    const player = room.players.get(message.playerId);
+                    if (!player) return;
+                    send(room, player.socket, { type: "removed", reason: message.reason });
+                    player.socket.closeReason = message.reason;
+                    player.socket.close(1000, "Removed");
+                    return;
+                }
                 socket.close(1008, "Invalid host message");
             });
             socket.on("close", () => closeRoom(room));
+            return;
+        }
+
+        if (request.url === "/player") {
+            acceptPlayer(socket, request);
             return;
         }
 
@@ -474,7 +623,7 @@ function createApplication(options = {}) {
                 socket.close(1008, "Invalid participant link");
                 return;
             }
-            if (room.participants.size >= maxParticipants) { socket.close(1008, "Room full"); return; }
+            if (seatsTaken(room) >= maxParticipants) { socket.close(1008, "Room full"); return; }
             // One ID per connection, bound to this socket and room. Nicknames never identify anyone.
             let controllerId;
             do { controllerId = randomUUID(); } while (room.participants.has(controllerId));
@@ -627,6 +776,74 @@ function createApplication(options = {}) {
         });
     });
 
+    // A game player: the first message must be player_hello with a live room's code (C).
+    function acceptPlayer(socket, request) {
+        const address = clientAddress(request);
+        const authTimer = setTimeout(() => socket.close(1008, "Authentication timeout"), authTimeout);
+        authTimer.unref();
+        socket.once("close", () => clearTimeout(authTimer));
+        socket.once("message", (data, binary) => {
+            clearTimeout(authTimer);
+            let hello;
+            try {
+                if (binary) throw new Error();
+                hello = JSON.parse(data.toString());
+                if (!hello || typeof hello !== "object" || Array.isArray(hello) || hello.type !== "player_hello")
+                    throw new Error();
+            } catch {
+                socket.close(1008, "Invalid player hello");
+                return;
+            }
+            const fail = reason => {
+                sendRaw(socket, { type: "join_failed", reason });
+                socket.close(1008, reason);
+            };
+            if (hello.protocolVersion !== PROTOCOL) { fail("protocol_mismatch"); return; }
+            const now = performance.now();
+            if (recentFailures(address, now).length >= joinFailuresPerMinute) { fail("rate_limited"); return; }
+            if (!validNickname(hello.nickname) || !validBuild(hello.gameBuild)) { fail("invalid"); return; }
+            const code = typeof hello.roomCode === "string" ? hello.roomCode.toUpperCase() : "";
+            const room = ROOM_CODE.test(code) ? roomsByCode.get(code) : null;
+            if (!room || room.closed || !isOpen(room.host)) {
+                joinFailures.set(address, [...recentFailures(address, now), now]);
+                fail("no_room");
+                return;
+            }
+            if (seatsTaken(room) >= maxParticipants) { fail("room_full"); return; }
+            let playerId;
+            do { playerId = randomUUID(); } while (room.players.has(playerId));
+            const nickname = hello.nickname.trim();
+            const player = { socket, nickname, gameBuild: hello.gameBuild, limit: gameLimiter() };
+            room.players.set(playerId, player);
+            send(room, socket, { type: "player_welcome", playerId });
+            send(room, room.host, { type: "player_joined", playerId, nickname, gameBuild: hello.gameBuild });
+            log(`[room ${room.id}] game player joined (${seatsTaken(room)})`);
+            socket.on("message", (raw, isBinary) => {
+                if (room.closed || room.players.get(playerId) !== player) return;
+                const message = parse(socket, raw, isBinary, room);
+                if (!message) return;
+                // Web-only messages (requests, video, input) mean nothing from a game player.
+                if (message.type !== "game_msg") return;
+                const envelope = gameEnvelope(message);
+                if (!envelope || message.to !== "host") { socket.close(1008, "Invalid game message"); return; }
+                const verdict = player.limit(envelope.cls);
+                if (verdict === "close") {
+                    socket.closeReason = "rate_limited";
+                    socket.close(1008, "rate_limited");
+                    return;
+                }
+                if (verdict === "drop") return;
+                deliverGame(room, room.host, playerId, envelope);
+            });
+            socket.on("close", () => {
+                if (room.closed || room.players.get(playerId) !== player) return;
+                room.players.delete(playerId);
+                send(room, room.host, { type: "player_left", playerId, reason: socket.closeReason || "left" });
+                log(`[room ${room.id}] game player left (${seatsTaken(room)})`);
+            });
+        });
+    }
+
     const timer = setInterval(() => {
         const now = performance.now();
         for (const room of rooms.values()) {
@@ -670,11 +887,11 @@ if (require.main === module) {
     try {
         const config = readServerConfig();
         const app = createApplication({ hostKey: config.hostKey, publicOrigin: config.publicOrigin,
-            iceServers: config.iceServers });
+            iceServers: config.iceServers, trustProxy: config.trustProxy });
         const relay = config.iceServers && config.iceServers.some(s => s.urls.some(u => !u.startsWith("stun:")));
         console.log(`[NaWaBa] ICE: ${relay ? "STUN + TURN relay configured" : "STUN only (no TURN relay)"}`);
         app.server.listen(config.port, config.listenHost, () => {
-            console.log(`[server] listening on ${config.listenHost}:${config.port} (protocol 9)`);
+            console.log(`[server] listening on ${config.listenHost}:${config.port} (protocol 10)`);
             console.log("Guest status notifications enabled for supported Unity clients.");
             console.log("Each host creates a room. Copy its invite from the Unity multiplayer lobby.");
         });

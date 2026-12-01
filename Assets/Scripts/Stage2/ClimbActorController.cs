@@ -200,9 +200,20 @@ public class ClimbActorController : MonoBehaviour
         inputRouter.UseLocalInput();
     }
 
+    // A stage that reads the jump key itself while it moves the player (e.g. letting go of a vine).
+    // The actor then leaves the jump alone: a web jump is consumed once, and the actor (frozen)
+    // used to take and drop it when it ran after the gateway in the same frame.
+    public bool JumpInputTakenByStage { get; set; }
+
     private void Update()
     {
         UpdateSounds(Time.deltaTime);
+
+        if (JumpInputTakenByStage)
+        {
+            jumpRequested = false;
+            return;
+        }
 
         // 조작할 수 없는 동안 눌린 점프는 버립니다(나중에 갑자기 점프하지 않도록).
         bool jumpPressed = inputRouter.isActiveAndEnabled && inputRouter.ConsumeJump();

@@ -1,5 +1,6 @@
 "use strict";
-// Server tests for protocol 9 (NAWABA_SPEC_v9 section 5). Run: node tests/server-test.cjs
+// Server tests for protocol 10 (NAWABA_SPEC_v9 section 5 + NAWABA_SPEC_GameMultiplayer_v2 step 1).
+// Run: node tests/server-test.cjs
 // Each test starts its own server on a free local port with short timeouts.
 
 const assert = require("node:assert/strict");
@@ -7,7 +8,7 @@ const { randomUUID, randomBytes } = require("node:crypto");
 const WebSocket = require("ws");
 const { createApplication } = require("../server.cjs");
 
-const PROTOCOL = 9;
+const PROTOCOL = 10;
 const SDP = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n";
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -89,14 +90,32 @@ async function startServer(options = {}) {
         socket.once("error", reject);
     });
     const env = {
-        app, port, hostKey,
+        app, port, hostKey, open,
         async host() {
             const host = await open(`ws://127.0.0.1:${port}/host`, {
                 "x-nawaba-host-key": hostKey, "x-nawaba-protocol": String(PROTOCOL), "x-nawaba-guest-status": "1" });
             const hello = await host.next("host_hello");
             host.roomId = hello.roomId;
             host.joinKey = new URLSearchParams(hello.inviteUrl.split("#")[1]).get("join");
+            host.code = (await host.next("room_code")).code;
             return host;
+        },
+        // A game player on /player. Joined: playerId set (and the host's player_joined consumed).
+        // Refused: failedWith = join_failed reason.
+        async player(host, { code = host && host.code, nickname = "Player", gameBuild = "10-0.1",
+            protocolVersion = PROTOCOL } = {}) {
+            const player = await open(`ws://127.0.0.1:${port}/player`);
+            player.socket.send(JSON.stringify({ type: "player_hello", protocolVersion, roomCode: code, nickname, gameBuild }));
+            const answer = await Promise.race([player.next("player_welcome"), player.next("join_failed")]);
+            if (answer.type === "join_failed") {
+                player.failedWith = answer.reason;
+                await player.waitClosed();
+                return player;
+            }
+            player.roomId = answer.roomId;
+            player.playerId = answer.playerId;
+            if (host) await host.next("player_joined", m => m.playerId === answer.playerId);
+            return player;
         },
         // A guest that joined (controller_hello received); its viewerId comes from the host side.
         async guest(host) {
@@ -663,12 +682,193 @@ test("closing the host closes the room for guests", async env => {
     assert.equal((await guest.waitClosed()).reason, "Room closed");
 });
 
+// ---------- C. game players: room code, seats ----------
+
+const CODE = /^[A-HJ-NP-Z2-9]{6}$/;
+const otherCode = code => (code === "AAAAAA" ? "BBBBBB" : "AAAAAA");
+
+test("C1 every room gets its own 6-character code", async env => {
+    const a = await env.host(), b = await env.host();
+    assert.match(a.code, CODE);
+    assert.match(b.code, CODE);
+    assert.notEqual(a.code, b.code);
+});
+
+test("C2 a game player joins with the code; the host learns nickname and build", async env => {
+    const host = await env.host();
+    const player = await env.open(`ws://127.0.0.1:${env.port}/player`);
+    player.socket.send(JSON.stringify({ type: "player_hello", protocolVersion: PROTOCOL,
+        roomCode: host.code.toLowerCase(), nickname: " Mina ", gameBuild: "10-0.3.1" }));
+    const welcome = await player.next("player_welcome");
+    assert.equal(welcome.roomId, host.roomId);
+    assert.match(welcome.playerId, /^[0-9a-f-]{36}$/);
+    const joined = await host.next("player_joined");
+    assert.deepEqual([joined.playerId, joined.nickname, joined.gameBuild], [welcome.playerId, "Mina", "10-0.3.1"]);
+});
+
+test("C3 unknown code -> no_room; other protocol -> protocol_mismatch; bad fields -> invalid", async env => {
+    const host = await env.host();
+    assert.equal((await env.player(null, { code: otherCode(host.code) })).failedWith, "no_room");
+    assert.equal((await env.player(null, { code: "12" })).failedWith, "no_room");
+    assert.equal((await env.player(host, { protocolVersion: 9 })).failedWith, "protocol_mismatch");
+    assert.equal((await env.player(host, { nickname: "" })).failedWith, "invalid");
+    assert.equal((await env.player(host, { gameBuild: "bad build!" })).failedWith, "invalid");
+});
+
+test("C4 web guests and game players share 4 seats", async env => {
+    const host = await env.host();
+    await env.guest(host);
+    await env.guest(host);
+    assert.ok((await env.player(host)).playerId);
+    assert.ok((await env.player(host)).playerId);
+    assert.equal((await env.player(host)).failedWith, "room_full");
+    const web = await env.guest(host);
+    assert.equal(web.rejectedWith.reason, "Room full");
+});
+
+test("C5 too many wrong codes from one address -> rate_limited, even with the right code", async env => {
+    const host = await env.host();
+    for (let i = 0; i < 3; i++)
+        assert.equal((await env.player(null, { code: otherCode(host.code) })).failedWith, "no_room");
+    assert.equal((await env.player(host)).failedWith, "rate_limited");
+}, { joinFailuresPerMinute: 3 });
+
+test("C6 the code ends with the room; players hear room_closed", async env => {
+    const host = await env.host();
+    const player = await env.player(host);
+    const code = host.code;
+    host.close();
+    await player.next("room_closed");
+    assert.equal((await player.waitClosed()).reason, "Room closed");
+    assert.equal((await env.player(null, { code })).failedWith, "no_room");
+});
+
+test("C7 a leaving player -> player_left(left)", async env => {
+    const host = await env.host();
+    const player = await env.player(host);
+    player.close();
+    const left = await host.next("player_left");
+    assert.deepEqual([left.playerId, left.reason], [player.playerId, "left"]);
+});
+
+test("C8 the host removes a player (build_mismatch)", async env => {
+    const host = await env.host();
+    const player = await env.player(host);
+    host.send("remove_player", { playerId: player.playerId, reason: "build_mismatch" });
+    assert.equal((await player.next("removed")).reason, "build_mismatch");
+    await player.waitClosed();
+    assert.equal((await host.next("player_left")).reason, "build_mismatch");
+});
+
+test("C9 web-only messages from a game player are ignored", async env => {
+    const host = await env.host();
+    const player = await env.player(host);
+    host.send("approval_state", { allowed: true });
+    player.send("request_control", { nickname: "X" });
+    player.send("video_ready", { videoId: randomUUID() });
+    await host.none("request_offered", 300);
+    await host.none("queue_status", 0, m => m.queue.length > 0);
+    assert.equal(player.closed, null);
+});
+
+// ---------- D. game relay ----------
+
+const gameMsg = (client, to, cls, payload) => client.send("game_msg", { to, cls, payload });
+
+test("D1 player -> host: the server fills in from", async env => {
+    const host = await env.host();
+    const player = await env.player(host);
+    player.send("game_msg", { to: "host", cls: "reliable", payload: "{\"t\":\"hello\"}", from: "host" });
+    const got = await host.next("game_msg");
+    assert.deepEqual([got.from, got.cls, got.payload], [player.playerId, "reliable", "{\"t\":\"hello\"}"]);
+});
+
+test("D2 host -> one player, or all players; never web guests", async env => {
+    const host = await env.host();
+    const web = await env.guest(host);
+    const a = await env.player(host), b = await env.player(host);
+    gameMsg(host, a.playerId, "reliable", "only-a");
+    const got = await a.next("game_msg");
+    assert.deepEqual([got.from, got.payload], ["host", "only-a"]);
+    gameMsg(host, "players", "state", "everyone");
+    assert.equal((await a.next("game_msg")).payload, "everyone");
+    assert.equal((await b.next("game_msg")).payload, "everyone");
+    await b.none("game_msg", 200, m => m.payload === "only-a");
+    await web.none("game_msg", 0);
+    gameMsg(host, randomUUID(), "reliable", "nobody");   // unknown player: ignored
+    await sleep(100);
+    assert.equal(host.closed, null);
+});
+
+test("D3 a player can only address the host", async env => {
+    const host = await env.host();
+    const a = await env.player(host), b = await env.player(host);
+    gameMsg(a, b.playerId, "reliable", "sneaky");
+    assert.equal((await a.waitClosed()).code, 1008);
+    await b.none("game_msg", 200);
+});
+
+test("D4 malformed envelopes close the sender", async env => {
+    const host = await env.host();
+    const cases = [
+        { to: "host", cls: "fast", payload: "x" },
+        { to: "host", cls: "state", payload: { t: 1 } },
+        { to: "host", cls: "state", payload: "" },
+        { to: "host", cls: "reliable", payload: "x".repeat(8193) }];
+    for (const extra of cases) {
+        const player = await env.player(host);
+        player.send("game_msg", extra);
+        assert.equal((await player.waitClosed()).code, 1008, JSON.stringify(extra).slice(0, 60));
+        await host.next("player_left");
+    }
+    host.send("game_msg", { to: "someone", cls: "state", payload: "x" });
+    assert.equal((await host.waitClosed()).code, 1008);
+});
+
+test("D5 over the rate: state is dropped, reliable all arrives in order", async env => {
+    const host = await env.host();
+    const player = await env.player(host);
+    for (let i = 0; i < 6; i++) gameMsg(player, "host", "state", `s${i}`);
+    for (let i = 0; i < 3; i++) gameMsg(player, "host", "reliable", `r${i}`);
+    await sleep(300);
+    const got = host.messages.filter(m => m.type === "game_msg").map(m => m.payload);
+    assert.deepEqual(got.filter(p => p.startsWith("s")), ["s0", "s1", "s2"]);
+    assert.deepEqual(got.filter(p => p.startsWith("r")), ["r0", "r1", "r2"]);
+    assert.equal(player.closed, null);
+}, { gameStatePerSecond: 3, gameReliablePerSecond: 3 });
+
+test("D6 reliable over the rate closes the sender (rate_limited), nothing is silently lost", async env => {
+    const host = await env.host();
+    const player = await env.player(host);
+    for (let i = 0; i < 5; i++) gameMsg(player, "host", "reliable", `r${i}`);
+    assert.equal((await player.waitClosed()).reason, "rate_limited");
+    assert.equal((await host.next("player_left")).reason, "rate_limited");
+    const got = host.messages.filter(m => m.type === "game_msg").map(m => m.payload);
+    assert.deepEqual(got, ["r0", "r1", "r2"]);
+}, { gameReliablePerSecond: 3 });
+
+const backlog = { bytes: 0 };
+test("D7 backed-up receiver: state dropped, reliable kept; far behind -> slow_consumer", async env => {
+    const host = await env.host();
+    const player = await env.player(host);
+    backlog.bytes = 300000;
+    gameMsg(host, player.playerId, "state", "late-state");
+    gameMsg(host, player.playerId, "reliable", "kept");
+    assert.equal((await player.next("game_msg")).payload, "kept");
+    await player.none("game_msg", 150, m => m.payload === "late-state");
+    backlog.bytes = 2000000;
+    gameMsg(host, player.playerId, "reliable", "too-late");
+    assert.equal((await player.waitClosed()).reason, "slow_consumer");
+    backlog.bytes = 0;
+    assert.equal((await host.next("player_left")).reason, "slow_consumer");
+}, { bufferedAmount: () => backlog.bytes });
+
 // ---------- runner ----------
 
 (async () => {
     let failed = 0;
-    for (const { name, body } of tests) {
-        const env = await startServer();
+    for (const { name, body, options } of tests) {
+        const env = await startServer(options);
         try {
             await body(env);
             console.log(`ok   ${name}`);

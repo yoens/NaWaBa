@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.Net.WebSockets;
 using System.Text;
@@ -147,8 +148,12 @@ public class RemoteInputGateway : MonoBehaviour
         return true;
     }
 
-    private const int ProtocolVersion = 9;
-    private const int MaxPendingMessages = 32;
+    private const int ProtocolVersion = 10;
+    // Outgoing backlog (and incoming messages handled per frame). Game messages to the players
+    // share it: state is dropped well before this, a reliable overflow ends the session.
+    private const int MaxPendingMessages = 128;
+    private const int GameStateBacklog = 48;
+    public const int GamePayloadMax = 8192;
     private const double InputTimeout = 0.5;
     private Session session;
     private bool helloReceived;
@@ -177,6 +182,46 @@ public class RemoteInputGateway : MonoBehaviour
     public event Action<string, string> VideoFailedReceived;        // viewerId, videoId (browser side)
     public event Action<string> VideoRetryRequested;                // viewerId ("reconnect video")
     public event Action RoomReset;                                  // new room or disconnected: no guests
+
+    // ---------- game players (protocol 10, NAWABA_SPEC_GameMultiplayer_v2) ----------
+    // Raised on Unity's main thread. The payload is the game's own JSON; the server never reads it.
+    public event Action<string, string, string> PlayerJoined;       // playerId, nickname, gameBuild
+    public event Action<string, string> PlayerLeft;                 // playerId, reason
+    public event Action<string, string, string> GameMessageReceived;// fromPlayerId, cls, payload
+    // 6 characters shown in the lobby; game players join with it.
+    public string RoomCode => IsConnected ? roomCode : "";
+    private string roomCode = "";
+    private readonly Dictionary<string, string> playerNames = new Dictionary<string, string>();
+    public int GamePlayerCount => IsConnected ? playerNames.Count : 0;
+    public IEnumerable<string> GamePlayerNames => playerNames.Values;
+
+    // cls: "state" (may be dropped when the link is backed up) or "reliable" (never dropped).
+    // to: a playerId or "players" (every game player).
+    public bool SendGameMessage(string to, string cls, string payload)
+    {
+        if (!IsConnected || (cls != "state" && cls != "reliable") || string.IsNullOrEmpty(payload) ||
+            Encoding.UTF8.GetByteCount(payload) > GamePayloadMax) return false;
+        if (to != "players" && !(IsUuid(to) && playerNames.ContainsKey(to))) return false;
+        if (cls == "state" && session != null && session.outgoing.Count >= GameStateBacklog) return false;
+        return Queue(new Message { type = "game_msg", to = to, cls = cls, payload = payload });
+    }
+
+    // Turns a game player away (e.g. another game build). reason: build_mismatch / removed.
+    public void RemovePlayer(string playerId, string reason)
+    {
+        if (!IsUuid(playerId) || !playerNames.ContainsKey(playerId) ||
+            (reason != "build_mismatch" && reason != "removed")) return;
+        Queue(new Message { type = "remove_player", playerId = playerId, reason = reason });
+    }
+
+    private void ClearPlayers()
+    {
+        roomCode = "";
+        if (playerNames.Count == 0) return;
+        var left = new List<string>(playerNames.Keys);
+        playerNames.Clear();
+        foreach (string id in left) PlayerLeft?.Invoke(id, "room_reset");
+    }
 
     public bool RegisterVideoHub(NaWaBaRoomVideoHub hub)
     {
@@ -362,6 +407,13 @@ public class RemoteInputGateway : MonoBehaviour
         public string kind;          // run_event
         public string text;          // run_event
         public string[] lines;       // run_event (final result)
+        public string code;          // room_code
+        public string playerId;      // player_joined / player_left / remove_player
+        public string gameBuild;     // player_joined
+        public string from;          // game_msg (filled in by the server)
+        public string to;            // game_msg (outgoing)
+        public string cls;           // game_msg: state / reliable
+        public string payload;       // game_msg: the game's own JSON
     }
 
     [Serializable]
@@ -734,7 +786,8 @@ public class RemoteInputGateway : MonoBehaviour
                     participantCount = guestConnected ? Mathf.Max(0, message.participantCount) : 0;
                     helloReceived = true;
                     sentApprovalState = null;
-                    Debug.Log("NaWaBa connected (protocol 9), room: " + RoomId, this);
+                    Debug.Log($"NaWaBa connected (protocol {ProtocolVersion}), room: " + RoomId, this);
+                    ClearPlayers();
                     RoomReset?.Invoke();
                     SendStageStatus();
                     continue;
@@ -742,6 +795,43 @@ public class RemoteInputGateway : MonoBehaviour
                 if (!helloReceived) throw new InvalidOperationException("Missing server hello.");
                 if (message.roomId != RoomId)
                     throw new InvalidOperationException("Server room mismatch.");
+                if (message.type == "room_code")
+                {
+                    if (string.IsNullOrEmpty(message.code) || message.code.Length != 6)
+                        throw new InvalidOperationException("Invalid room code.");
+                    foreach (char c in message.code)
+                        if (!((c >= 'A' && c <= 'Z') || (c >= '2' && c <= '9')))
+                            throw new InvalidOperationException("Invalid room code.");
+                    roomCode = message.code;
+                    continue;
+                }
+                if (message.type == "player_joined")
+                {
+                    if (!IsUuid(message.playerId) || string.IsNullOrWhiteSpace(message.nickname) ||
+                        message.nickname.Length > 20 || string.IsNullOrEmpty(message.gameBuild) ||
+                        message.gameBuild.Length > 64)
+                        throw new InvalidOperationException("Invalid game player.");
+                    playerNames[message.playerId] = message.nickname;
+                    PlayerJoined?.Invoke(message.playerId, message.nickname, message.gameBuild);
+                    continue;
+                }
+                if (message.type == "player_left")
+                {
+                    if (!IsUuid(message.playerId)) throw new InvalidOperationException("Invalid game player.");
+                    if (playerNames.Remove(message.playerId))
+                        PlayerLeft?.Invoke(message.playerId, message.reason ?? "");
+                    continue;
+                }
+                if (message.type == "game_msg")
+                {
+                    if (!IsUuid(message.from) || (message.cls != "state" && message.cls != "reliable") ||
+                        string.IsNullOrEmpty(message.payload) || message.payload.Length > GamePayloadMax)
+                        throw new InvalidOperationException("Invalid game message.");
+                    // A message from a player who has just left is of no use.
+                    if (playerNames.ContainsKey(message.from))
+                        GameMessageReceived?.Invoke(message.from, message.cls, message.payload);
+                    continue;
+                }
                 if (message.type == "controller_status")
                 {
                     if (!guestStatusSupported)
@@ -937,6 +1027,7 @@ public class RemoteInputGateway : MonoBehaviour
 
     private void OnDisable()
     {
+        ClearPlayers();
         RoomReset?.Invoke();
         sentApprovalState = null;
         helloReceived = false;

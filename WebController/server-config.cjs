@@ -35,7 +35,10 @@ function readServerConfig(env = process.env, projectRoot = path.resolve(__dirnam
         throw new Error("NAWABA_HOST_KEY must contain the existing 64-character host key.");
     }
     const iceServers = parseIceServers(env.NAWABA_ICE_SERVERS);
-    return { hostKey, publicOrigin, port, listenHost: deployed ? "0.0.0.0" : "127.0.0.1", iceServers };
+    // Deployed behind Render's proxy: the client address comes from X-Forwarded-For (room code
+    // guessing limit). Locally the socket address is used.
+    return { hostKey, publicOrigin, port, listenHost: deployed ? "0.0.0.0" : "127.0.0.1", iceServers,
+        trustProxy: deployed };
 }
 
 // Optional STUN/TURN list for WebRTC, e.g. (one line in the Render environment variable)
