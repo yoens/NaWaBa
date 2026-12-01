@@ -9,11 +9,15 @@ public class MultiplayerLobbyController : MonoBehaviour
     [SerializeField] private TMP_InputField inviteUrlInput;
     [SerializeField] private Button copyInviteButton;
     [SerializeField] private Button reconnectButton;
+    [Tooltip("Optional. A button placed in the scene for the video quality (label = its TMP text). " +
+             "When set, its position and size are left as placed. When empty, one is made at run time " +
+             "by splitting the Reconnect row.")]
+    [SerializeField] private Button videoQualityButton;
 
     private MultiplayerHostSession hostSession;
     private TMP_Text copyLabel;
-    // Video quality for the guests (NaWaBaVideoQuality, V8): one cycling button, made at run time
-    // from the Reconnect button (no scene change), multiplayer only. ASCII label.
+    // Video quality for the guests (NaWaBaVideoQuality, V8): one cycling button, multiplayer only,
+    // ASCII label. Uses videoQualityButton from the scene if assigned, else a run-time copy.
     private Button qualityButton;
     private TMP_Text qualityLabel;
     private bool listenersAdded;
@@ -112,12 +116,39 @@ public class MultiplayerLobbyController : MonoBehaviour
 
     private void CreateQualityButton()
     {
+        if (videoQualityButton != null)
+        {
+            // Scene-placed button: keep its layout and look; only take over the click and label.
+            qualityButton = videoQualityButton;
+            qualityButton.gameObject.SetActive(true);
+            foreach (LocalizedText localized in qualityButton.GetComponentsInChildren<LocalizedText>(true))
+                Destroy(localized);
+            qualityButton.onClick.AddListener(CycleQuality);
+            qualityButton.interactable = true;
+            qualityLabel = qualityButton.GetComponentInChildren<TMP_Text>(true);
+            return;
+        }
+
         GameObject copy = Instantiate(reconnectButton.gameObject, reconnectButton.transform.parent);
         copy.name = "VideoQualityButton";
         // The copy must not translate its label back to "RECONNECT".
         foreach (LocalizedText localized in copy.GetComponentsInChildren<LocalizedText>(true)) Destroy(localized);
+        // Share the Reconnect row inside the panel: Reconnect on the left half, quality on the right.
+        // (Placing it below the row went past the bottom of the 360-high MultiplayerPanel.)
         if (copy.transform is RectTransform rect && reconnectButton.transform is RectTransform source)
-            rect.anchoredPosition = source.anchoredPosition + new Vector2(0f, -(source.rect.height + 12f));
+        {
+            const float gap = 12f;
+            float half = (source.rect.width - gap) * 0.5f;
+            float offset = (half + gap) * 0.5f;
+            Vector2 row = source.anchoredPosition;
+            if (Mathf.Approximately(source.anchorMin.x, source.anchorMax.x))
+            {
+                source.sizeDelta = new Vector2(half, source.sizeDelta.y);
+                rect.sizeDelta = source.sizeDelta;
+            }
+            source.anchoredPosition = row + new Vector2(-offset, 0f);
+            rect.anchoredPosition = row + new Vector2(offset, 0f);
+        }
         qualityButton = copy.GetComponent<Button>();
         qualityButton.onClick = new Button.ButtonClickedEvent();
         qualityButton.onClick.AddListener(CycleQuality);

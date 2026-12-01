@@ -5,8 +5,9 @@ using UnityEngine.SceneManagement;
 
 // The settings window: music (BGM) volume, sound effects volume and language. Created
 // automatically and kept across scenes. A SETTINGS button sits in the top-right corner of the
-// menus and the world map, and in a stage whenever the mouse is free (press ESC); F10 also opens
-// it. While it is open the scene's own buttons and the camera ignore the mouse.
+// menus and the world map; in a stage it is a uGUI button in the HUD bar next to APPROVE
+// (ConnectionHUD, registered with RegisterHudButton) so it never covers APPROVE / TAKE BACK, and
+// the corner button is only a fallback for a stage without that HUD. F10 also opens it. While it is open the scene's own buttons and the camera ignore the mouse.
 // Values are saved on this PC (NaWaBaAudio, Loc).
 public class NaWaBaSettings : MonoBehaviour
 {
@@ -16,6 +17,16 @@ public class NaWaBaSettings : MonoBehaviour
     private EventSystem pausedEvents;
 
     public static bool IsOpen => instance != null && instance.open;
+
+    // Open the window from a scene button (the stage HUD's SETTINGS button).
+    public static void Open()
+    {
+        if (instance != null) instance.SetOpen(true);
+    }
+
+    // Stage HUDs that show their own SETTINGS button; while one is enabled the corner button hides.
+    private static int hudButtons;
+    public static void RegisterHudButton(bool present) => hudButtons = Mathf.Max(0, hudButtons + (present ? 1 : -1));
 
     // GUI-space rectangle of the SETTINGS button (or the whole screen while open): clicks there
     // are not for the scene (world map region picking).
@@ -96,7 +107,7 @@ public class NaWaBaSettings : MonoBehaviour
         float w = NaWaBaGUI.W, h = NaWaBaGUI.H;
 
         bool mouseFree = Cursor.lockState != CursorLockMode.Locked;
-        buttonShown = !open && (MenuScene || mouseFree) && !StageSceneLoader.IsLoading;
+        buttonShown = !open && (MenuScene || (mouseFree && hudButtons == 0)) && !StageSceneLoader.IsLoading;
         if (buttonShown)
         {
             string label = Loc.T("SETTINGS");

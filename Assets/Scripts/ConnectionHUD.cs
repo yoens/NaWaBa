@@ -31,14 +31,78 @@ public class ConnectionHUD : MonoBehaviour
         if (removeRequestButton != null) removeRequestButton.gameObject.SetActive(!IsSinglePlayer);
         remoteLabel = remoteButton.GetComponentInChildren<TMP_Text>();
         reclaimLabel = reclaimButton.GetComponentInChildren<TMP_Text>();
+        CreateSettingsButton();
     }
 
-    private TMP_Text remoteLabel, reclaimLabel;
+    private TMP_Text remoteLabel, reclaimLabel, settingsLabel;
+    private Button settingsButton;
+    private static Sprite[] neutralSprites;
+
+    // SETTINGS in the HUD bar, left of APPROVE (the corner IMGUI button used to cover APPROVE /
+    // TAKE BACK). Made at run time from the APPROVE button, so no scene change; gray (Neutral) like
+    // the other secondary buttons. Single player: in TAKE BACK's place at the right end.
+    private void CreateSettingsButton()
+    {
+        GameObject copy = Instantiate(remoteButton.gameObject, remoteButton.transform.parent);
+        copy.name = "SettingsButton";
+        copy.SetActive(true);
+        foreach (LocalizedText localized in copy.GetComponentsInChildren<LocalizedText>(true)) Destroy(localized);
+        settingsButton = copy.GetComponent<Button>();
+        settingsButton.onClick = new Button.ButtonClickedEvent();
+        settingsButton.onClick.AddListener(NaWaBaSettings.Open);
+        settingsButton.interactable = true;
+        settingsLabel = copy.GetComponentInChildren<TMP_Text>(true);
+
+        if (copy.transform is RectTransform rect && remoteButton.transform is RectTransform approve &&
+            reclaimButton.transform is RectTransform reclaim)
+        {
+            float step = approve.anchoredPosition.x - reclaim.anchoredPosition.x;   // -220 in the scenes
+            rect.anchoredPosition = IsSinglePlayer ? reclaim.anchoredPosition
+                : approve.anchoredPosition + new Vector2(step, 0f);
+        }
+
+        if (settingsButton.targetGraphic is Image image && image.type == Image.Type.Sliced)
+        {
+            neutralSprites ??= new[]
+            {
+                MakeSprite(UIState.Normal), MakeSprite(UIState.Hover),
+                MakeSprite(UIState.Pressed), MakeSprite(UIState.Disabled),
+            };
+            image.sprite = neutralSprites[0];
+            settingsButton.spriteState = new SpriteState
+            {
+                highlightedSprite = neutralSprites[1], pressedSprite = neutralSprites[2],
+                selectedSprite = neutralSprites[0], disabledSprite = neutralSprites[3],
+            };
+        }
+    }
+
+    // Same 9-slice as the UI theme sprites (UIThemeBuilder: left, bottom, right, top).
+    private static Sprite MakeSprite(UIState state)
+    {
+        Texture2D texture = NaWaBaUIArt.Get(UITone.Neutral, state);
+        Vector4 b = NaWaBaUIArt.Border;
+        Sprite sprite = Sprite.Create(texture, new Rect(0f, 0f, texture.width, texture.height), new Vector2(0.5f, 0.5f),
+            100f, 0, SpriteMeshType.FullRect, new Vector4(b.x, b.w, b.y, b.z));
+        sprite.hideFlags = HideFlags.HideAndDontSave;   // kept for every stage (static cache)
+        return sprite;
+    }
+
+    private void OnEnable()
+    {
+        if (settingsButton != null) NaWaBaSettings.RegisterHudButton(true);
+    }
+
+    private void OnDisable()
+    {
+        if (settingsButton != null) NaWaBaSettings.RegisterHudButton(false);
+    }
 
     private void Update()
     {
         if (remoteLabel != null) remoteLabel.text = Loc.T("APPROVE");
         if (reclaimLabel != null) reclaimLabel.text = Loc.T("TAKE BACK");
+        if (settingsLabel != null) settingsLabel.text = Loc.T("SETTINGS");
         if (IsSinglePlayer)
         {
             CharacterDefinition character = GameSession.SelectedCharacter;

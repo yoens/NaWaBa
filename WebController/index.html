@@ -26,6 +26,12 @@
         #videoOverlay:empty { display: none; }
         #playVideo { position: absolute; bottom: 16px; left: 16px; }
         #retryVideo { position: absolute; bottom: 16px; right: 16px; }
+        /* Game sound (starts muted: browsers only allow sound after a click). */
+        #soundBox { position: absolute; top: 12px; left: 12px; display: flex; align-items: center; gap: 8px;
+            padding: 4px 8px; border-radius: 8px; background: rgba(32, 48, 64, .85); }
+        #soundBox button { margin: 0; padding: 4px 12px; }
+        #soundControls { display: flex; align-items: center; gap: 8px; }
+        #soundVolume { width: 110px; margin: 0; padding: 0; accent-color: #80d8ff; }
         /* The runner's approval notice: a small corner card, never in the way of playing (R6). */
         #approvalToast { position: absolute; top: 12px; right: 12px; max-width: 70%; padding: 10px 14px 14px;
             border-radius: 8px; background: rgba(32, 48, 64, .92); border: 1px solid #ffd17c;
@@ -69,6 +75,14 @@
         <div id="videoOverlay">호스트 화면 연결 중…</div>
         <button id="playVideo" hidden>영상 재생</button>
         <button id="retryVideo" hidden>영상 다시 연결</button>
+        <audio id="gameAudio" autoplay muted></audio>
+        <div id="soundBox" hidden>
+            <button id="soundOn" type="button" tabindex="-1">🔊 소리 켜기</button>
+            <span id="soundControls" hidden>
+                <button id="soundMute" type="button" tabindex="-1" aria-label="음소거">🔊</button>
+                <input id="soundVolume" type="range" min="0" max="100" step="1" tabindex="-1" aria-label="음량">
+            </span>
+        </div>
         <div id="approvalToast" role="alert" hidden>
             <span id="approvalText"></span><br>
             <button id="approveButton" type="button" tabindex="-1">승인 (Y)</button>
@@ -206,8 +220,59 @@
         let myOfferEndsAt = 0;
         let runnerOffer = null;   // { targetRequestId, nickname, endsAt, totalMs }
         let handedTo = "";
+        // Game sound: muted until "소리 켜기" (A4). The volume is remembered; storage may be blocked.
+        const gameAudio = document.getElementById("gameAudio");
+        const soundBox = document.getElementById("soundBox");
+        const soundOnButton = document.getElementById("soundOn");
+        const soundControls = document.getElementById("soundControls");
+        const soundMuteButton = document.getElementById("soundMute");
+        const soundVolume = document.getElementById("soundVolume");
+        const SOUND_KEY = "nawaba.sound";
+        let soundEnabled = false;
+        let soundMuted = false;
+        let soundVolumePercent = 80;
+        try {
+            const saved = JSON.parse(localStorage.getItem(SOUND_KEY) || "null");
+            if (saved && Number.isFinite(saved.volume))
+                soundVolumePercent = Math.max(0, Math.min(100, Math.round(saved.volume)));
+        } catch { /* defaults */ }
+        function saveSound() {
+            try { localStorage.setItem(SOUND_KEY, JSON.stringify({ volume: soundVolumePercent })); } catch { /* ignore */ }
+        }
+        function renderSound() {
+            gameAudio.volume = soundVolumePercent / 100;
+            gameAudio.muted = !soundEnabled || soundMuted;
+            soundOnButton.hidden = soundEnabled;
+            soundControls.hidden = !soundEnabled;
+            soundMuteButton.textContent = soundMuted ? "🔇" : "🔊";
+            soundMuteButton.setAttribute("aria-label", soundMuted ? "소리 켜기" : "음소거");
+            soundVolume.value = String(soundVolumePercent);
+        }
+        // The sound controls never keep keyboard focus: the game keys keep working.
+        for (const button of [soundOnButton, soundMuteButton])
+            button.addEventListener("pointerdown", event => event.preventDefault());
+        soundOnButton.addEventListener("click", () => {
+            soundEnabled = true;
+            soundMuted = false;
+            renderSound();
+            videoReceiver.playAudio();   // inside the click: the browser allows sound now
+        });
+        soundMuteButton.addEventListener("click", () => {
+            soundMuted = !soundMuted;
+            renderSound();
+            if (!soundMuted) videoReceiver.playAudio();
+        });
+        soundVolume.addEventListener("input", () => {
+            soundVolumePercent = Math.max(0, Math.min(100, Number(soundVolume.value) || 0));
+            if (soundVolumePercent > 0 && soundMuted) soundMuted = false;
+            renderSound();
+        });
+        soundVolume.addEventListener("change", () => { saveSound(); soundVolume.blur(); });
+        soundVolume.addEventListener("pointerup", () => soundVolume.blur());
+        renderSound();
         const videoReceiver = new window.NaWaBaRoomVideoReceiver({
-            video: document.getElementById("gameVideo"), stats: document.getElementById("videoStats"),
+            video: document.getElementById("gameVideo"), audio: gameAudio,
+            stats: document.getElementById("videoStats"),
             playButton: document.getElementById("playVideo"),
             onAnswer: (videoId, sdp) => send("video_answer", { videoId, sdp }),
             onReady: videoId => {
@@ -225,7 +290,9 @@
                 send("video_failed", { videoId, reason: String(reason).slice(0, 100) });
                 videoLost(reason);
             },
-            onStatus: text => { statusText.textContent = text; }
+            onStatus: text => { statusText.textContent = text; },
+            // The host sends sound (a host build without it: the controls stay hidden).
+            onAudio: has => { soundBox.hidden = !has; renderSound(); }
         });
         // Connection self-test (for a PC where the video never connects). Copy the text to the host.
         document.getElementById("diagButton").addEventListener("click", async event => {

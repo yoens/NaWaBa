@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Text;
+using System.Text.RegularExpressions;
 using Unity.WebRTC;
 using UnityEngine;
 
@@ -16,7 +17,12 @@ using UnityEngine;
 //   presses "reconnect video" (video_retry). A watching guest's failure never touches control; the
 //   player's is reported and the server returns control to the host (V6).
 // - Capture and runInBackground run only while at least one guest is in the room.
-// - Every 10 s one log line: preset, guests, capture fps, and per guest state / bitrate / encoder.
+// - Sound (NAWABA_SPEC_v9_Audio): one AudioStreamTrack beside the video track, in the same stream and
+//   the same first offer of every guest's peer. NaWaBaAudioTap on the active AudioListener copies the
+//   host's mix into it without changing what the host hears; when a scene load replaces the listener
+//   the tap moves to the new one (same track, no renegotiation, silence while there is none). Opus
+//   stereo, about 96 kbps (the guest's answer is asked for stereo, the sender is capped).
+// - Every 10 s one log line: preset, guests, capture fps, audio, and per guest state / bitrate / encoder.
 // Single player: does nothing.
 [DisallowMultipleComponent]
 public sealed class NaWaBaRoomVideoHub : MonoBehaviour
@@ -28,6 +34,8 @@ public sealed class NaWaBaRoomVideoHub : MonoBehaviour
     private const double SetupTimeout = 65;
     private static readonly double[] RetryDelays = { 2, 5, 10 };
     private const double PerfLogInterval = 10;
+    private const ulong AudioMaxBitrate = 96000;
+    private const double ListenerCheckInterval = 0.5;
 
     private sealed class Viewer
     {
@@ -35,6 +43,7 @@ public sealed class NaWaBaRoomVideoHub : MonoBehaviour
         public string videoId = "";
         public RTCPeerConnection peer;
         public RTCRtpSender sender;
+        public RTCRtpSender audioSender;
         public Coroutine routine;
         public string answer;
         public string failure;          // set by callbacks / the negotiation; handled in Update
@@ -47,6 +56,9 @@ public sealed class NaWaBaRoomVideoHub : MonoBehaviour
         public ulong statsBytes;
         public long statsAt;
         public string statsText = "";
+        public ulong audioStatsBytes;
+        public long audioStatsAt;
+        public string audioStatsText = "";
     }
 
     private RemoteInputGateway gateway;
@@ -58,6 +70,10 @@ public sealed class NaWaBaRoomVideoHub : MonoBehaviour
     private RenderTexture screenTexture, videoTexture;
     private VideoStreamTrack track;
     private MediaStream stream;
+    private AudioStreamTrack audioTrack;
+    private AudioListener tappedListener;
+    private double nextListenerCheckAt;
+    private string audioLogText = "";
     private Coroutine captureRoutine, updateRoutine, startRoutine;
     private bool capturing, firstCapture, savedBackground, previousBackground;
     private int framesCaptured;
@@ -193,6 +209,7 @@ public sealed class NaWaBaRoomVideoHub : MonoBehaviour
                 v.failure = $"Video connection Disconnected for {DisconnectGrace:0} s. " + v.candidateSummary;
             }
         }
+        UpdateAudioListener(now);
         UpdatePerfLog(now);
     }
 
@@ -206,6 +223,8 @@ public sealed class NaWaBaRoomVideoHub : MonoBehaviour
         v.startedAt = Now;
         v.statsBytes = 0;
         v.statsAt = 0;
+        v.audioStatsBytes = 0;
+        v.audioStatsAt = 0;
         v.routine = StartCoroutine(Guarded(v, Negotiate(v, v.videoId)));
     }
 
@@ -256,6 +275,16 @@ public sealed class NaWaBaRoomVideoHub : MonoBehaviour
             v.disconnectedAt = state == RTCPeerConnectionState.Disconnected ? Now : 0;
         };
         v.sender = peer.AddTrack(track, stream);
+        // Sound rides in the same first offer (A2). It must never cost the guest the picture.
+        if (audioTrack != null)
+        {
+            try { v.audioSender = peer.AddTrack(audioTrack, stream); }
+            catch (Exception error)
+            {
+                v.audioSender = null;
+                Debug.LogWarning($"[NaWaBa Room Video] guest {Short(v.viewerId)}: no sound ({error.Message})", this);
+            }
+        }
         foreach (var transceiver in peer.GetTransceivers())
             transceiver.Direction = RTCRtpTransceiverDirection.SendOnly;
         var offer = peer.CreateOffer();
@@ -282,7 +311,7 @@ public sealed class NaWaBaRoomVideoHub : MonoBehaviour
         if (!gateway.SendVideoOffer(v.viewerId, attempt, peer.LocalDescription.sdp))
             throw new InvalidOperationException("Could not send the video offer.");
         while (v.answer == null) yield return null;
-        description = new RTCSessionDescription { type = RTCSdpType.Answer, sdp = v.answer };
+        description = new RTCSessionDescription { type = RTCSdpType.Answer, sdp = AskForStereoOpus(v.answer) };
         var remote = peer.SetRemoteDescription(ref description);
         yield return remote;
         if (remote.IsError) throw new InvalidOperationException(remote.Error.message);
@@ -298,6 +327,7 @@ public sealed class NaWaBaRoomVideoHub : MonoBehaviour
         var result = v.sender.SetParameters(parameters);
         if (result.errorType != RTCErrorType.None)
             throw new InvalidOperationException("Video settings failed: " + result.errorType);
+        LimitAudio(v);
         v.connected = peer.ConnectionState == RTCPeerConnectionState.Connected;
     }
 
@@ -313,6 +343,7 @@ public sealed class NaWaBaRoomVideoHub : MonoBehaviour
             v.peer = null;
         }
         v.sender = null;
+        v.audioSender = null;
         v.connected = false;
         v.disconnectedAt = 0;
         v.answer = null;
@@ -320,6 +351,45 @@ public sealed class NaWaBaRoomVideoHub : MonoBehaviour
         v.failedInBrowser = false;
         v.candidateSummary = "";
         v.statsText = "";
+        v.audioStatsText = "";
+    }
+
+    // About 96 kbps of Opus per guest. A failure here only leaves the default rate.
+    private void LimitAudio(Viewer v)
+    {
+        if (v.audioSender == null) return;
+        try
+        {
+            var parameters = v.audioSender.GetParameters();
+            if (parameters.encodings == null || parameters.encodings.Length == 0) return;
+            foreach (var encoding in parameters.encodings) encoding.maxBitrate = AudioMaxBitrate;
+            var result = v.audioSender.SetParameters(parameters);
+            if (result.errorType != RTCErrorType.None)
+                Debug.LogWarning($"[NaWaBa Room Video] guest {Short(v.viewerId)}: audio bitrate not set ({result.errorType})", this);
+        }
+        catch (Exception error)
+        {
+            Debug.LogWarning($"[NaWaBa Room Video] guest {Short(v.viewerId)}: audio bitrate not set ({error.Message})", this);
+        }
+    }
+
+    // Browsers answer Opus as mono unless asked: add stereo=1 / sprop-stereo=1 and the 96 kbps
+    // average to the guest's Opus format line before it is applied. No Opus line: unchanged.
+    private static string AskForStereoOpus(string sdp)
+    {
+        if (string.IsNullOrEmpty(sdp)) return sdp;
+        Match opus = Regex.Match(sdp, @"a=rtpmap:(\d+) opus/48000/2", RegexOptions.IgnoreCase);
+        if (!opus.Success) return sdp;
+        string pt = opus.Groups[1].Value;
+        string extra = "stereo=1;sprop-stereo=1;maxaveragebitrate=" + AudioMaxBitrate;
+        var fmtp = new Regex(@"a=fmtp:" + pt + @" ([^\r\n]*)");
+        if (!fmtp.IsMatch(sdp))
+            return sdp.Replace(opus.Value, opus.Value + "\r\na=fmtp:" + pt + " " + extra);
+        return fmtp.Replace(sdp, match => {
+            string value = Regex.Replace(match.Groups[1].Value,
+                @"(^|;)\s*(stereo|sprop-stereo|maxaveragebitrate)=[^;]*", "").Trim(';', ' ');
+            return "a=fmtp:" + pt + " " + (value.Length > 0 ? value + ";" : "") + extra;
+        }, 1);
     }
 
     // ---------- shared capture ----------
@@ -363,6 +433,7 @@ public sealed class NaWaBaRoomVideoHub : MonoBehaviour
         track = new VideoStreamTrack(videoTexture, Graphics.Blit);
         stream = new MediaStream();
         stream.AddTrack(track);
+        CreateAudioTrack();
         yield return null;
         updateRoutine = StartCoroutine(WebRTC.Update());
         LogHostVideoInfo();
@@ -408,10 +479,59 @@ public sealed class NaWaBaRoomVideoHub : MonoBehaviour
         }
     }
 
+    // One sound track for every guest, fed by NaWaBaAudioTap. Without it the guests get the picture only.
+    private void CreateAudioTrack()
+    {
+        try
+        {
+            audioTrack = new AudioStreamTrack();
+            stream.AddTrack(audioTrack);
+            NaWaBaAudioTap.SetTarget(audioTrack);
+            nextListenerCheckAt = 0;
+            UpdateAudioListener(Now);
+        }
+        catch (Exception error)
+        {
+            Debug.LogWarning("[NaWaBa Room Video] no sound for the guests: " + error.Message, this);
+            NaWaBaAudioTap.SetTarget(null);
+            if (audioTrack != null && stream != null) { try { stream.RemoveTrack(audioTrack); } catch (Exception) { } }
+            audioTrack?.Dispose();
+            audioTrack = null;
+        }
+    }
+
+    // The listener lives on a scene camera, so a scene load replaces it (A3): move the tap to the
+    // active listener; the track and the peers stay as they are. No listener (loading) = silence.
+    private void UpdateAudioListener(double now)
+    {
+        if (audioTrack == null || now < nextListenerCheckAt) return;
+        nextListenerCheckAt = now + ListenerCheckInterval;
+        NaWaBaAudioTap tap = NaWaBaAudioTap.Current;
+        if (tappedListener != null && tappedListener.isActiveAndEnabled && tap != null &&
+            tap.gameObject == tappedListener.gameObject) return;
+        AudioListener listener = null;
+        foreach (AudioListener candidate in FindObjectsByType<AudioListener>(FindObjectsSortMode.None))
+            if (candidate.isActiveAndEnabled) { listener = candidate; break; }
+        tappedListener = listener;
+        if (listener == null) { NaWaBaAudioTap.MakeCurrent(null); return; }
+        tap = listener.GetComponent<NaWaBaAudioTap>();
+        if (tap == null) tap = listener.gameObject.AddComponent<NaWaBaAudioTap>();
+        NaWaBaAudioTap.MakeCurrent(tap);
+        Debug.Log($"[NaWaBa Room Video] guest sound from the AudioListener on '{listener.gameObject.name}' " +
+                  $"({NaWaBaAudioTap.SampleRate} Hz)", this);
+    }
+
     private void StopCapture()
     {
         if (!capturing) return;
         capturing = false;
+        // Stop feeding before the track goes away (SetTarget waits for a running audio callback).
+        NaWaBaAudioTap.SetTarget(null);
+        NaWaBaAudioTap.MakeCurrent(null);
+        tappedListener = null;
+        if (stream != null && audioTrack != null) stream.RemoveTrack(audioTrack);
+        audioTrack?.Dispose();
+        audioTrack = null;
         if (startRoutine != null) StopCoroutine(startRoutine);
         if (captureRoutine != null) StopCoroutine(captureRoutine);
         if (updateRoutine != null) StopCoroutine(updateRoutine);
@@ -439,6 +559,7 @@ public sealed class NaWaBaRoomVideoHub : MonoBehaviour
         double seconds = Math.Max(0.001, now - fpsWindowAt);
         captureFps = (float)(framesCaptured / seconds);
         framesCaptured = 0;
+        audioLogText = DescribeAudio(NaWaBaAudioTap.TakeBlocksSent() / seconds);
         fpsWindowAt = now;
         nextPerfLogAt = now + PerfLogInterval;
         StartCoroutine(LogPerformance());
@@ -468,14 +589,50 @@ public sealed class NaWaBaRoomVideoHub : MonoBehaviour
                               $"{outbound.frameWidth}x{outbound.frameHeight} {outbound.framesPerSecond:0.#}fps".Trim();
             }
             op.Value.Dispose();
+            yield return ReadAudioStats(v, peer);
         }
-        var line = new StringBuilder($"[NaWaBa Room Video] {preset.id} · viewers {viewers.Count} · fps {captureFps:0.0}");
-        foreach (Viewer v in list) line.Append($" · {Short(v.viewerId)}: {v.statsText}");
+        var line = new StringBuilder($"[NaWaBa Room Video] {preset.id} · viewers {viewers.Count} · fps {captureFps:0.0}" +
+                                     $" · audio {audioLogText}");
+        foreach (Viewer v in list)
+            line.Append($" · {Short(v.viewerId)}: {v.statsText}" +
+                        (v.audioStatsText.Length > 0 ? ", audio " + v.audioStatsText : ""));
         Debug.Log(line.ToString(), this);
         if (preset.fps > 30 && captureFps < preset.fps - 5)
             Debug.LogWarning($"[NaWaBa Room Video] {preset.id}: the game runs at {captureFps:0} fps, below {preset.fps}; " +
                              "the video cannot be faster than the game (VSync / target frame rate).", this);
         readingStats = false;
+    }
+
+    // "on, Main Camera, 48000 Hz, 94 blocks/s" / "on, no listener (silent)" / "off".
+    private string DescribeAudio(double blocksPerSecond)
+    {
+        if (audioTrack == null) return "off";
+        string state;
+        try { state = audioTrack.ReadyState == TrackState.Live ? "on" : audioTrack.ReadyState.ToString(); }
+        catch (Exception) { state = "?"; }
+        NaWaBaAudioTap tap = NaWaBaAudioTap.Current;
+        if (tap == null) return state + ", no listener (silent)";
+        return $"{state}, {tap.gameObject.name}, {NaWaBaAudioTap.SampleRate} Hz, {blocksPerSecond:0} blocks/s";
+    }
+
+    private IEnumerator ReadAudioStats(Viewer v, RTCPeerConnection peer)
+    {
+        RTCRtpSender audioSender = v.audioSender;
+        if (audioSender == null || v.peer != peer) { v.audioStatsText = ""; yield break; }
+        var op = audioSender.GetStats();
+        yield return op;
+        if (v.peer != peer || op.IsError || op.Value == null) yield break;
+        foreach (RTCStats stats in op.Value.Stats.Values)
+        {
+            if (!(stats is RTCOutboundRTPStreamStats outbound)) continue;
+            string rate = "measuring";
+            if (v.audioStatsAt > 0 && stats.Timestamp > v.audioStatsAt)
+                rate = $"{(outbound.bytesSent - v.audioStatsBytes) * 8.0 / ((stats.Timestamp - v.audioStatsAt) / 1e6) / 1e3:0} kbps";
+            v.audioStatsBytes = outbound.bytesSent;
+            v.audioStatsAt = stats.Timestamp;
+            v.audioStatsText = rate;
+        }
+        op.Value.Dispose();
     }
 
     private static string Short(string id) => string.IsNullOrEmpty(id) || id.Length < 4 ? id : id.Substring(0, 4);

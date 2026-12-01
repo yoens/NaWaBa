@@ -1,11 +1,15 @@
 /* Protocol 9: one receive-only peer per video attempt (videoId). The host offers video to every
    guest as soon as they join, independent of control; a new offer (a retry) replaces the old one.
-   Signaling uses the existing room socket. */
+   Signaling uses the existing room socket.
+   Sound (NAWABA_SPEC_v9_Audio): the host may also send one audio track. It plays in its own
+   <audio> element, so muting / volume never touch the video's autoplay; video freshness and
+   reconnects stay video-only. A host without sound (older build) simply sends no audio track. */
 (() => {
     "use strict";
     class NaWaBaRoomVideoReceiver {
-        constructor({ video, stats, playButton, onAnswer, onReady, onFailure, onStatus }) {
-            Object.assign(this, { video, stats, playButton, onAnswer, onReady, onFailure, onStatus });
+        constructor({ video, audio, stats, playButton, onAnswer, onReady, onFailure, onStatus, onAudio }) {
+            Object.assign(this, { video, audio, stats, playButton, onAnswer, onReady, onFailure, onStatus,
+                onAudio: onAudio || (() => {}) });
             this.session = null;
             this.iceServers = [{ urls: "stun:stun.l.google.com:19302" }];
             playButton.addEventListener("click", () => this.tryPlay());
@@ -20,7 +24,7 @@
                 this.onFailure(videoId, "영상 재생을 지원하는 최신 Chrome 또는 Edge로 접속하세요.", true);
                 return;
             }
-            const s = { videoId, peer: null, stream: null, closed: false,
+            const s = { videoId, peer: null, stream: null, audioStream: null, closed: false,
                 answerSent: false, readySent: false, frameAt: 0, frames: 0, frameCallback: null,
                 cancelGather: null, statsTimer: null, readingStats: false, previousStats: null,
                 // Diagnostics: what this browser could gather, and why it failed.
@@ -61,7 +65,9 @@
                         }, 4000);
                 };
                 s.peer.ontrack = event => {
-                    if (!this.current(s) || event.track.kind !== "video") return;
+                    if (!this.current(s)) return;
+                    if (event.track.kind === "audio") { this.attachAudio(s, event.track); return; }
+                    if (event.track.kind !== "video") return;
                     if (s.stream) return;
                     s.stream = new MediaStream([event.track]);
                     event.track.onended = () => {
@@ -126,6 +132,21 @@
                 s.peer.addEventListener("icegatheringstatechange", check);
                 check();
             });
+        }
+        // The host's game sound. Starts muted (autoplay rules); the page unmutes it on a click.
+        attachAudio(s, track) {
+            if (!this.audio || s.audioStream) return;
+            s.audioStream = new MediaStream([track]);
+            this.audio.srcObject = s.audioStream;
+            this.playAudio();
+            this.onAudio(true);
+        }
+        get hasAudio() { return !!(this.session && this.session.audioStream); }
+        // Call from a click when unmuting: the browser then allows playing with sound.
+        playAudio() {
+            if (!this.audio || !this.audio.srcObject) return;
+            const playing = this.audio.play();
+            if (playing && playing.catch) playing.catch(() => {});
         }
         async tryPlay() {
             const s = this.session;
@@ -266,9 +287,12 @@
                 if (s.frameCallback !== null) this.video.cancelVideoFrameCallback(s.frameCallback);
                 if (s.peer) { s.peer.ontrack = null; s.peer.onconnectionstatechange = null; s.peer.close(); }
                 if (s.stream) for (const track of s.stream.getTracks()) { track.onended = null; track.stop(); }
+                if (s.audioStream) for (const track of s.audioStream.getTracks()) track.stop();
             }
             this.video.pause();
             this.video.srcObject = null;
+            if (this.audio) { this.audio.pause(); this.audio.srcObject = null; }
+            if (s && s.audioStream) this.onAudio(false);
             this.playButton.hidden = true;
             this.stats.textContent = "영상 연결 대기 중…";
         }
