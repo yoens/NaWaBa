@@ -552,8 +552,6 @@ public static class LobbyShipBuilder
         ForestBuildKit.Box("Frame", mirror, new Vector3(0f, 1.6f, 0f), new Vector3(2.2f, 3.2f, 0.2f), m.gold).layer = 0;
         ForestBuildKit.Box("Glass", mirror, new Vector3(0f, 1.6f, 0.11f), new Vector3(1.8f, 2.8f, 0.04f), m.glass, false);
         Label(s, "CHARACTER", P(-150f, 4.1f, -75f) + new Vector3(0.2f, 0f, 0f), -90f, 3f, NaWaBaUIArt.Gold);
-        TextMeshPro name = Label(s, "-", P(-150f, 3.55f, -75f) + new Vector3(0.2f, 0f, 0f), -90f, 3f, Color.white, false);
-        name.gameObject.AddComponent<LobbyCharacterLabel>();
         Vector3 prev = P(-150f, 0f, -75f) + new Vector3(1.6f, 0f, -1.6f), next = P(-150f, 0f, -75f) + new Vector3(1.6f, 0f, 1.6f);
         Pad(s, "Previous Character", prev, 0.75f, new Color(0.4f, 0.65f, 1f), LobbyStation.Kind.PreviousCharacter, "");
         Pad(s, "Next Character", next, 0.75f, new Color(0.4f, 0.65f, 1f), LobbyStation.Kind.NextCharacter, "");

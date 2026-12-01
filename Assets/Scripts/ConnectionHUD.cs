@@ -182,9 +182,7 @@ public class ConnectionHUD : MonoBehaviour
         }
         if (IsSinglePlayer)
         {
-            CharacterDefinition character = GameSession.SelectedCharacter;
-            string name = character != null ? character.DisplayName : "-";
-            statusText.text = Loc.F("Mode: SINGLE PLAYER\nConnection: OFFLINE\nCharacter: {0}", name);
+            statusText.text = Loc.T("Mode: SINGLE PLAYER\nConnection: OFFLINE");
             return;
         }
 

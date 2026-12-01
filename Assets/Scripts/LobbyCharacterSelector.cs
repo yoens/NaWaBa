@@ -16,8 +16,8 @@ public class LobbyCharacterSelector : MonoBehaviour
 
     private void Start()
     {
-        if (characterNameText == null ||
-            characters == null ||
+        if (characterNameText != null) characterNameText.enabled = false;
+        if (characters == null ||
             characters.Length == 0)
         {
             Debug.LogError(
@@ -54,7 +54,6 @@ public class LobbyCharacterSelector : MonoBehaviour
             }
         }
 
-        characterNameText.richText = false;
         initialized = true;
 
         ShowSelectedCharacter();
@@ -101,7 +100,6 @@ public class LobbyCharacterSelector : MonoBehaviour
             currentPreview.transform.localRotation = Quaternion.identity;
         }
 
-        characterNameText.text = character.DisplayName;
         GameSession.SelectCharacter(character);
     }
 }

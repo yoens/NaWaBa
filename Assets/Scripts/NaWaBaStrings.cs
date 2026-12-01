@@ -54,7 +54,7 @@ public static class NaWaBaStrings
         ("HOST CONFIG ERROR", "호스트 설정 오류"),
         ("CONNECTION TIMEOUT", "연결 시간 초과"),
         ("CONNECTION ERROR", "연결 오류"),
-        ("Mode: SINGLE PLAYER\nConnection: OFFLINE\nCharacter: {0}", "모드: 싱글 플레이\n연결: 오프라인\n캐릭터: {0}"),
+        ("Mode: SINGLE PLAYER\nConnection: OFFLINE", "모드: 싱글 플레이\n연결: 오프라인"),
         ("Server: {0} / Room: {1} / Guests: {2}\nMode: {3}\nPlayer: {4} / Waiting: {5} / Next: {6}",
             "서버: {0} / 방: {1} / 참가자: {2}\n모드: {3}\n조작: {4} / 대기: {5} / 다음: {6}"),
         ("Server: {0} / Room: {1} / Guests: {2} / Waiting: {3}", "서버: {0} / 방: {1} / 참가자: {2} / 대기: {3}"),
