@@ -21,6 +21,22 @@ public static class GameSession
 
     public static bool IsGamePlayer => Mode == GameMode.MultiplayerClient;
 
+    // This PC's nickname (create room / join room), kept on this PC.
+    public const string NicknameKey = "NaWaBa.Nickname";
+    public static string Nickname
+    {
+        get => PlayerPrefs.GetString(NicknameKey, "").Trim();
+        set
+        {
+            PlayerPrefs.SetString(NicknameKey, (value ?? "").Trim());
+            PlayerPrefs.Save();
+        }
+    }
+
+    // The host's name for others: the nickname given when creating the room, else "HOST".
+    public static string HostDisplayName =>
+        Mode == GameMode.Multiplayer && Nickname.Length > 0 ? Nickname : Loc.T("HOST");
+
     // Character or difficulty changed (lobby buttons and the deck stations show the same choice).
     public static event System.Action Changed;
 

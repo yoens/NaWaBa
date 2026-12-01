@@ -49,14 +49,10 @@ public sealed class RunnerView : MonoBehaviour
     // The player's name above the runner (the host when nobody from the web plays).
     private void OnGUI()
     {
-        Camera view = Camera.main;
-        if (view == null || runner.Root == null || Hidden || NaWaBaSettings.IsOpen) return;
+        if (runner.Root == null || Hidden) return;
         NaWaBaGUI.Begin();
-        Vector3 screen = view.WorldToScreenPoint(runner.Root.transform.position + Vector3.up * 2.2f);
-        if (screen.z <= 0f || screen.z > 60f) return;
-        Vector2 at = NaWaBaGUI.FromScreen(screen);
         string name = string.IsNullOrEmpty(runner.Nickname) ? Loc.T("HOST") : runner.Nickname;
-        NaWaBaGUI.Label(new Rect(at.x - 110f, at.y - 16f, 220f, 32f), name, 18, NaWaBaUIArt.Gold);
+        NameTag.Draw(runner.Root.transform, name, NaWaBaUIArt.Gold);
     }
 
     private void OnDestroy()

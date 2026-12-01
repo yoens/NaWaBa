@@ -91,9 +91,10 @@ async function startServer(options = {}) {
     });
     const env = {
         app, port, hostKey, open,
-        async host() {
-            const host = await open(`ws://127.0.0.1:${port}/host`, {
-                "x-nawaba-host-key": hostKey, "x-nawaba-protocol": String(PROTOCOL), "x-nawaba-guest-status": "1" });
+        async host(playtest = false) {
+            const host = await open(`ws://127.0.0.1:${port}/${playtest ? "playtest-host" : "host"}`, {
+                ...(playtest ? {} : { "x-nawaba-host-key": hostKey }),
+                "x-nawaba-protocol": String(PROTOCOL), "x-nawaba-guest-status": "1" });
             const hello = await host.next("host_hello");
             host.roomId = hello.roomId;
             host.joinKey = new URLSearchParams(hello.inviteUrl.split("#")[1]).get("join");
@@ -972,6 +973,23 @@ test("E8 the host cannot approve directly while a game player is the runner (R9)
 });
 
 // ---------- runner ----------
+
+test("Playtest hosting is opt-in", async env => {
+    const host = await env.open(`ws://127.0.0.1:${env.port}/playtest-host`, { "x-nawaba-protocol": String(PROTOCOL) });
+    assert.equal((await host.waitClosed()).code, 1008);
+});
+
+test("Playtest host accepts game and web guests; legacy hosts still require their key", async env => {
+    const host = await env.host(true);
+    assert.ok((await env.player(host)).playerId);
+    assert.ok((await env.guest(host)).controllerId);
+    const headers = { "x-nawaba-protocol": String(PROTOCOL) };
+    const legacy = await env.open(`ws://127.0.0.1:${env.port}/host`, headers);
+    assert.equal((await legacy.waitClosed()).code, 1008);
+    await env.host(true);
+    const third = await env.open(`ws://127.0.0.1:${env.port}/playtest-host`, headers);
+    assert.equal((await third.waitClosed()).code, 1013);
+}, { allowPlaytestHosting: true });
 
 (async () => {
     let failed = 0;

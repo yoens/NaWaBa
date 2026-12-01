@@ -55,7 +55,8 @@ public static class RunRecord
     {
         bool remote = gateway != null && gateway.IsControlling && !string.IsNullOrEmpty(gateway.ControllerId);
         string id = remote ? gateway.ControllerId : HostId;
-        string name = remote ? gateway.PlayerName : HostName;
+        string name = remote ? gateway.PlayerName :
+            GameSession.Mode == GameMode.Multiplayer && GameSession.Nickname.Length > 0 ? GameSession.Nickname : HostName;
         Player player = players.Find(p => p.Id == id);
         if (player == null)
         {

@@ -165,7 +165,7 @@ public sealed class GameHostNet : MonoBehaviour
         nextRunnerAt = Time.unscaledTime + RunnerInterval;
         if (!AnyoneInStage || StageActor == null) return;
         // Who plays: a web guest or game player (their nickname) or the host.
-        string name = gateway.HasAuthority ? gateway.PlayerName : "";
+        string name = gateway.HasAuthority ? gateway.PlayerName : GameSession.HostDisplayName;
         GameAvatar runner = RemoteAvatar.Sample(stageActor, "runner", name);
         transport.Broadcast(Stamp(new GameRunnerState { runner = runner, free = !stageActor.Frozen,
             seq = ++runnerSeq }).ToJson(), MessageClass.State, "runner");
@@ -288,6 +288,16 @@ public sealed class GameHostNet : MonoBehaviour
     // Lobby: the room code, large, and who is in the room (web guests by count, game players by name).
     private void OnGUI()
     {
+        // A stage: whoever plays has their name above the character (the host's nickname when the
+        // host plays) - the web guests' picture shows it too.
+        if (Phase == "stage" && StageActor != null && !StageSceneLoader.ResultShowing)
+        {
+            NaWaBaGUI.Begin();
+            string runner = gateway != null && gateway.HasAuthority && !string.IsNullOrEmpty(gateway.PlayerName)
+                ? gateway.PlayerName : GameSession.HostDisplayName;
+            NameTag.Draw(StageActor.transform, runner, NaWaBaUIArt.Gold);
+            return;
+        }
         if (gateway == null || !gateway.IsConnected || string.IsNullOrEmpty(gateway.RoomCode) ||
             SceneManager.GetActiveScene().name != LobbyScene || NaWaBaSettings.IsOpen) return;
         NaWaBaGUI.Begin();

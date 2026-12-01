@@ -269,6 +269,8 @@ public static class NaWaBaStrings
 
         // ---------- game players (room code) ----------
         ("JOIN ROOM", "방 참가"),
+        ("CREATE ROOM", "방 만들기"),
+        ("CREATE", "만들기"),
         ("ROOM CODE", "방 코드"),
         ("NICKNAME", "닉네임"),
         ("JOIN", "참가"),

@@ -5,7 +5,7 @@ using UnityEngine;
 // Where a game player connects (wss://<server>/player). No secret is involved:
 //  1. nawaba-host.local.json beside the project / .exe (host and development PCs): its serverUrl
 //     with the path changed to /player. Only that field is read; the host key is never touched.
-//  2. Resources/NaWaBaServer.txt: the server origin for builds handed to players, e.g.
+//  2. NaWaBaServer.txt beside the executable (playtest package), then Resources/NaWaBaServer.txt, e.g.
 //     "wss://nawaba.onrender.com" (one line; an ws:// address works for a local test server).
 public static class GameServerAddress
 {
@@ -20,12 +20,18 @@ public static class GameServerAddress
         problem = "";
         string fromHostFile = ReadHostConfigUrl();
         if (TryPlayerUrl(fromHostFile, out address)) return true;
+        string publicFile = Path.Combine(Path.GetDirectoryName(Application.dataPath), "NaWaBaServer.txt");
+        try
+        {
+            if (File.Exists(publicFile) && TryPlayerUrl(File.ReadAllText(publicFile), out address)) return true;
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
         var asset = Resources.Load<TextAsset>(ResourceName);
         string text = asset != null ? asset.text.Trim() : "";
         if (TryPlayerUrl(text, out address)) return true;
         problem = "NO SERVER ADDRESS";
-        Debug.LogError("[NaWaBa Game] No server address: write the server (e.g. wss://your-app.onrender.com) " +
-                       $"into Assets/Resources/{ResourceName}.txt, or put nawaba-host.local.json beside the game.");
+        Debug.LogError("[NaWaBa Game] Missing public server address in NaWaBaServer.txt.");
         return false;
     }
 

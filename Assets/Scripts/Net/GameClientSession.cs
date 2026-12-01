@@ -229,7 +229,7 @@ public sealed class GameClientSession : MonoBehaviour
             {
                 actor.Frozen = true;
                 actor.InputLocked = true;
-                foreach (Renderer part in actor.GetComponentsInChildren<Renderer>(true)) part.enabled = false;
+                GameStageClient.ShowCharacter(actor, false);   // remembers what was visible
                 actor.enabled = false;
             }
         }

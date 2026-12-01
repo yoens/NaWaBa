@@ -1,21 +1,27 @@
+using System;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
 using UnityEngine.SceneManagement;
 
-// Main menu "JOIN ROOM" (NAWABA_SPEC_GameMultiplayer_v2 §4.2): room code (6 characters, upper case,
-// I/O/0/1 are not used) + nickname -> GameClientSession. Drawn with NaWaBaGUI, created
-// automatically (no scene change). While open the menu's own buttons ignore the mouse.
+// Main menu panels (user decision 2026-12-01), opened by the menu's buttons (MainMenuController):
+// - CREATE ROOM: the host's nickname, then the lobby as the host (MULTIPLAYER mode);
+// - JOIN ROOM: room code (6 characters, upper case, I/O/0/1 are not used) + nickname ->
+//   GameClientSession. Refusals (no room, full, other version …) are shown here.
+// Drawn with NaWaBaGUI, created automatically (no scene change). While open the menu's own
+// buttons ignore the mouse. The nickname is kept on this PC (GameSession.Nickname).
 public sealed class GameJoinPanel : MonoBehaviour
 {
-    private const string NicknameKey = "NaWaBa.Nickname";
     private const string CodeChars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
     private static GameJoinPanel instance;
 
-    private bool open;
+    private enum Mode { Closed, Create, Join }
+
+    private Mode mode = Mode.Closed;
     private string code = "";
     private string nickname = "";
     private string message = "";
+    private Action onCreate;
     private EventSystem pausedEvents;
     private GUIStyle fieldStyle;
 
@@ -28,39 +34,56 @@ public sealed class GameJoinPanel : MonoBehaviour
         instance = go.AddComponent<GameJoinPanel>();
     }
 
+    // CREATE ROOM: asks the nickname, then calls create (opens the lobby as the host).
+    public static void OpenCreate(Action create)
+    {
+        if (instance == null) { create?.Invoke(); return; }
+        instance.onCreate = create;
+        instance.Open(Mode.Create, "");
+    }
+
+    public static void OpenJoin()
+    {
+        if (instance != null) instance.Open(Mode.Join, "");
+    }
+
     private void OnEnable() => SceneManager.sceneLoaded += OnSceneLoaded;
     private void OnDisable() => SceneManager.sceneLoaded -= OnSceneLoaded;
 
-    private void Start() => nickname = PlayerPrefs.GetString(NicknameKey, "");
-
     private static bool InMainMenu => SceneManager.GetActiveScene().name == GameClientSession.MainMenuScene;
 
-    private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
+    private void Open(Mode which, string text)
     {
-        if (mode != LoadSceneMode.Single) return;
-        SetOpen(false);
+        nickname = GameSession.Nickname;
+        message = text ?? "";
+        SetMode(which);
+    }
+
+    private void OnSceneLoaded(Scene scene, LoadSceneMode loadMode)
+    {
+        if (loadMode != LoadSceneMode.Single) return;
+        SetMode(Mode.Closed);
         // Back in the menu after a session ended (refused, room closed …): say why, once.
-        if (InMainMenu && !string.IsNullOrEmpty(GameClientSession.LastEndReason) && GameClientSession.Instance == null)
-        {
-            message = ReasonText(GameClientSession.LastEndReason);
-            if (GameClientSession.LastEndReason != "left") SetOpen(true);
-        }
+        if (InMainMenu && !string.IsNullOrEmpty(GameClientSession.LastEndReason) && GameClientSession.Instance == null &&
+            GameClientSession.LastEndReason != "left")
+            Open(Mode.Join, ReasonText(GameClientSession.LastEndReason));
     }
 
     private void Update()
     {
-        if (!open) return;
-        if (!InMainMenu) { SetOpen(false); return; }
+        if (mode == Mode.Closed) return;
+        if (!InMainMenu) { SetMode(Mode.Closed); return; }
         Keyboard keyboard = Keyboard.current;
-        if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame && GameClientSession.Instance == null) SetOpen(false);
+        if (keyboard != null && keyboard.escapeKey.wasPressedThisFrame && GameClientSession.Instance == null) SetMode(Mode.Closed);
         if (Cursor.lockState != CursorLockMode.None) { Cursor.lockState = CursorLockMode.None; Cursor.visible = true; }
     }
 
-    private void SetOpen(bool value)
+    private void SetMode(Mode value)
     {
-        if (open == value) return;
-        open = value;
-        if (value)
+        bool wasOpen = mode != Mode.Closed, open = value != Mode.Closed;
+        mode = value;
+        if (open == wasOpen) return;
+        if (open)
         {
             pausedEvents = EventSystem.current;
             if (pausedEvents != null) pausedEvents.enabled = false;
@@ -74,63 +97,76 @@ public sealed class GameJoinPanel : MonoBehaviour
 
     private void OnGUI()
     {
-        if (!InMainMenu || NaWaBaSettings.IsOpen) return;
+        if (mode == Mode.Closed || !InMainMenu || NaWaBaSettings.IsOpen) return;
         NaWaBaGUI.Begin();
         GUI.depth = -800;
         float w = NaWaBaGUI.W, h = NaWaBaGUI.H;
         GameClientSession session = GameClientSession.Instance;
-
-        if (!open)
-        {
-            string label = Loc.T("JOIN ROOM");
-            float bw = Mathf.Max(150f, NaWaBaGUI.Measure(label, 17).x + 44f);
-            if (NaWaBaGUI.Button(new Rect(16f, 14f, bw, 46f), label, UITone.Primary, 17))
-            {
-                message = "";
-                SetOpen(true);
-            }
-            return;
-        }
+        bool joining = mode == Mode.Join;
 
         NaWaBaGUI.Fill(new Rect(0f, 0f, w, h), new Color(0.02f, 0.03f, 0.08f, 0.6f));
-        var panel = new Rect((w - 560f) / 2f, (h - 420f) / 2f, 560f, 420f);
+        float height = joining ? 420f : 320f;
+        var panel = new Rect((w - 560f) / 2f, (h - height) / 2f, 560f, height);
         NaWaBaGUI.Panel(panel);
-        NaWaBaGUI.Label(new Rect(panel.x, panel.y + 20f, panel.width, 44f), Loc.T("JOIN ROOM"), 30, NaWaBaUIArt.Gold);
+        NaWaBaGUI.Label(new Rect(panel.x, panel.y + 20f, panel.width, 44f), Loc.T(joining ? "JOIN ROOM" : "CREATE ROOM"), 30, NaWaBaUIArt.Gold);
 
         EnsureStyles();
         bool busy = session != null;
         GUI.enabled = !busy;
-        NaWaBaGUI.Label(new Rect(panel.x + 40f, panel.y + 80f, 200f, 30f), Loc.T("ROOM CODE"), 18, NaWaBaUIArt.Text, TextAnchor.MiddleLeft);
-        code = CleanCode(GUI.TextField(new Rect(panel.x + 40f, panel.y + 112f, panel.width - 80f, 56f), code, 6, fieldStyle));
-        NaWaBaGUI.Label(new Rect(panel.x + 40f, panel.y + 178f, 200f, 30f), Loc.T("NICKNAME"), 18, NaWaBaUIArt.Text, TextAnchor.MiddleLeft);
-        nickname = GUI.TextField(new Rect(panel.x + 40f, panel.y + 210f, panel.width - 80f, 50f), nickname ?? "", 20, fieldStyle);
+        float y = panel.y + 80f;
+        if (joining)
+        {
+            NaWaBaGUI.Label(new Rect(panel.x + 40f, y, 200f, 30f), Loc.T("ROOM CODE"), 18, NaWaBaUIArt.Text, TextAnchor.MiddleLeft);
+            code = CleanCode(GUI.TextField(new Rect(panel.x + 40f, y + 32f, panel.width - 80f, 56f), code, 6, fieldStyle));
+            y += 98f;
+        }
+        NaWaBaGUI.Label(new Rect(panel.x + 40f, y, 200f, 30f), Loc.T("NICKNAME"), 18, NaWaBaUIArt.Text, TextAnchor.MiddleLeft);
+        nickname = GUI.TextField(new Rect(panel.x + 40f, y + 32f, panel.width - 80f, 50f), nickname ?? "", 20, fieldStyle);
         GUI.enabled = true;
 
         string status = busy ? StepText(session.Current) : message;
-        NaWaBaGUI.Label(new Rect(panel.x + 30f, panel.y + 268f, panel.width - 60f, 56f), status, 17,
+        NaWaBaGUI.Label(new Rect(panel.x + 30f, panel.yMax - 140f, panel.width - 60f, 56f), status, 17,
             busy ? NaWaBaUIArt.Text : new Color(1f, 0.75f, 0.6f));
 
-        var cancel = new Rect(panel.x + 40f, panel.y + panel.height - 76f, 200f, 52f);
-        var join = new Rect(panel.xMax - 240f, panel.y + panel.height - 76f, 200f, 52f);
+        var cancel = new Rect(panel.x + 40f, panel.yMax - 76f, 200f, 52f);
+        var confirm = new Rect(panel.xMax - 240f, panel.yMax - 76f, 200f, 52f);
         if (NaWaBaGUI.Button(cancel, Loc.T(busy ? "CANCEL" : "BACK"), UITone.Neutral, 19))
         {
             if (busy) session.Leave();
-            SetOpen(false);
+            SetMode(Mode.Closed);
         }
         GUI.enabled = !busy;
         bool submit = Event.current.type == EventType.KeyDown && Event.current.keyCode == KeyCode.Return;
-        if ((NaWaBaGUI.Button(join, Loc.T("JOIN"), UITone.Success, 19) || submit) && !busy) TryJoin();
+        if ((NaWaBaGUI.Button(confirm, Loc.T(joining ? "JOIN" : "CREATE"), UITone.Success, 19) || submit) && !busy)
+        {
+            if (joining) TryJoin();
+            else TryCreate();
+        }
         GUI.enabled = true;
+    }
+
+    private bool TakeNickname()
+    {
+        string name = (nickname ?? "").Trim();
+        if (name.Length < 1 || name.Length > 20) { message = Loc.T("ENTER A NICKNAME (1-20)"); return false; }
+        GameSession.Nickname = name;
+        return true;
+    }
+
+    private void TryCreate()
+    {
+        if (!TakeNickname()) return;
+        Action create = onCreate;
+        onCreate = null;
+        SetMode(Mode.Closed);
+        create?.Invoke();
     }
 
     private void TryJoin()
     {
-        string name = (nickname ?? "").Trim();
         if (code.Length != 6) { message = Loc.T("THE ROOM CODE HAS 6 CHARACTERS"); return; }
-        if (name.Length < 1 || name.Length > 20) { message = Loc.T("ENTER A NICKNAME (1-20)"); return; }
-        PlayerPrefs.SetString(NicknameKey, name);
-        PlayerPrefs.Save();
-        if (!GameClientSession.Begin(code, name, out string problem)) message = Loc.T(problem);
+        if (!TakeNickname()) return;
+        if (!GameClientSession.Begin(code, GameSession.Nickname, out string problem)) message = Loc.T(problem);
     }
 
     // Upper case, only the 32 code characters (I, O, 0 and 1 are never in a code, so they are dropped).

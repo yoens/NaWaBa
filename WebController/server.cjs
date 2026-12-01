@@ -443,8 +443,10 @@ function createApplication(options = {}) {
         const requestOrigin = request.headers.origin;
         if (requestOrigin && requestOrigin !== origin()) { socket.close(1008, "Invalid origin"); return; }
 
-        if (request.url === "/host") {
-            if (!matchesKey(request.headers["x-nawaba-host-key"], hostKey)) {
+        if (request.url === "/host" || request.url === "/playtest-host") {
+            const playtest = request.url === "/playtest-host";
+            const address = playtest ? clientAddress(request) : null;
+            if (playtest ? options.allowPlaytestHosting !== true : !matchesKey(request.headers["x-nawaba-host-key"], hostKey)) {
                 socket.close(1008, "Host authentication failed");
                 return;
             }
@@ -453,11 +455,15 @@ function createApplication(options = {}) {
                 return;
             }
             if (rooms.size >= maxRooms) { socket.close(1013, "Room limit reached"); return; }
+            if (playtest && [...rooms.values()].filter(r => r.playtestAddress === address).length >= 2) {
+                socket.close(1013, "Playtest room limit reached");
+                return;
+            }
             let id;
             do { id = randomUUID(); } while (rooms.has(id));
             let joinKey;
             do { joinKey = randomBytes(32).toString("hex"); } while (joinKey === hostKey);
-            const room = { id, joinKey, code: newRoomCode(), host: socket, participants: new Map(), viewers: new Map(),
+            const room = { id, joinKey, code: newRoomCode(), host: socket, playtestAddress: address, participants: new Map(), viewers: new Map(),
                 players: new Map(), hostGameLimit: gameLimiter(),
                 queue: [], grant: null, closed: false,
                 approvalAllowed: false, offer: null, pendingHandover: null,
@@ -983,7 +989,8 @@ if (require.main === module) {
     try {
         const config = readServerConfig();
         const app = createApplication({ hostKey: config.hostKey, publicOrigin: config.publicOrigin,
-            iceServers: config.iceServers, trustProxy: config.trustProxy });
+            iceServers: config.iceServers, trustProxy: config.trustProxy,
+            allowPlaytestHosting: process.env.NAWABA_PLAYTEST_HOSTING === "1" });
         const relay = config.iceServers && config.iceServers.some(s => s.urls.some(u => !u.startsWith("stun:")));
         console.log(`[NaWaBa] ICE: ${relay ? "STUN + TURN relay configured" : "STUN only (no TURN relay)"}`);
         app.server.listen(config.port, config.listenHost, () => {

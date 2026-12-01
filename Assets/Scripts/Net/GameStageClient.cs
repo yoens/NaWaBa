@@ -12,6 +12,21 @@ using UnityEngine;
 //   false) the local one is hidden and the host's is shown (the keys still go to the host).
 public sealed class GameStageClient : MonoBehaviour
 {
+    // Which parts of the local character were visible before it was hidden: showing it again turns
+    // on only those (the old placeholder cube under the character stays off - the "pink box").
+    private static readonly System.Collections.Generic.Dictionary<Renderer, bool> shownBefore =
+        new System.Collections.Generic.Dictionary<Renderer, bool>();
+
+    public static void ShowCharacter(ClimbActorController who, bool show)
+    {
+        if (who == null) return;
+        foreach (Renderer part in who.GetComponentsInChildren<Renderer>(true))
+        {
+            if (!shownBefore.ContainsKey(part)) shownBefore[part] = part.enabled;
+            part.enabled = show && shownBefore[part];
+        }
+    }
+
     public static GameStageClient Instance { get; private set; }
 
     private const float InputInterval = 1f / 30f;
@@ -187,7 +202,7 @@ public sealed class GameStageClient : MonoBehaviour
     private void SetLocalCharacter(bool mine)
     {
         if (actor == null) return;
-        foreach (Renderer part in actor.GetComponentsInChildren<Renderer>(true)) part.enabled = mine;
+        ShowCharacter(actor, mine);
         foreach (Collider c in actor.GetComponentsInChildren<Collider>(true)) c.enabled = mine;
         actor.InputLocked = !mine;
         actor.Frozen = true;
@@ -209,6 +224,9 @@ public sealed class GameStageClient : MonoBehaviour
     {
         NaWaBaGUI.Begin();
         StageVisualSync.DrawClientHud();
+        // My turn, my character: my nickname above it.
+        if (State != Turn.None && actor != null && !hostMoves && GameClientSession.Instance != null)
+            NameTag.Draw(actor.transform, GameClientSession.Instance.Nickname, NaWaBaUIArt.Gold);
     }
 
     private void Update()
@@ -230,7 +248,7 @@ public sealed class GameStageClient : MonoBehaviour
         {
             RunnerView.Instance.Hidden = local;
             RunnerView.Instance.ForgetCameraTarget();
-            foreach (Renderer part in actor.GetComponentsInChildren<Renderer>(true)) part.enabled = local;
+            ShowCharacter(actor, local);
             actor.Frozen = !local;
             if (local && followCamera != null) followCamera.SetTarget(actor.transform);
         }
@@ -260,6 +278,7 @@ public sealed class GameStageClient : MonoBehaviour
 
     private void OnDestroy()
     {
+        shownBefore.Clear();
         if (State != Turn.None) RunnerContact.Reporter = null;
         ClimbMover.ExternalTime = null;
         if (Instance == this) Instance = null;

@@ -1,59 +1,94 @@
+﻿using System;
 using System.IO;
+using System.IO.Compression;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.RegularExpressions;
 using UnityEditor;
-using UnityEditor.Build;
 using UnityEditor.Build.Reporting;
 using UnityEngine;
 
-// Step 7 helper: running the host on another (trusted) PC.
-// - After a Windows build, writes HOST_SETUP.txt next to the .exe explaining where the host
-//   configuration goes. The configuration itself (it holds the host key) is NEVER copied
-//   into the build automatically, so a build folder can be shared without leaking it.
-// - Menu "NaWaBa > 호스트 설정 파일 위치 열기" shows the project's nawaba-host.local.json so it
-//   can be copied by hand to the other PC (USB / private message, not Git or a public link).
-public class NaWaBaHostBuildHelper : IPostprocessBuildWithReport
+public class NaWaBaHostBuildHelper : EditorWindow
 {
-    private const string ConfigName = "nawaba-host.local.json";
+    private string relay = "wss://";
 
-    public int callbackOrder => 0;
+    [MenuItem("NaWaBa/친구 배포용 Windows 패키지 만들기")]
+    private static void Open() => GetWindow<NaWaBaHostBuildHelper>(true, "친구 배포용 Windows 패키지");
 
-    public void OnPostprocessBuild(BuildReport report)
+    private void OnGUI()
     {
-        BuildTarget target = report.summary.platform;
-        if (target != BuildTarget.StandaloneWindows && target != BuildTarget.StandaloneWindows64) return;
+        EditorGUILayout.LabelField("공개 게임 서버 주소 (wss://…)");
+        relay = EditorGUILayout.TextField(relay);
+        EditorGUILayout.LabelField($"게임 {PlayerSettings.bundleVersion} / 프로토콜 {RemoteInputGateway.ProtocolVersion}");
+        if (!GUILayout.Button("Windows 빌드와 업데이트 파일 만들기")) return;
+        try { Package(); }
+        catch (Exception error)
+        {
+            Debug.LogException(error);
+            EditorUtility.DisplayDialog("배포 파일 생성 실패", error.Message, "확인");
+        }
+    }
 
-        string folder = Path.GetDirectoryName(report.summary.outputPath);
-        if (string.IsNullOrEmpty(folder)) return;
-        string exe = Path.GetFileName(report.summary.outputPath);
-        File.WriteAllText(Path.Combine(folder, "HOST_SETUP.txt"),
-            "NaWaBa host (Windows build)\r\n" +
-            "==========================\r\n\r\n" +
-            $"1. Put {ConfigName} in this folder, next to {exe}.\r\n" +
-            "   Get it from the developer privately (USB, direct message). It contains the host key:\r\n" +
-            "   never upload it to Git, a shared drive link or a public download.\r\n" +
-            $"2. Run {exe} > MULTI PLAY. The room link appears in the lobby; send it to the participants.\r\n" +
-            "3. Several hosts may run at the same time with the same file: each one gets its own room.\r\n\r\n" +
-            "Checks on this PC (written to the log when a participant's video starts):\r\n" +
-            "   [NaWaBa Room Video] HOST INFO  -> GPU, graphics API (DX11 recommended), video size\r\n" +
-            "   Log file: %USERPROFILE%\\AppData\\LocalLow\\<Company>\\<Product>\\Player.log\r\n" +
-            "If a participant's video never connects on some network, note the network type\r\n" +
-            "(school/company/mobile hotspot) and what the web page says: a TURN relay may be needed.\r\n");
-
-        bool hasConfig = File.Exists(Path.Combine(folder, ConfigName));
-        Debug.Log($"[NaWaBa] Windows build ready: {folder}\n" +
-            (hasConfig
-                ? $"{ConfigName} is in the build folder. Remove it before sharing the folder with anyone untrusted."
-                : $"{ConfigName} is NOT in the build folder (by design). Copy it next to {exe} on the host PC. See HOST_SETUP.txt."));
+    private void Package()
+    {
+        if (!Uri.TryCreate(relay.Trim(), UriKind.Absolute, out Uri address) || address.Scheme != "wss" ||
+            address.IsLoopback || address.AbsolutePath != "/" || address.Query != "" ||
+            address.Fragment != "" || address.UserInfo != "")
+            throw new InvalidOperationException("공개 서버의 wss:// 주소만 입력하세요.");
+        string version = PlayerSettings.bundleVersion;
+        if (!Regex.IsMatch(version, @"\A[0-9]+(\.[0-9]+){1,3}\z"))
+            throw new InvalidOperationException("Player Settings의 Version을 0.1.1 같은 숫자 버전으로 설정하세요.");
+        string tag = $"playtest-p{RemoteInputGateway.ProtocolVersion}-v{version}";
+        string output = Path.GetFullPath(Path.Combine("Builds", tag));
+        if (Directory.Exists(output)) throw new IOException("이 버전의 배포 폴더가 이미 있습니다. 버전을 확인하세요.");
+        string work = Path.GetFullPath(Path.Combine("Builds", ".stage-" + Guid.NewGuid().ToString("N")));
+        string game = Path.Combine(work, "player");
+        string release = Path.Combine(work, "release");
+        Directory.CreateDirectory(game);
+        Directory.CreateDirectory(release);
+        try
+        {
+            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions {
+                scenes = EditorBuildSettings.scenes.Where(scene => scene.enabled).Select(scene => scene.path).ToArray(),
+                locationPathName = Path.Combine(game, "NaWaBa.exe"), target = BuildTarget.StandaloneWindows64,
+                options = BuildOptions.None
+            });
+            if (report.summary.result != BuildResult.Succeeded) throw new IOException("Unity Windows 빌드 실패");
+            File.WriteAllText(Path.Combine(game, "NaWaBaServer.txt"), address.GetLeftPart(UriPartial.Authority));
+            string zip = Path.Combine(release, "NaWaBa-Windows.zip");
+            using (var archive = ZipFile.Open(zip, ZipArchiveMode.Create))
+            {
+                foreach (string file in Directory.EnumerateFiles(game, "*", SearchOption.AllDirectories))
+                {
+                    string name = file.Substring(game.Length + 1).Replace('\\', '/');
+                    string leaf = Path.GetFileName(file);
+                    if (leaf.Equals("nawaba-host.local.json", StringComparison.OrdinalIgnoreCase) ||
+                        leaf.Equals(".env", StringComparison.OrdinalIgnoreCase) || leaf.StartsWith(".env.", StringComparison.OrdinalIgnoreCase))
+                        throw new IOException("배포 폴더에 비공개 설정 파일이 있습니다.");
+                    if (name.Split('/').Any(part => part.EndsWith("_DoNotShip", StringComparison.OrdinalIgnoreCase) ||
+                        part.EndsWith("_BackUpThisFolder_ButDontShipItWithYourGame", StringComparison.OrdinalIgnoreCase))) continue;
+                    archive.CreateEntryFromFile(file, name, System.IO.Compression.CompressionLevel.Fastest);
+                }
+            }
+            string digest;
+            using (var hash = SHA256.Create())
+            using (var source = File.OpenRead(zip))
+                digest = BitConverter.ToString(hash.ComputeHash(source)).Replace("-", "").ToLowerInvariant();
+            File.WriteAllLines(Path.Combine(release, "release.txt"), new[] { tag, digest }, new UTF8Encoding(false));
+            Directory.CreateDirectory(Path.GetDirectoryName(output));
+            Directory.Move(release, output);
+            EditorUtility.RevealInFinder(Path.Combine(output, "release.txt"));
+            EditorUtility.DisplayDialog("배포 파일 완성", $"GitHub Release 태그 {tag}\n업로드할 두 파일은 {output}에 있습니다.", "확인");
+        }
+        finally { if (Directory.Exists(work)) Directory.Delete(work, true); }
     }
 
     [MenuItem("NaWaBa/호스트 설정 파일 위치 열기")]
     private static void RevealConfig()
     {
-        string path = Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", ConfigName);
-        if (!File.Exists(path))
-        {
-            EditorUtility.DisplayDialog("NaWaBa", $"{ConfigName} 파일이 없습니다.\nWebController 폴더에서 node setup-local.cjs 를 먼저 실행하세요.", "OK");
-            return;
-        }
-        EditorUtility.RevealInFinder(path);
+        string path = Path.Combine(Path.GetDirectoryName(Application.dataPath) ?? ".", "nawaba-host.local.json");
+        if (File.Exists(path)) EditorUtility.RevealInFinder(path);
+        else EditorUtility.DisplayDialog("NaWaBa", "개발용 로컬 설정 파일이 없습니다.", "확인");
     }
 }

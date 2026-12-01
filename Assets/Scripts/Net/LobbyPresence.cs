@@ -49,7 +49,7 @@ public sealed class LobbyPresence : MonoBehaviour
             if (isHost)
             {
                 if (GameHostNet.Instance != null)
-                    GameHostNet.Instance.SetHostAvatar(RemoteAvatar.Sample(actor, "host", Loc.T("HOST")));
+                    GameHostNet.Instance.SetHostAvatar(RemoteAvatar.Sample(actor, "host", GameSession.HostDisplayName));
             }
             else if (GameClientSession.Instance != null && GameClientSession.Instance.Transport != null)
             {
@@ -89,19 +89,14 @@ public sealed class LobbyPresence : MonoBehaviour
     }
 
     // Names above the heads.
+    // Names above the heads; this PC's own character shows its own nickname (in gold).
     private void OnGUI()
     {
-        Camera view = Camera.main;
-        if (view == null || avatars.Count == 0 || NaWaBaSettings.IsOpen) return;
         NaWaBaGUI.Begin();
         foreach (RemoteAvatar avatar in avatars.Values)
-        {
-            if (avatar.Root == null) continue;
-            Vector3 screen = view.WorldToScreenPoint(avatar.Root.transform.position + Vector3.up * 2.2f);
-            if (screen.z <= 0f || screen.z > 40f) continue;
-            Vector2 at = NaWaBaGUI.FromScreen(screen);
-            NaWaBaGUI.Label(new Rect(at.x - 110f, at.y - 16f, 220f, 32f), avatar.Nickname, 18, NaWaBaUIArt.Text);
-        }
+            if (avatar.Root != null) NameTag.Draw(avatar.Root.transform, avatar.Nickname, NaWaBaUIArt.Text, 2.2f, 40f);
+        if (actor != null && actor.isActiveAndEnabled)
+            NameTag.Draw(actor.transform, isHost ? GameSession.HostDisplayName : GameSession.Nickname, NaWaBaUIArt.Gold, 2.2f, 40f);
     }
 
     private void OnDestroy()

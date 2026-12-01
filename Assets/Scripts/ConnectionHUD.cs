@@ -189,7 +189,7 @@ public class ConnectionHUD : MonoBehaviour
         }
 
         // The player currently holding (or about to hold) the controls; otherwise the host.
-        string player = gateway.HasAuthority && !string.IsNullOrEmpty(gateway.PlayerName) ? gateway.PlayerName : Loc.T("HOST");
+        string player = gateway.HasAuthority && !string.IsNullOrEmpty(gateway.PlayerName) ? gateway.PlayerName : GameSession.HostDisplayName;
         statusText.text = Loc.F("Server: {0} / Room: {1} / Guests: {2}\nMode: {3}\nPlayer: {4} / Waiting: {5} / Next: {6}",
             Loc.T(gateway.IsConnected ? "CONNECTED" : "DISCONNECTED"), gateway.RoomLabel, gateway.ParticipantCount,
             Loc.ControlState(gateway.ControlState), player, gateway.QueueCount, gateway.QueueSummary);

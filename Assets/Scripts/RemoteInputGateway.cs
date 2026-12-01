@@ -148,7 +148,7 @@ public class RemoteInputGateway : MonoBehaviour
         return true;
     }
 
-    private const int ProtocolVersion = 11;
+    public const int ProtocolVersion = 11;
     // Outgoing backlog (and incoming messages handled per frame). Game messages to the players
     // share it: state is dropped well before this, a reliable overflow ends the session.
     private const int MaxPendingMessages = 128;
@@ -385,6 +385,11 @@ public class RemoteInputGateway : MonoBehaviour
         string configPath = Path.Combine(Path.GetDirectoryName(Application.dataPath), "nawaba-host.local.json");
         try
         {
+            if (!File.Exists(configPath) && GameServerAddress.TryGet(out Uri relay, out _))
+            {
+                config = new HostConfig { serverUrl = new UriBuilder(relay) { Path = "/playtest-host" }.Uri.AbsoluteUri };
+                return true;
+            }
             config = JsonUtility.FromJson<HostConfig>(File.ReadAllText(configPath));
             if (config == null || config.schemaVersion != 1 || string.IsNullOrEmpty(config.hostKey) ||
                 config.hostKey.Length != 64) throw new InvalidOperationException();
@@ -398,8 +403,7 @@ public class RemoteInputGateway : MonoBehaviour
         }
         catch
         {
-            Debug.LogError("NaWaBa: missing or invalid host configuration. Run WebController/setup-local.cjs. " +
-                "For a Windows build, copy nawaba-host.local.json beside the .exe. Expected file: " + configPath, this);
+            Debug.LogError("NaWaBa: missing relay address or invalid developer host configuration.", this);
             return false;
         }
     }
@@ -629,7 +633,7 @@ public class RemoteInputGateway : MonoBehaviour
             using (var socket = new ClientWebSocket())
             using (var linked = CancellationTokenSource.CreateLinkedTokenSource(current.cancellation.Token))
             {
-                socket.Options.SetRequestHeader("X-NaWaBa-Host-Key", hostKey);
+                if (!string.IsNullOrEmpty(hostKey)) socket.Options.SetRequestHeader("X-NaWaBa-Host-Key", hostKey);
                 socket.Options.SetRequestHeader("X-NaWaBa-Protocol", ProtocolVersion.ToString());
                 socket.Options.SetRequestHeader("X-NaWaBa-Guest-Status", "1");
                 linked.CancelAfter(TimeSpan.FromSeconds(120));
