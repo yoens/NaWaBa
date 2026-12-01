@@ -100,6 +100,57 @@ public class SnowSlope : MonoBehaviour
         public Transform transform;
         public Rigidbody body;
         public float radius, travelled, spin, x;
+        public int id;
+    }
+    private int nextBallId;
+
+    // ---------- the host's snowballs on a game player's PC ----------
+    // The host rolls the snowballs (its random pattern); game players get their list ~20 times a
+    // second and show the same balls (moved on by the time the message took), so the runner sees
+    // and touches what the host has. A touch is reported (RunnerContact) and the host decides.
+    [Serializable]
+    public struct BallState { public int id; public float x, radius, travelled; }
+
+    public void CaptureBalls(List<BallState> into)
+    {
+        into.Clear();
+        foreach (Ball ball in balls)
+            if (ball.transform != null)
+                into.Add(new BallState { id = ball.id, x = ball.x, radius = ball.radius, travelled = ball.travelled });
+    }
+
+    public float BallSpeed => snowballSpeed;
+
+    // lead: seconds to roll them on (half the round trip, plus time since the message came).
+    public void ApplyBalls(IList<BallState> states, float lead)
+    {
+        if (!built) return;
+        var seen = new HashSet<int>();
+        foreach (BallState state in states)
+        {
+            seen.Add(state.id);
+            Ball ball = balls.Find(b => b.id == state.id && b.transform != null);
+            if (ball == null)
+            {
+                ball = CreateBall(state.x, state.radius);
+                ball.id = state.id;
+            }
+            ball.x = state.x;
+            ball.travelled = state.travelled + snowballSpeed * Mathf.Max(0f, lead);
+            Place(ball, Time.deltaTime);
+        }
+        for (int i = balls.Count - 1; i >= 0; i--)
+        {
+            if (balls[i].transform != null && seen.Contains(balls[i].id)) continue;
+            if (balls[i].transform != null) Destroy(balls[i].transform.gameObject);
+            balls.RemoveAt(i);
+        }
+    }
+
+    // The runner's PC reported a snowball hit.
+    public void HitFromRunner()
+    {
+        if (Running) PlayerHit?.Invoke();
     }
 
     // An obstacle in slope coordinates: lane x range and distance range from the top edge.
@@ -254,9 +305,24 @@ public class SnowSlope : MonoBehaviour
 
     // ---------- snowballs ----------
 
+    // A game player's PC: the balls come from the host (ApplyBalls); here they only roll on
+    // between two messages - no spawning, no shattering.
+    public bool RemoteBalls { get; set; }
+
     private void FixedUpdate()
     {
-        if (!built || !Running) return;
+        if (!built) return;
+        if (RemoteBalls)
+        {
+            foreach (Ball b in balls)
+            {
+                if (b.transform == null) continue;
+                b.travelled += snowballSpeed * Time.fixedDeltaTime;
+                Place(b, Time.fixedDeltaTime);
+            }
+            return;
+        }
+        if (!Running) return;
         float dt = Time.fixedDeltaTime;
 
         spawnTimer += dt;
@@ -355,6 +421,15 @@ public class SnowSlope : MonoBehaviour
 
     private void SpawnAt(float x, float radius)
     {
+        Ball ball = CreateBall(x, radius);
+        ball.id = ++nextBallId;
+        ball.travelled = -Mathf.Min(spawnBehindTop, summitDepth - 1f);
+        Place(ball, 0f);
+        ball.transform.position = ball.body.position;
+    }
+
+    private Ball CreateBall(float x, float radius)
+    {
         GameObject go = GameObject.CreatePrimitive(PrimitiveType.Sphere);
         go.name = "Snowball";
         go.layer = 2; // Ignore Raycast: the follow camera does not bump into snowballs
@@ -375,8 +450,7 @@ public class SnowSlope : MonoBehaviour
             x = x, travelled = -Mathf.Min(spawnBehindTop, summitDepth - 1f)
         };
         balls.Add(ball);
-        Place(ball, 0f);
-        go.transform.position = body.position;
+        return ball;
     }
 
     // Grows a little while rolling, like a real snowball.

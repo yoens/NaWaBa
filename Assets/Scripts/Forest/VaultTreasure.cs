@@ -18,6 +18,7 @@ public class VaultTreasure : MonoBehaviour
 
     private void OnTriggerStay(Collider other)
     {
+        if (GameSession.IsGamePlayer) return;   // a game player's PC: the host confirms this
         if (opened || stage == null) return;
         ClimbActorController actor = other.GetComponentInParent<ClimbActorController>();
         if (actor != null && !actor.Frozen) stage.OnTreasureReached(this);

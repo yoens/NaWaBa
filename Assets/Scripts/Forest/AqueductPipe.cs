@@ -23,6 +23,14 @@ public class AqueductPipe : MonoBehaviour
     public bool Frozen { get; set; }
     public bool Wet => wet;
 
+    public bool WaterVisible => wet && wetAt < 0f;
+
+    public void ShowWater(bool visible)
+    {
+        foreach (GameObject part in water)
+            if (part != null) part.SetActive(visible);
+    }
+
     public void Configure(int mask, bool canTurn, int solved, GameObject[] waterParts)
     {
         openings = mask;

@@ -166,6 +166,21 @@ public class MirrorRoom : MonoBehaviour
 
     // ---------- light ----------
 
+    public float DoorProgress => Mathf.Clamp01(doorT);
+
+    // Pieces already have the host's logical cells. WorldSync animates their transforms.
+    public void ShowRoom(bool solved, float progress)
+    {
+        Solved = solved;
+        Draw();
+        if (target != null) target.SetLit(solved);
+        if (hideWhenSolved != null) hideWhenSolved.SetActive(!solved);
+        if (door == null) return;
+        float eased = Mathf.SmoothStep(0f, 1f, progress);
+        door.transform.localPosition = doorHome + Vector3.down * (doorSink * eased);
+        door.SetActive(progress < 1f);
+    }
+
     private void LateUpdate()
     {
         bool hit = Draw();

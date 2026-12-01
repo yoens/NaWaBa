@@ -21,6 +21,14 @@ public class MemoryPlate : MonoBehaviour
     private bool groundedInside;
     private float lit;
 
+    public bool IsLit => lit > 0f;
+
+    public void ShowLight(bool on)
+    {
+        lit = on ? float.PositiveInfinity : 0f;
+        Paint(on);
+    }
+
     public int Index => index;
     public Color Color => color;
 
@@ -87,6 +95,7 @@ public class MemoryPlate : MonoBehaviour
 
     private void OnTriggerStay(Collider other)
     {
+        if (GameSession.IsGamePlayer) return;   // a game player's PC: the host confirms this
         ClimbActorController actor = other.GetComponentInParent<ClimbActorController>();
         if (actor == null || stage == null) return;
         bool grounded = actor.IsGrounded && !actor.Frozen;
@@ -101,6 +110,7 @@ public class MemoryPlate : MonoBehaviour
 
     private void OnTriggerExit(Collider other)
     {
+        if (GameSession.IsGamePlayer) return;   // a game player's PC: the host confirms this
         if (other.GetComponentInParent<ClimbActorController>() == null) return;
         groundedInside = false;
         if (button != null) button.SetHeld(false);

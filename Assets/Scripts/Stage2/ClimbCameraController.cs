@@ -26,6 +26,14 @@ public class ClimbCameraController : MonoBehaviour
 
     private float yaw;
 
+    // The camera's turn: a game player's PC sends its own, the host shows the same direction (so the
+    // web guests' picture and the host's camera-relative steering match the runner).
+    public float Yaw
+    {
+        get => yaw;
+        set => yaw = value;
+    }
+
     // A game player's PC follows the runner's character drawn there (RunnerView) instead.
     public void SetTarget(Transform newTarget)
     {

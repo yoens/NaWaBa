@@ -48,7 +48,7 @@ public class ClimbActorController : MonoBehaviour
 
     // Walking up a slope moves the body upward, so the allowed vertical speed grows with
     // the slope (a jump is still far faster than that).
-    public bool IsGrounded =>
+    public bool IsGrounded => mirrored ? mirrorGrounded :
         body != null &&
         groundContacts.Count > 0 &&
         Time.fixedTime >= ignoreGroundUntil &&
@@ -147,6 +147,15 @@ public class ClimbActorController : MonoBehaviour
             {
                 body.isKinematic = frozenWasKinematic;
                 if (!body.isKinematic) body.linearVelocity = frozenVelocity;
+                if (mirrored)
+                {
+                    // The stage may have moved the character while frozen (vine, landing): follow
+                    // from here, and move the runner's PC here too (older poses then no longer count).
+                    mirrorPosition = body.position;
+                    mirrorRotation = body.rotation;
+                    mirrorVelocity = Vector3.zero;
+                    Teleported?.Invoke(body.position, body.rotation);
+                }
             }
         }
     }
@@ -231,10 +240,97 @@ public class ClimbActorController : MonoBehaviour
         }
     }
 
+    // ---------- following a game player's PC (host side, decided 2026-12-01) ----------
+    // While a game player is the runner, their PC moves the character (movement, jumps, walls)
+    // and the host's character only follows the reported pose: kinematic, so the host's triggers
+    // (checkpoints, goals, plates, puzzles) still see it and the host confirms them. Falls and
+    // hazard contacts are detected on the runner's PC and reported (RunnerContact). Any respawn
+    // here (ResetPosition) is announced with Teleported so the runner's PC is moved too.
+    private bool mirrored, mirrorGrounded;
+    private Vector3 mirrorPosition, mirrorVelocity;
+    private Quaternion mirrorRotation = Quaternion.identity;
+    public bool Mirrored => mirrored;
+    public event Action<Vector3, Quaternion> Teleported;
+
+    // Velocity for animation and sound: the reported one while following.
+    public Vector3 MotionVelocity => mirrored ? mirrorVelocity : body != null ? body.linearVelocity : Vector3.zero;
+
+    public Vector3 RespawnPosition => respawnPosition;
+    public Quaternion RespawnRotation => respawnRotation;
+
+    // A game player's PC: the host moved the character (a respawn there).
+    public void TeleportTo(Vector3 position, Quaternion rotation)
+    {
+        if (body == null) return;
+        if (!body.isKinematic)
+        {
+            body.linearVelocity = Vector3.zero;
+            body.angularVelocity = Vector3.zero;
+        }
+        frozenVelocity = Vector3.zero;
+        carryVelocity = Vector3.zero;
+        body.position = position;
+        body.rotation = rotation;
+        transform.SetPositionAndRotation(position, rotation);
+        groundContacts.Clear();
+        jumpRequested = false;
+        ignoreGroundUntil = Time.fixedTime + 0.1f;
+        jumpAwaitingLanding = false;
+        landPending = false;
+        airTime = 0f;
+        lastSoundPosition = position;
+    }
+
+    public void SetMirrored(bool on)
+    {
+        if (mirrored == on || body == null) return;
+        mirrored = on;
+        mirrorPosition = body.position;
+        mirrorRotation = body.rotation;
+        mirrorVelocity = Vector3.zero;
+        groundContacts.Clear();
+        if (!frozen)
+        {
+            body.isKinematic = on;
+            if (!on) body.linearVelocity = Vector3.zero;
+        }
+        else
+        {
+            // Frozen now (a handoff pause): unfreezing must give the right body back, not the one
+            // remembered while following (else the host's character stays kinematic and stuck).
+            frozenWasKinematic = on;
+            frozenVelocity = Vector3.zero;
+        }
+    }
+
+    public void MirrorTo(Vector3 position, float yaw, Vector3 velocity, bool grounded)
+    {
+        if (!mirrored) return;
+        mirrorPosition = position;
+        mirrorRotation = Quaternion.Euler(0f, yaw, 0f);
+        mirrorVelocity = velocity;
+        mirrorGrounded = grounded;
+    }
+
+    // The runner's PC saw the character fall out of the level: the same as falling here.
+    public void ReportedFall()
+    {
+        if (body == null || frozen) return;
+        ResetPosition();
+        Fell?.Invoke();
+    }
+
     private void FixedUpdate()
     {
         bool wantsJump = jumpRequested;
         jumpRequested = false;
+        if (mirrored && !frozen && body != null)
+        {
+            if (!body.isKinematic) body.isKinematic = true;
+            body.MovePosition(mirrorPosition);
+            body.MoveRotation(mirrorRotation);
+            return;
+        }
 
         // How far the body really moved during the last physics step (footsteps). Measured here,
         // not per frame: the body only moves in physics steps, so a fast frame rate saw "no
@@ -408,6 +504,13 @@ public class ClimbActorController : MonoBehaviour
         carryVelocity = Vector3.zero;
         body.position = respawnPosition;
         body.rotation = respawnRotation;
+        if (mirrored)
+        {
+            mirrorPosition = respawnPosition;
+            mirrorRotation = respawnRotation;
+            mirrorVelocity = Vector3.zero;
+        }
+        Teleported?.Invoke(respawnPosition, respawnRotation);
 
         groundContacts.Clear();
         jumpRequested = false;

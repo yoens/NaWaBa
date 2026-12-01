@@ -9,6 +9,17 @@ public class VaultLightFall : MonoBehaviour
     [SerializeField, Min(0.5f)] private float period = 3f;
     [SerializeField, Range(0f, 0.8f)] private float pause = 0.35f;   // part of the period spent waiting at the top
 
+    public float ShownFraction => orb == null ? 0f : Mathf.InverseLerp(top, bottom, orb.localPosition.y);
+
+    public void ShowFraction(float fraction)
+    {
+        enabled = false;
+        if (orb == null) return;
+        Vector3 position = orb.localPosition;
+        position.y = Mathf.Lerp(top, bottom, fraction);
+        orb.localPosition = position;
+    }
+
     public void Configure(Transform orbPart, float from, float to)
     {
         orb = orbPart;

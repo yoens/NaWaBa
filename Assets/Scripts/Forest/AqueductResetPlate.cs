@@ -19,6 +19,7 @@ public class AqueductResetPlate : MonoBehaviour
 
     private void OnTriggerEnter(Collider other)
     {
+        if (GameSession.IsGamePlayer) return;   // a game player's PC: the host confirms this
         ClimbActorController actor = other.GetComponentInParent<ClimbActorController>();
         if (actor == null || actor.Frozen || grid == null || grid.Frozen) return;
         if (grid.ResetPieces() && stage != null) stage.OnGridReset(grid);

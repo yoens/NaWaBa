@@ -602,15 +602,7 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
     {
         NaWaBaGUI.Begin();
         if (!initialized) return;
-        EnsureArrow();
-        if (statusText == null && !string.IsNullOrEmpty(statusLabel))
-            NaWaBaGUI.Status(statusLabel);
-
-        bool paused = handoff.Paused && state != State.Finished && state != State.Advancing;
-        if (!paused && state == State.Memory) DrawSequence();
-        else if (state == State.Running || state == State.Failed || paused) DrawProgress();
-        if (state == State.Failed)
-            NaWaBaGUI.Banner(Loc.T(failedAtWall ? "NO TURN!" : "BLOCKED!") + "  ·  " + Loc.T("BACK TO THE START"), UITone.Danger, NaWaBaGUI.H * 0.42f);
+        DrawHud();
         if (state == State.Finished && resultLines != null)
         {
             switch (NaWaBaGUI.Result("REGION CLEAR!", RunRecord.DisplayLines()))
@@ -619,6 +611,56 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
                 case 2: StageSceneLoader.Load(lobbySceneName, this, this); break;
             }
         }
+    }
+
+    // The arrows, the progress row and the fail banner (also drawn on a game player's PC, where
+    // this controller is off, from the host's values: HudState / ShowHud).
+    public void DrawHud()
+    {
+        if (!initialized) return;
+        EnsureArrow();
+        if (statusText == null && !string.IsNullOrEmpty(statusLabel))
+            NaWaBaGUI.Status(statusLabel);
+        bool paused = handoff.Paused && state != State.Finished && state != State.Advancing;
+        if (!paused && state == State.Memory) DrawSequence();
+        else if (state == State.Running || state == State.Failed || paused) DrawProgress();
+        if (state == State.Failed)
+            NaWaBaGUI.Banner(Loc.T(failedAtWall ? "NO TURN!" : "BLOCKED!") + "  ·  " + Loc.T("BACK TO THE START"), UITone.Danger, NaWaBaGUI.H * 0.42f);
+    }
+
+    // ---------- game players' PCs (decided 2026-12-01: the host runs the stage) ----------
+    // What the HUD shows, as short text: state, wall, leg, fork, choice, timer (1/100 s), arrows, picks.
+    public string HudState
+    {
+        get
+        {
+            var text = new System.Text.StringBuilder();
+            text.Append((int)state).Append(',').Append(failedAtWall ? 1 : 0).Append(',').Append((int)leg).Append(',')
+                .Append(forkIndex).Append(',').Append(choice).Append(',').Append(Mathf.RoundToInt(Mathf.Max(0f, timer) * 100f)).Append(',');
+            foreach (int s in sequence) text.Append(s < 0 ? 'L' : 'R');
+            text.Append(',');
+            foreach (int p in picks) text.Append(p < 0 ? 'L' : p > 0 ? 'R' : '0');
+            return text.ToString();
+        }
+    }
+
+    public void ShowHud(string hud)
+    {
+        string[] part = (hud ?? "").Split(',');
+        if (part.Length != 8 || !int.TryParse(part[0], out int s) || !int.TryParse(part[2], out int l) ||
+            !int.TryParse(part[3], out int fork) || !int.TryParse(part[4], out int pick) ||
+            !int.TryParse(part[5], out int centis) || part[6].Length > 32 || part[7].Length > 32) return;
+        if (!System.Enum.IsDefined(typeof(State), s) || !System.Enum.IsDefined(typeof(Leg), l)) return;
+        state = (State)s;
+        failedAtWall = part[1] == "1";
+        leg = (Leg)l;
+        forkIndex = Mathf.Clamp(fork, 0, 64);
+        choice = Mathf.Clamp(pick, -1, 1);
+        timer = centis / 100f;
+        sequence = new int[part[6].Length];
+        for (int i = 0; i < sequence.Length; i++) sequence[i] = part[6][i] == 'L' ? -1 : 1;
+        picks = new int[part[7].Length];
+        for (int i = 0; i < picks.Length; i++) picks[i] = part[7][i] == 'L' ? -1 : part[7][i] == 'R' ? 1 : 0;
     }
 
     // The whole row of arrows with a countdown bar.

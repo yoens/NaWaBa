@@ -14,6 +14,7 @@ public class AqueductExit : MonoBehaviour
 
     private void OnTriggerStay(Collider other)
     {
+        if (GameSession.IsGamePlayer) return;   // a game player's PC: the host confirms this
         ClimbActorController actor = other.GetComponentInParent<ClimbActorController>();
         if (actor != null && !actor.Frozen && stage != null) stage.OnExitReached();
     }

@@ -24,6 +24,7 @@ public class MultiplayerHostSession : MonoBehaviour
         root.AddComponent<ApprovalToast>();
         // Game players who joined with the room code (NAWABA_SPEC_GameMultiplayer_v2).
         root.AddComponent<GameHostNet>();
+        root.AddComponent<GameHostTurns>();
         MultiplayerHostSession owner = root.AddComponent<MultiplayerHostSession>();
         owner.Gateway = gateway;
         Instance = owner;

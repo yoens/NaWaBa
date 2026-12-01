@@ -23,6 +23,14 @@ public class SnowSlopeTrigger : MonoBehaviour
     {
         if (slope == null) return;
         ClimbActorController actor = other.GetComponentInParent<ClimbActorController>();
-        if (actor != null && !actor.Frozen) slope.OnTrigger(kind, actor);
+        if (actor == null || actor.Frozen) return;
+        if (kind == Kind.Snowball)
+        {
+            // A snowball hit is seen on the runner's PC and confirmed by the host.
+            if (RunnerContact.HostIgnores(actor)) return;
+            if (RunnerContact.Report("snowball", slope)) return;
+        }
+        else if (GameSession.IsGamePlayer) return;   // the summit: the host confirms it
+        slope.OnTrigger(kind, actor);
     }
 }

@@ -34,6 +34,7 @@ public class VineTrigger : MonoBehaviour
 
     private void OnTriggerStay(Collider other)
     {
+        if (GameSession.IsGamePlayer) return;   // a game player's PC: the host confirms this
         if (stage == null) return;
         ClimbActorController actor = other.GetComponentInParent<ClimbActorController>();
         if (actor != null && !actor.Frozen && actor.IsGrounded) stage.OnTrigger(this);

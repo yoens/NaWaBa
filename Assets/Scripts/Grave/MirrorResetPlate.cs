@@ -17,6 +17,7 @@ public class MirrorResetPlate : MonoBehaviour
 
     private void OnTriggerEnter(Collider other)
     {
+        if (GameSession.IsGamePlayer) return;   // a game player's PC: the host confirms this
         ClimbActorController actor = other.GetComponentInParent<ClimbActorController>();
         if (actor == null || actor.Frozen || room == null) return;
         if (room.ResetPieces() && stage != null) stage.OnRoomReset(room);

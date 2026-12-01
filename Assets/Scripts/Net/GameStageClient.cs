@@ -1,0 +1,270 @@
+using UnityEngine;
+
+// A game player's PC in a stage (created per stage scene by GameClientSession).
+// - The host's world: shared clocks (traps, ghosts, moving platforms) carried on by the measured
+//   delay, snowballs, moving objects (WorldSync). Same for watchers and the runner.
+// - Round trip: a ping every second (half of it = how far behind the host's messages are).
+// - This PC's turn (decided 2026-12-01): after authority_grant the local character is put where the
+//   host's is and shown; once the host starts the turn it moves with the local keys (no delay) and
+//   ~30 times a second the keys and the pose go to the host (runner_input). Hazard touches and falls
+//   are reported (RunnerContact); the host decides and may move the character (teleport). While the
+//   host's stage moves the character itself (boat, vine, crypt run, pauses: runner_state free =
+//   false) the local one is hidden and the host's is shown (the keys still go to the host).
+public sealed class GameStageClient : MonoBehaviour
+{
+    public static GameStageClient Instance { get; private set; }
+
+    private const float InputInterval = 1f / 30f;
+
+    private ClimbActorController actor;
+    private InputRouter input;
+    private ClimbCameraController followCamera;
+    private SnowSlope slope;
+
+    // Round trip (seconds, smoothed).
+    private float rtt = 0.1f;
+    private float nextPingAt;
+
+    // Clocks: last value, its rate, when it came.
+    private float trapAt, trapRate = 1f, graveAt, graveRate = 1f, moverAt, moverRate = 1f;
+    private float lastHostTime = -1f, receivedAt = -1f, lastTrap;
+    private bool clocksKnown;
+
+    // My turn.
+    public enum Turn { None, Granted, Playing }
+    public Turn State { get; private set; } = Turn.None;
+    private string grantId = "";
+    private int teleportSeq;
+    private long jumps, inputSeq;
+    private float nextInputAt;
+    private bool hostMoves;        // runner_state free == false
+    private GameAvatar hostRunner; // the host's latest pose of the runner
+
+    public static void Ensure()
+    {
+        if (Instance != null) return;
+        var go = new GameObject("Game Stage Client (runtime)");
+        Instance = go.AddComponent<GameStageClient>();
+    }
+
+    private void Start()
+    {
+        foreach (ClimbActorController a in FindObjectsByType<ClimbActorController>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            if (a.gameObject.scene == gameObject.scene) { actor = a; break; }
+        input = FindFirstObjectByType<InputRouter>(FindObjectsInactive.Include);
+        followCamera = FindFirstObjectByType<ClimbCameraController>(FindObjectsInactive.Include);
+        slope = FindFirstObjectByType<SnowSlope>();
+        if (slope != null) slope.RemoteBalls = true;
+        SetLocalCharacter(false);
+    }
+
+    private static IGameTransport Transport =>
+        GameClientSession.Instance != null ? GameClientSession.Instance.Transport : null;
+    private static GameMessageGate Gate => GameClientSession.Instance != null ? GameClientSession.Instance.Gate : null;
+
+    // ---------- the world ----------
+
+    public void ApplyWorld(GameWorldState world)
+    {
+        if (world == null) return;
+        float now = Time.unscaledTime;
+        if (clocksKnown && world.hostTime > lastHostTime)
+        {
+            float dt = world.hostTime - lastHostTime;
+            // How fast each clock runs on the host (0 while paused there, faster on Hard).
+            trapRate = Mathf.Clamp((world.trapClock - trapAt) / dt, 0f, 4f);
+            graveRate = Mathf.Clamp((world.graveClock - graveAt) / dt, 0f, 4f);
+            moverRate = Mathf.Clamp((world.moverClock - moverAt) / dt, 0f, 4f);
+        }
+        clocksKnown = true;
+        lastHostTime = world.hostTime;
+        receivedAt = now;
+        trapAt = world.trapClock;
+        graveAt = world.graveClock;
+        moverAt = world.moverClock;
+        if (slope != null && world.balls != null) slope.ApplyBalls(world.balls, rtt * 0.5f);
+        WorldSync.Apply(world.poses);
+        if (world.hasStatus && StageVisualSync.StatusText != null) StageVisualSync.StatusText.text = world.status ?? "";
+        if (world.hasVisual) StageVisualSync.Apply(world.visual ?? "");
+    }
+
+    private void UpdateClocks()
+    {
+        if (!clocksKnown) return;
+        // Where the host is now: the last values carried on by half the round trip and the time since.
+        float ahead = Mathf.Min(1f, rtt * 0.5f + (Time.unscaledTime - receivedAt));
+        float trap = trapAt + trapRate * ahead;
+        TrapClock.Delta = Mathf.Max(0f, trap - lastTrap);
+        TrapClock.Time = trap;
+        lastTrap = trap;
+        GraveClock.Time = graveAt + graveRate * ahead;
+        GraveClock.Delta = graveRate * Time.deltaTime;
+        ClimbMover.ExternalTime = moverAt + moverRate * ahead;
+    }
+
+    public void OnPong(GamePong pong)
+    {
+        if (pong == null) return;
+        float sample = Time.unscaledTime - pong.sentAt;
+        if (sample < 0f || sample > 5f) return;
+        rtt = Mathf.Lerp(rtt, sample, 0.3f);
+    }
+
+    // The host's runner pose (watchers: RunnerView shows it; the runner: used while the host moves it).
+    public void OnRunnerState(GameRunnerState state)
+    {
+        if (state == null) return;
+        hostRunner = state.runner;
+        bool moves = !state.free;
+        if (moves == hostMoves) return;
+        hostMoves = moves;
+        if (State == Turn.Playing && !hostMoves && hostRunner != null)
+            actor.TeleportTo(hostRunner.Position, Quaternion.Euler(0f, hostRunner.rotY, 0f));   // back to walking here
+    }
+
+    // ---------- my turn ----------
+
+    public void OnGrant(GameAuthorityGrant grant)
+    {
+        if (grant == null || actor == null || Gate == null || grant.runId != Gate.RunId ||
+            grant.stageEpoch != Gate.StageEpoch) return;
+        Gate.SetAuthorityEpoch(grant.authorityEpoch);
+        grantId = grant.grantId ?? "";
+        teleportSeq = grant.teleportSeq;
+        jumps = 0;
+        SetLocalCharacter(true);
+        actor.Frozen = true;   // until the host starts the turn (its countdown)
+        actor.SetRespawnPoint(new Vector3(grant.respawnX, grant.respawnY, grant.respawnZ),
+            Quaternion.Euler(0f, grant.respawnYaw, 0f));
+        if (grant.runner != null)
+            actor.TeleportTo(grant.runner.Position, Quaternion.Euler(0f, grant.runner.rotY, 0f));
+        RunnerContact.Reporter = ReportContact;
+        actor.Fell -= OnLocalFall;
+        actor.Fell += OnLocalFall;
+        State = Turn.Granted;
+        Transport?.Send("host", Stamp(new GameAuthorityReady { grantId = grantId }).ToJson(), MessageClass.Reliable);
+        Debug.Log("[NaWaBa Game] my turn: ready", this);
+    }
+
+    // turn_notice from the host (what the server said about my request / turn).
+    public void OnTurnNotice(GameTurnNotice notice)
+    {
+        if (notice == null) return;
+        if (notice.kind == "control_started" && State == Turn.Granted)
+        {
+            State = Turn.Playing;
+            actor.Frozen = false;
+        }
+        else if (notice.kind == "control_revoked" && State != Turn.None) EndTurn();
+    }
+
+    public void OnTeleport(GameTeleport teleport)
+    {
+        if (teleport == null || State == Turn.None || teleport.teleportSeq <= teleportSeq) return;
+        teleportSeq = teleport.teleportSeq;
+        actor.TeleportTo(new Vector3(teleport.x, teleport.y, teleport.z), Quaternion.Euler(0f, teleport.yaw, 0f));
+    }
+
+    private void EndTurn()
+    {
+        State = Turn.None;
+        grantId = "";
+        RunnerContact.Reporter = null;
+        if (actor != null) actor.Fell -= OnLocalFall;
+        SetLocalCharacter(false);
+        Debug.Log("[NaWaBa Game] my turn ended", this);
+    }
+
+    private void OnLocalFall() => ReportContact("fell", -1);
+
+    private void ReportContact(string kind, int index)
+    {
+        if (State != Turn.Playing) return;
+        Transport?.Send("host", Stamp(new GameRunnerContact { kind = kind, index = index }).ToJson(), MessageClass.Reliable);
+    }
+
+    // The local character: hidden and still while watching (the host's runner is drawn instead).
+    private void SetLocalCharacter(bool mine)
+    {
+        if (actor == null) return;
+        foreach (Renderer part in actor.GetComponentsInChildren<Renderer>(true)) part.enabled = mine;
+        foreach (Collider c in actor.GetComponentsInChildren<Collider>(true)) c.enabled = mine;
+        actor.InputLocked = !mine;
+        actor.Frozen = true;
+        actor.enabled = mine;
+        if (RunnerView.Instance != null)
+        {
+            RunnerView.Instance.Hidden = mine;
+            RunnerView.Instance.ForgetCameraTarget();
+        }
+        if (mine && followCamera != null)
+        {
+            followCamera.SetTarget(actor.transform);
+            if (!followCamera.enabled) followCamera.enabled = true;
+        }
+    }
+
+    // The stage's own HUD where it matters for playing (e.g. the crypt's arrows): IClientHud.
+    private void OnGUI()
+    {
+        NaWaBaGUI.Begin();
+        StageVisualSync.DrawClientHud();
+    }
+
+    private void Update()
+    {
+        UpdateClocks();
+        WorldSync.Tick(Time.deltaTime);
+        IGameTransport transport = Transport;
+        if (transport == null) return;
+        if (Time.unscaledTime >= nextPingAt)
+        {
+            nextPingAt = Time.unscaledTime + 1f;
+            transport.Send("host", new GamePing { sentAt = Time.unscaledTime }.ToJson(), MessageClass.State, "ping");
+        }
+        if (State != Turn.Playing || actor == null) return;
+
+        // While the host moves the character (boat, vine …): show the host's, keep sending keys.
+        bool local = !hostMoves;
+        if (RunnerView.Instance != null && RunnerView.Instance.Hidden == !local)
+        {
+            RunnerView.Instance.Hidden = local;
+            RunnerView.Instance.ForgetCameraTarget();
+            foreach (Renderer part in actor.GetComponentsInChildren<Renderer>(true)) part.enabled = local;
+            actor.Frozen = !local;
+            if (local && followCamera != null) followCamera.SetTarget(actor.transform);
+        }
+
+        // Every press counts (the host's rules read jumps like a web guest's).
+        if (input != null && input.isActiveAndEnabled && input.ConsumeJump()) jumps++;
+        if (Time.unscaledTime < nextInputAt) return;
+        nextInputAt = Time.unscaledTime + InputInterval;
+        Vector2 move = input != null && input.isActiveAndEnabled ? Vector2.ClampMagnitude(input.ReadMove(), 1f) : Vector2.zero;
+        var message = new GameRunnerInput {
+            x = move.x, y = move.y, jump = jumps, teleportSeq = teleportSeq, seq = ++inputSeq,
+            hasBody = local, body = local ? RemoteAvatar.Sample(actor, "runner", "") : null,
+            hasCameraYaw = followCamera != null, cameraYaw = followCamera != null ? followCamera.Yaw : 0f
+        };
+        transport.Send("host", Stamp(message).ToJson(), MessageClass.State, "input");
+    }
+
+    private static T Stamp<T>(T message) where T : GameMessage
+    {
+        GameMessageGate gate = Gate;
+        if (gate == null) return message;
+        message.runId = gate.RunId;
+        message.stageEpoch = gate.StageEpoch;
+        message.authorityEpoch = gate.AuthorityEpoch;
+        return message;
+    }
+
+    private void OnDestroy()
+    {
+        if (State != Turn.None) RunnerContact.Reporter = null;
+        ClimbMover.ExternalTime = null;
+        if (Instance == this) Instance = null;
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics() => Instance = null;
+}

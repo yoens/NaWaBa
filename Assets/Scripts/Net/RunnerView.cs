@@ -12,6 +12,12 @@ public sealed class RunnerView : MonoBehaviour
     private ClimbCameraController followCamera;
     private Transform followed;
 
+    // While this PC is the runner and moves its own character, the drawn one is hidden and the
+    // camera is GameStageClient's.
+    public bool Hidden { get; set; }
+    public Transform Avatar => runner.Root != null ? runner.Root.transform : null;
+    public void ForgetCameraTarget() => followed = null;
+
     public static void Ensure()
     {
         if (Instance != null) return;
@@ -29,7 +35,8 @@ public sealed class RunnerView : MonoBehaviour
     private void LateUpdate()
     {
         runner.Follow(Time.deltaTime);
-        if (runner.Root == null || followCamera == null) return;
+        runner.SetVisible(!Hidden);
+        if (Hidden || runner.Root == null || followCamera == null) return;
         if (followed != runner.Root.transform)
         {
             followed = runner.Root.transform;
@@ -43,7 +50,7 @@ public sealed class RunnerView : MonoBehaviour
     private void OnGUI()
     {
         Camera view = Camera.main;
-        if (view == null || runner.Root == null || NaWaBaSettings.IsOpen) return;
+        if (view == null || runner.Root == null || Hidden || NaWaBaSettings.IsOpen) return;
         NaWaBaGUI.Begin();
         Vector3 screen = view.WorldToScreenPoint(runner.Root.transform.position + Vector3.up * 2.2f);
         if (screen.z <= 0f || screen.z > 60f) return;

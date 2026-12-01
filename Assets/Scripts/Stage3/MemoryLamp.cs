@@ -10,6 +10,8 @@ public class MemoryLamp : MonoBehaviour
     private float lit;
     private Light glow;
 
+    public bool IsLit => lit > 0f;
+
     public int Index => index;
 
     public void Configure(int lampIndex, Color lampColor, Renderer bulbRenderer)

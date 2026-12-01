@@ -64,6 +64,14 @@ public class VaultSelector : MonoBehaviour
         Apply();
     }
 
+    public void ShowSelection(int selected, bool discovered)
+    {
+        value = selected;
+        Discovered = discovered;
+        ShowShadow();
+        if (lamp != null) lamp.intensity = discovered ? lampOn : lampOff;
+    }
+
     private void ShowShadow()
     {
         for (int i = 0; i < shadows.Length; i++)

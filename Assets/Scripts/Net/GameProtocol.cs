@@ -154,5 +154,132 @@ public class GameRunnerState : GameMessage
 {
     public const string Type = "runner_state";
     public GameAvatar runner;
+    // true: the character walks by physics (or follows the runner's PC); false: the host's stage
+    // moves it itself (boat, vine, crypt run, frozen) - the runner's PC then shows it from here.
+    public bool free;
     public GameRunnerState() { t = Type; }
+}
+
+// ---------- turns of game players (spec step 3, with the role split decided 2026-12-01) ----------
+
+// Player -> host: request / cancel / release a turn, or approve the request offered to me (reliable).
+[Serializable]
+public class GameTurnAction : GameMessage
+{
+    public const string Type = "turn_action";
+    public string action;           // request / cancel / release / approve
+    public string targetRequestId;  // approve
+    public GameTurnAction() { t = Type; }
+}
+
+// Host -> one player: what the server said about their request / turn (reliable).
+// kind: request_received, queue_position, request_offered (to me as requester, or to me as the
+// runner when targetRequestId is set), offer_cleared, request_rejected, control_granted,
+// control_started, control_revoked.
+[Serializable]
+public class GameTurnNotice : GameMessage
+{
+    public const string Type = "turn_notice";
+    public string kind;
+    public string reason;
+    public int position, total;
+    public string nickname;         // request_offered to the runner: who asks
+    public string targetRequestId;  // request_offered to the runner
+    public int expiresInMs;
+    public bool toHost;             // request_offered to the requester: the host decides
+    public GameTurnNotice() { t = Type; }
+}
+
+// Host -> the new runner (a player): take over from here (reliable). The host's character pose
+// and respawn point; the player answers authority_ready once its character is in place.
+[Serializable]
+public class GameAuthorityGrant : GameMessage
+{
+    public const string Type = "authority_grant";
+    public string grantId;
+    public GameAvatar runner;
+    public float respawnX, respawnY, respawnZ, respawnYaw;
+    public int teleportSeq;
+    public GameAuthorityGrant() { t = Type; }
+}
+
+[Serializable]
+public class GameAuthorityReady : GameMessage
+{
+    public const string Type = "authority_ready";
+    public string grantId;
+    public GameAuthorityReady() { t = Type; }
+}
+
+// Runner player -> host, ~30 Hz (state, stream "input"): the keys (the host's stage rules read
+// them like a web guest's) and the character the player's PC moved.
+[Serializable]
+public class GameRunnerInput : GameMessage
+{
+    public const string Type = "runner_input";
+    public float x, y, look, lookY;
+    public long jump;               // presses so far in this turn
+    // hasBody false while the host moves the character itself (boat, vine …). JsonUtility cannot
+    // send a null object (it arrives as a default one), hence the flag.
+    public bool hasBody;
+    public GameAvatar body;
+    public float cameraYaw;         // the runner's camera direction (steering is camera-relative)
+    public bool hasCameraYaw;
+    public int teleportSeq;         // last teleport this pose already includes
+    public GameRunnerInput() { t = Type; }
+}
+
+// Host -> runner player: move the character here (a respawn decided by the host) (reliable).
+[Serializable]
+public class GameTeleport : GameMessage
+{
+    public const string Type = "teleport";
+    public int teleportSeq;
+    public float x, y, z, yaw;
+    public GameTeleport() { t = Type; }
+}
+
+// Runner player -> host: the character touched a hazard or fell (reliable); the host decides.
+[Serializable]
+public class GameRunnerContact : GameMessage
+{
+    public const string Type = "runner_contact";
+    public string kind;             // trap / ghost / snowball / fell
+    public int index;               // SceneIndex of the hazard (-1 for fell)
+    public GameRunnerContact() { t = Type; }
+}
+
+// Host -> players, ~20 Hz (state, stream "world"): what moves in the stage besides the runner -
+// the shared clocks, snowballs and moving / changed objects (WorldSync).
+[Serializable]
+public class GameWorldState : GameMessage
+{
+    public const string Type = "world";
+    public float hostTime;          // the host's Time.unscaledTime when sent
+    public float trapClock, graveClock, moverClock;
+    public SnowSlope.BallState[] balls;
+    public WorldSync.Pose[] poses;  // only changed ones, or all every second
+    public bool full;
+    // JsonUtility cannot send null (a null string arrives as ""), so "changed" is a flag.
+    public bool hasStatus, hasVisual;
+    public string status;           // the host's stage status line (when hasStatus)
+    public string visual;           // StageVisualSync text (when hasVisual)
+    public GameWorldState() { t = Type; }
+}
+
+// Round trip (state): the player measures the delay to move snowballs / clocks on by half of it.
+[Serializable]
+public class GamePing : GameMessage
+{
+    public const string Type = "ping";
+    public float sentAt;
+    public GamePing() { t = Type; }
+}
+
+[Serializable]
+public class GamePong : GameMessage
+{
+    public const string Type = "pong";
+    public float sentAt;
+    public GamePong() { t = Type; }
 }

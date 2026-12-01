@@ -19,6 +19,13 @@ public class RuinDoor : MonoBehaviour
     public bool IsOpening => opening;
     public bool Frozen { get; set; }
 
+    // WorldSync positions the slab. Its visibility and collision also change at the bottom.
+    public void ShowOpen(bool open)
+    {
+        foreach (Collider part in GetComponentsInChildren<Collider>(true)) part.enabled = !open;
+        foreach (Renderer part in GetComponentsInChildren<Renderer>(true)) part.enabled = !open;
+    }
+
     public void Configure(float sinkDepth, float seconds, bool open)
     {
         sink = sinkDepth;

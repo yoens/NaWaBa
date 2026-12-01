@@ -18,6 +18,10 @@ public sealed class GameHostNet : MonoBehaviour
 
     private RemoteInputGateway gateway;
     private RenderRelayHostTransport transport;
+    public RemoteInputGateway Gateway => gateway;
+    // Messages of accepted players that this class does not handle (turns: GameHostTurns).
+    public event Action<GamePeerRegistry.Peer, string, string> PlayerMessage;   // peer, type, json
+    public event Action<string> PlayerGone;                                     // playerId
     public IGameTransport Transport => transport;
     public GamePeerRegistry Peers { get; } = new GamePeerRegistry();
     public GameMessageGate Gate { get; } = new GameMessageGate();
@@ -131,23 +135,40 @@ public sealed class GameHostNet : MonoBehaviour
     private long runnerSeq;
     private ClimbActorController stageActor;
 
+    // The stage's character (found once per stage scene).
+    public ClimbActorController StageActor
+    {
+        get
+        {
+            if (Phase != "stage") return null;
+            if (stageActor == null)
+                foreach (ClimbActorController candidate in FindObjectsByType<ClimbActorController>(FindObjectsSortMode.None))
+                    if (candidate.isActiveAndEnabled) { stageActor = candidate; break; }
+            return stageActor;
+        }
+    }
+
+    // Someone accepted has loaded the current stage scene.
+    public bool AnyoneInStage
+    {
+        get
+        {
+            foreach (GamePeerRegistry.Peer peer in Peers.All)
+                if (peer.accepted && peer.loadedEpoch == StageEpoch) return true;
+            return false;
+        }
+    }
+
     private void TickRunner()
     {
         if (transport == null || Phase != "stage" || Time.unscaledTime < nextRunnerAt) return;
         nextRunnerAt = Time.unscaledTime + RunnerInterval;
-        bool anyoneWatching = false;
-        foreach (GamePeerRegistry.Peer peer in Peers.All)
-            if (peer.accepted && peer.loadedEpoch == StageEpoch) anyoneWatching = true;
-        if (!anyoneWatching) return;
-        if (stageActor == null)
-            foreach (ClimbActorController candidate in FindObjectsByType<ClimbActorController>(FindObjectsSortMode.None))
-                if (candidate.isActiveAndEnabled) { stageActor = candidate; break; }
-        if (stageActor == null) return;
-        // Who plays: a web guest (their nickname) or the host.
-        string name = gateway.IsControlling ? gateway.PlayerName : "";
+        if (!AnyoneInStage || StageActor == null) return;
+        // Who plays: a web guest or game player (their nickname) or the host.
+        string name = gateway.HasAuthority ? gateway.PlayerName : "";
         GameAvatar runner = RemoteAvatar.Sample(stageActor, "runner", name);
-        transport.Broadcast(Stamp(new GameRunnerState { runner = runner, seq = ++runnerSeq }).ToJson(),
-            MessageClass.State, "runner");
+        transport.Broadcast(Stamp(new GameRunnerState { runner = runner, free = !stageActor.Frozen,
+            seq = ++runnerSeq }).ToJson(), MessageClass.State, "runner");
     }
 
     // ---------- scenes ----------
@@ -212,6 +233,7 @@ public sealed class GameHostNet : MonoBehaviour
     {
         Peers.Remove(id);
         lobby.Remove(id);
+        PlayerGone?.Invoke(id);
         Debug.Log($"[NaWaBa Game] player {Short(id)} left ({reason})", this);
     }
 
@@ -230,11 +252,14 @@ public sealed class GameHostNet : MonoBehaviour
         if (head.t == GameStageLoaded.Type)
         {
             var loaded = GameProtocol.Parse<GameStageLoaded>(json);
-            if (loaded == null || !Gate.Current(loaded)) return;   // an older load: ignore
+            // An older load is ignored (the handover number may have moved on meanwhile).
+            if (loaded == null || loaded.runId != RunId || loaded.stageEpoch != StageEpoch) return;
             peer.loadedEpoch = loaded.stageEpoch;
             peer.loadedScene = loaded.scene ?? "";
             Debug.Log($"[NaWaBa Game] {peer.nickname} loaded {peer.loadedScene} (epoch {peer.loadedEpoch})", this);
+            return;
         }
+        PlayerMessage?.Invoke(peer, head.t, json);
     }
 
     private void OnHello(GamePeerRegistry.Peer peer, GameHello hello)

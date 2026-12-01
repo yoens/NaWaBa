@@ -30,6 +30,7 @@ public class ClimbGoal : MonoBehaviour
 
     private void OnTriggerStay(Collider other)
     {
+        if (GameSession.IsGamePlayer) return;   // a game player's PC: the host confirms this
         if (stage == null) return;
         ClimbActorController actor = other.GetComponentInParent<ClimbActorController>();
         // Landing counts, passing through mid-air does not.

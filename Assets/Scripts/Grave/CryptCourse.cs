@@ -73,6 +73,31 @@ public class CryptCourse : MonoBehaviour
         }
     }
 
+    // Game players' PCs: which gates are down ('1') in left-then-right order, from the host.
+    public string GateState
+    {
+        get
+        {
+            var text = new System.Text.StringBuilder();
+            foreach (GameObject gate in AllGates()) text.Append(gate != null && gate.activeSelf ? '1' : '0');
+            return text.ToString();
+        }
+    }
+
+    public void ShowGates(string state)
+    {
+        int i = 0;
+        foreach (GameObject gate in AllGates())
+        {
+            bool down = state != null && i < state.Length && state[i] == '1';
+            i++;
+            if (gate == null || gate.activeSelf == down) continue;
+            gate.SetActive(down);
+            if (down) Place(gate, 1f);
+            else if (gateBase.TryGetValue(gate, out Vector3 home)) gate.transform.localPosition = home;
+        }
+    }
+
     // Slams the gate of fork k on the given side (-1 left, +1 right).
     public void CloseGate(int k, int side)
     {

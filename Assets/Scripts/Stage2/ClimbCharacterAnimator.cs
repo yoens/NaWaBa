@@ -84,7 +84,8 @@ public class ClimbCharacterAnimator : MonoBehaviour
             return;
         }
 
-        Vector3 velocity = body.linearVelocity;
+        // The reported velocity while the character follows a game player's PC (kinematic here).
+        Vector3 velocity = actor.MotionVelocity;
 
         float horizontalSpeed = new Vector2(
             velocity.x,

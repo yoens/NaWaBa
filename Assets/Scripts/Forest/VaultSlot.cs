@@ -7,6 +7,16 @@ public class VaultSlot : MonoBehaviour
     [SerializeField] private int[] ids = new int[0];
     [SerializeField] private GameObject[] pictures = new GameObject[0];
 
+    public int ShownSymbol
+    {
+        get
+        {
+            for (int i = 0; i < pictures.Length && i < ids.Length; i++)
+                if (pictures[i] != null && pictures[i].activeSelf) return ids[i];
+            return -1;
+        }
+    }
+
     public void Configure(int[] symbolIds, GameObject[] symbolPictures)
     {
         ids = symbolIds;

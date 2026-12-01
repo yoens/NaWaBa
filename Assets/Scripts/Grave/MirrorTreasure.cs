@@ -20,6 +20,7 @@ public class MirrorTreasure : MonoBehaviour
 
     private void OnTriggerStay(Collider other)
     {
+        if (GameSession.IsGamePlayer) return;   // a game player's PC: the host confirms this
         if (opened) return;
         ClimbActorController actor = other.GetComponentInParent<ClimbActorController>();
         if (actor != null && stage != null && !actor.Frozen) stage.OnTreasureReached(this);

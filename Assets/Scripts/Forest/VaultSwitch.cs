@@ -39,6 +39,10 @@ public class VaultSwitch : MonoBehaviour
         button = GetComponent<PressButton>();
     }
 
+    public bool IsFlashing => flash > 0f;
+
+    public void ShowFlash(bool on) => flash = on ? float.PositiveInfinity : 0f;
+
     public void Flash() => flash = 0.35f;
 
     private void Update()
@@ -50,6 +54,7 @@ public class VaultSwitch : MonoBehaviour
 
     private void OnTriggerStay(Collider other)
     {
+        if (GameSession.IsGamePlayer) return;   // a game player's PC: the host confirms this
         ClimbActorController actor = other.GetComponentInParent<ClimbActorController>();
         if (actor == null) return;
         bool grounded = actor.IsGrounded && !actor.Frozen;
@@ -64,6 +69,7 @@ public class VaultSwitch : MonoBehaviour
 
     private void OnTriggerExit(Collider other)
     {
+        if (GameSession.IsGamePlayer) return;   // a game player's PC: the host confirms this
         if (other.GetComponentInParent<ClimbActorController>() == null) return;
         groundedInside = false;
         if (button != null) button.SetHeld(false);

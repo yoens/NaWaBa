@@ -96,7 +96,15 @@ public class GraveGhost : MonoBehaviour
     {
         if (stage == null) return;
         ClimbActorController actor = other.GetComponentInParent<ClimbActorController>();
-        if (actor != null && !actor.Frozen) stage.OnGhostHit(this);
+        if (actor == null || actor.Frozen || RunnerContact.HostIgnores(actor)) return;
+        if (RunnerContact.Report("ghost", this)) return;   // a game player's PC: the host decides
+        stage.OnGhostHit(this);
+    }
+
+    // The runner's PC reported touching this ghost.
+    public void HitFromRunner()
+    {
+        if (stage != null && stage.isActiveAndEnabled) stage.OnGhostHit(this);
     }
 
     private void OnDrawGizmosSelected()

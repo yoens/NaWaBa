@@ -14,6 +14,7 @@ public class GateEntrance : MonoBehaviour
 
     private void OnTriggerStay(Collider other)
     {
+        if (GameSession.IsGamePlayer) return;   // a game player's PC: the host confirms this
         ClimbActorController actor = other.GetComponentInParent<ClimbActorController>();
         if (actor != null && stage != null && !actor.Frozen) stage.OnEnteredCastle();
     }

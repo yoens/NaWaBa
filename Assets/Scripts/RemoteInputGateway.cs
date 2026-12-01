@@ -224,6 +224,22 @@ public class RemoteInputGateway : MonoBehaviour
     // Messages about a game player's request / turn arrive marked forPlayer: they are passed to
     // GameHostNet (type, raw JSON) and never touch the host's own web-guest control state.
     public event Action<string, string, string> PlayerTurnMessage;   // playerId, type, json
+    // A game player's turn uses the same path as a web guest's (approve -> the stage pauses ->
+    // their PC is ready -> remote input -> ended), only without video and with the keys arriving
+    // as game messages (ApplyPlayerInput). Decided 2026-12-01 (the host confirms hits and progress).
+    private bool authorityIsPlayer;
+    private const double PlayerInputTimeout = 3.0;
+    public bool IsPlayerTurn => authority != null && authorityIsPlayer;
+    public string TurnPlayerId => IsPlayerTurn ? authority.controllerId : "";
+
+    // The runner player's keys (GameHostNet, ~30 Hz). Ignored unless that player holds the turn.
+    public void ApplyPlayerInput(string playerId, Vector2 move, float look, float lookY, long jump)
+    {
+        if (!controlling || !IsPlayerTurn || authority.controllerId != playerId || remoteInputSource == null) return;
+        remoteInputSource.SetInput(move, look, lookY, jump, 0);
+        lastInputAt = ClockNow();
+    }
+
     // The game player holding the turn ("" = none): set by their control_granted, cleared by control_revoked.
     public string PlayerTurnId { get; private set; } = "";
     public string PlayerTurnGrantId { get; private set; } = "";
@@ -499,6 +515,7 @@ public class RemoteInputGateway : MonoBehaviour
     {
         bool hadAuthority = authority != null;
         authority = null;
+        authorityIsPlayer = false;
         carrying = false;
         resumePending = false;
         ResetControlState();
@@ -712,19 +729,8 @@ public class RemoteInputGateway : MonoBehaviour
     private void Approve()
     {
         if (!CanApprovePendingRequest) return;
-        if (PendingIsPlayer)
-        {
-            // A game player is next: the server grants them (control_granted forPlayer) and GameHostNet
-            // moves the turn to their PC. A web runner's grant ends with handed_over from the server.
-            var forPlayer = new Message { type = "approve_control", controllerId = PendingControllerId,
-                requestId = PendingRequestId };
-            PendingControllerId = "";
-            PendingRequestId = "";
-            PendingNickname = "";
-            PendingIsPlayer = false;
-            Queue(forPlayer);
-            return;
-        }
+        bool toPlayer = PendingIsPlayer;
+        PendingIsPlayer = false;
         // Handing over from a web runner: the server ends their grant ("handed_over"). Locally
         // RemoteControlEnded is skipped so the stage stays paused for the newcomer.
         if (authority != null) ResetControlState();
@@ -732,6 +738,7 @@ public class RemoteInputGateway : MonoBehaviour
             controllerId = PendingControllerId, requestId = PendingRequestId,
             nickname = PendingNickname
         };
+        authorityIsPlayer = toPlayer;
         var approval = new Message {
             type = "approve_control", controllerId = authority.controllerId,
             requestId = authority.requestId
@@ -849,11 +856,34 @@ public class RemoteInputGateway : MonoBehaviour
                     {
                         PlayerTurnId = message.forPlayer;
                         PlayerTurnGrantId = message.grantId;
+                        // The turn this host approved (or carried into this stage): wait for their PC.
+                        if (IsPlayerTurn && SameRequest(message, authority)) authority.grantId = message.grantId;
                     }
-                    else if (message.type == "control_revoked" && message.forPlayer == PlayerTurnId)
+                    else if (message.type == "control_started")
                     {
-                        PlayerTurnId = "";
-                        PlayerTurnGrantId = "";
+                        // Their PC took over: the stage goes on with their keys.
+                        if (IsPlayerTurn && CurrentGrant(message) && !controlling && !stale &&
+                            inputRouter != null && remoteInputSource != null &&
+                            inputRouter.isActiveAndEnabled && remoteInputSource.isActiveAndEnabled)
+                        {
+                            remoteInputSource.ClearInput();
+                            lastSequence = -1;
+                            lastInputAt = packet.receivedAt;
+                            controlling = true;
+                            inputRouter.UseRemoteInput();
+                            if (inputRouter.IsRemoteControl) RemoteControlStarted?.Invoke();
+                            else ReclaimControl();
+                        }
+                        else if (IsPlayerTurn && CurrentGrant(message) && !controlling) ReclaimControl();
+                    }
+                    else if (message.type == "control_revoked")
+                    {
+                        if (message.forPlayer == PlayerTurnId)
+                        {
+                            PlayerTurnId = "";
+                            PlayerTurnGrantId = "";
+                        }
+                        if (IsPlayerTurn && SameRequest(message, authority)) ClearAuthority();
                     }
                     PlayerTurnMessage?.Invoke(message.forPlayer, message.type, packet.json);
                     continue;
@@ -983,7 +1013,7 @@ public class RemoteInputGateway : MonoBehaviour
                     // The web runner approved the front request: carry it out (the stage stays
                     // paused while control passes). If this side cannot, the server cleans up.
                     if (message.controllerId == PendingControllerId && message.requestId == PendingRequestId &&
-                        (authority != null || PlayerTurnId.Length > 0) && !stale)
+                        authority != null && !stale)
                         Approve();
                     continue;
                 }
@@ -1071,7 +1101,7 @@ public class RemoteInputGateway : MonoBehaviour
             if (helloReceived && sentApprovalState != acceptsHandover &&
                 Queue(new Message { type = "approval_state", allowed = acceptsHandover }))
                 sentApprovalState = acceptsHandover;
-            if (controlling && ClockNow() - lastInputAt >= InputTimeout)
+            if (controlling && ClockNow() - lastInputAt >= (authorityIsPlayer ? PlayerInputTimeout : InputTimeout))
                 ReleaseControl("input_timeout");
             if (controlling && (inputRouter == null || remoteInputSource == null ||
                 !inputRouter.isActiveAndEnabled || !inputRouter.IsRemoteControl ||

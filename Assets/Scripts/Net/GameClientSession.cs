@@ -40,6 +40,7 @@ public sealed class GameClientSession : MonoBehaviour
         var root = new GameObject("GameClientSession");
         DontDestroyOnLoad(root);
         GameClientSession session = root.AddComponent<GameClientSession>();
+        root.AddComponent<GameTurnPanel>();
         session.RoomCode = roomCode.Trim().ToUpperInvariant();
         session.Nickname = nickname.Trim();
         session.transport = new RenderRelayClientTransport(address, session.RoomCode, session.Nickname);
@@ -90,8 +91,33 @@ public sealed class GameClientSession : MonoBehaviour
                 if (Current != Step.InRoom || RunnerView.Instance == null) return;
                 GameRunnerState runner = GameProtocol.Parse<GameRunnerState>(json);
                 // Only the current scene load's newest sample (§3.2).
-                if (runner == null || !Gate.AcceptState("host", "runner", runner)) return;
+                if (runner == null || !FromCurrentStage(runner) || !Gate.AcceptState("host", "runner", runner)) return;
                 RunnerView.Instance.Apply(runner.runner);
+                GameStageClient.Instance?.OnRunnerState(runner);
+                break;
+            case GameWorldState.Type:
+                if (Current != Step.InRoom || GameStageClient.Instance == null) return;
+                GameWorldState world = GameProtocol.Parse<GameWorldState>(json);
+                if (world == null || !FromCurrentStage(world) || !Gate.AcceptState("host", "world", world)) return;
+                GameStageClient.Instance.ApplyWorld(world);
+                break;
+            case GamePong.Type:
+                GameStageClient.Instance?.OnPong(GameProtocol.Parse<GamePong>(json));
+                break;
+            case GameTurnNotice.Type:
+                if (Current != Step.InRoom) return;
+                GameTurnNotice notice = GameProtocol.Parse<GameTurnNotice>(json);
+                GameTurnPanel.Instance?.OnNotice(notice);
+                GameStageClient.Instance?.OnTurnNotice(notice);
+                break;
+            case GameAuthorityGrant.Type:
+                if (Current != Step.InRoom) return;
+                GameStageClient.Instance?.OnGrant(GameProtocol.Parse<GameAuthorityGrant>(json));
+                break;
+            case GameTeleport.Type:
+                if (Current != Step.InRoom) return;
+                GameTeleport teleport = GameProtocol.Parse<GameTeleport>(json);
+                if (teleport != null && FromCurrentStage(teleport)) GameStageClient.Instance?.OnTeleport(teleport);
                 break;
             case GameLobbyRoster.Type:
                 if (Current != Step.InRoom || LobbyPresence.Instance == null) return;
@@ -100,6 +126,14 @@ public sealed class GameClientSession : MonoBehaviour
                 LobbyPresence.Instance.ApplyRoster(roster.avatars);
                 break;
         }
+    }
+
+    // Same run and scene load; a newer handover number moves ours on (the host is its only source).
+    private bool FromCurrentStage(GameMessage m)
+    {
+        if (m.runId != Gate.RunId || m.stageEpoch != Gate.StageEpoch) return false;
+        if (m.authorityEpoch > Gate.AuthorityEpoch) Gate.SetAuthorityEpoch(m.authorityEpoch);
+        return m.authorityEpoch == Gate.AuthorityEpoch;
     }
 
     private void OnClosed(string reason)
@@ -181,12 +215,14 @@ public sealed class GameClientSession : MonoBehaviour
     private static void GuardStageScene(Scene scene)
     {
         RunnerView.Ensure();
+        GameStageClient.Ensure();
         foreach (GameObject root in scene.GetRootGameObjects())
         {
             foreach (MonoBehaviour behaviour in root.GetComponentsInChildren<MonoBehaviour>(true))
             {
                 if (behaviour == null) continue;
-                if (behaviour is IStageFlow || behaviour is RemoteInputGateway || behaviour is ConnectionHUD)
+                // The stage HUD stays: its SETTINGS button (else the corner one shows on top of it).
+                if (behaviour is IStageFlow || behaviour is RemoteInputGateway)
                     behaviour.enabled = false;
             }
             foreach (ClimbActorController actor in root.GetComponentsInChildren<ClimbActorController>(true))

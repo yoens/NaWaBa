@@ -23,6 +23,14 @@ public class TrapHazard : MonoBehaviour
     {
         if (!Armed || stage == null) return;
         ClimbActorController actor = other.GetComponentInParent<ClimbActorController>();
-        if (actor != null && !actor.Frozen) stage.OnTrapHit(this);
+        if (actor == null || actor.Frozen || RunnerContact.HostIgnores(actor)) return;
+        if (RunnerContact.Report("trap", this)) return;   // a game player's PC: the host decides
+        stage.OnTrapHit(this);
+    }
+
+    // The runner's PC reported touching this trap: a hit if it is dangerous here too.
+    public void HitFromRunner()
+    {
+        if (Armed && stage != null && stage.isActiveAndEnabled) stage.OnTrapHit(this);
     }
 }

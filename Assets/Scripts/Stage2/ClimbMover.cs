@@ -16,6 +16,11 @@ public class ClimbMover : MonoBehaviour
     // Difficulty: 1 = as built, 1.3 = 30% faster swings.
     public static float SpeedScale { get; set; } = 1f;
 
+    // The platforms' shared clock (every mover counts from the scene start). The host sends it to
+    // game players (WorldSync); there ExternalTime replaces counting so platforms match the host.
+    public static float SharedTime { get; private set; }
+    public static float? ExternalTime { get; set; }
+
     public Vector3 Velocity { get; private set; }
 
     private Rigidbody body;
@@ -47,7 +52,9 @@ public class ClimbMover : MonoBehaviour
             return;
         }
         float dt = Time.fixedDeltaTime;
-        time += dt * Mathf.Max(0.1f, SpeedScale);
+        if (ExternalTime.HasValue) time = ExternalTime.Value;
+        else time += dt * Mathf.Max(0.1f, SpeedScale);
+        SharedTime = time;
         Vector3 target = origin + travel * Mathf.Sin((time / period + phase) * Mathf.PI * 2f);
         Velocity = (target - body.position) / dt;
         body.MovePosition(target);
@@ -56,6 +63,13 @@ public class ClimbMover : MonoBehaviour
     private void OnDisable()
     {
         Velocity = Vector3.zero;
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics()
+    {
+        ExternalTime = null;
+        SharedTime = 0f;
     }
 
     private void OnDrawGizmosSelected()

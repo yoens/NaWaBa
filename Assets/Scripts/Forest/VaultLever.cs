@@ -50,11 +50,13 @@ public class VaultLever : MonoBehaviour
 
     private void OnTriggerEnter(Collider other)
     {
+        if (GameSession.IsGamePlayer) return;   // a game player's PC: the host confirms this
         if (stage != null && other.GetComponentInParent<ClimbActorController>() != null) stage.SetLever(this);
     }
 
     private void OnTriggerExit(Collider other)
     {
+        if (GameSession.IsGamePlayer) return;   // a game player's PC: the host confirms this
         if (stage != null && other.GetComponentInParent<ClimbActorController>() != null) stage.ClearLever(this);
     }
 }
