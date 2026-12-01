@@ -148,7 +148,7 @@ public class RemoteInputGateway : MonoBehaviour
         return true;
     }
 
-    private const int ProtocolVersion = 10;
+    private const int ProtocolVersion = 11;
     // Outgoing backlog (and incoming messages handled per frame). Game messages to the players
     // share it: state is dropped well before this, a reliable overflow ends the session.
     private const int MaxPendingMessages = 128;
@@ -220,8 +220,31 @@ public class RemoteInputGateway : MonoBehaviour
         Queue(new Message { type = "remove_player", playerId = playerId, reason = reason });
     }
 
+    // ---------- game players' turns (protocol 11) ----------
+    // Messages about a game player's request / turn arrive marked forPlayer: they are passed to
+    // GameHostNet (type, raw JSON) and never touch the host's own web-guest control state.
+    public event Action<string, string, string> PlayerTurnMessage;   // playerId, type, json
+    // The game player holding the turn ("" = none): set by their control_granted, cleared by control_revoked.
+    public string PlayerTurnId { get; private set; } = "";
+    public string PlayerTurnGrantId { get; private set; } = "";
+    // The front request is a game player's.
+    public bool PendingIsPlayer { get; private set; }
+
+    // proxy_request / proxy_cancel / proxy_release / proxy_approve / proxy_started for a game player.
+    public bool SendProxy(string type, string playerId, string grantId = null, string targetRequestId = null)
+    {
+        if (!IsUuid(playerId) || !playerNames.ContainsKey(playerId)) return false;
+        if (type != "proxy_request" && type != "proxy_cancel" && type != "proxy_release" &&
+            type != "proxy_approve" && type != "proxy_started") return false;
+        return Queue(new Message { type = type, playerId = playerId, grantId = grantId,
+            targetRequestId = targetRequestId });
+    }
+
     private void ClearPlayers()
     {
+        PlayerTurnId = "";
+        PlayerTurnGrantId = "";
+        PendingIsPlayer = false;
         roomCode = "";
         if (playerNames.Count == 0) return;
         var left = new List<string>(playerNames.Keys);
@@ -410,7 +433,7 @@ public class RemoteInputGateway : MonoBehaviour
         public string stageName;
         public string controls;
         public QueueEntry[] queue;   // queue_status: waiting requests, front first
-        public string kind;          // run_event
+        public string kind;          // run_event; control_granted: "player" for a game player's turn
         public string text;          // run_event
         public string[] lines;       // run_event (final result)
         public string code;          // room_code
@@ -420,6 +443,9 @@ public class RemoteInputGateway : MonoBehaviour
         public string to;            // game_msg (outgoing)
         public string cls;           // game_msg: state / reliable
         public string payload;       // game_msg: the game's own JSON
+        public string forPlayer;     // protocol 11: meant for this game player (the host passes it on)
+        public int position;         // queue_position
+        public int total;            // queue_position
     }
 
     [Serializable]
@@ -428,6 +454,7 @@ public class RemoteInputGateway : MonoBehaviour
         public string controllerId;
         public string requestId;
         public string nickname;
+        public string kind;          // "web" or "player" (protocol 11)
     }
 
     private class Packet
@@ -685,6 +712,19 @@ public class RemoteInputGateway : MonoBehaviour
     private void Approve()
     {
         if (!CanApprovePendingRequest) return;
+        if (PendingIsPlayer)
+        {
+            // A game player is next: the server grants them (control_granted forPlayer) and GameHostNet
+            // moves the turn to their PC. A web runner's grant ends with handed_over from the server.
+            var forPlayer = new Message { type = "approve_control", controllerId = PendingControllerId,
+                requestId = PendingRequestId };
+            PendingControllerId = "";
+            PendingRequestId = "";
+            PendingNickname = "";
+            PendingIsPlayer = false;
+            Queue(forPlayer);
+            return;
+        }
         // Handing over from a web runner: the server ends their grant ("handed_over"). Locally
         // RemoteControlEnded is skipped so the stage stays paused for the newcomer.
         if (authority != null) ResetControlState();
@@ -802,6 +842,22 @@ public class RemoteInputGateway : MonoBehaviour
                 if (!helloReceived) throw new InvalidOperationException("Missing server hello.");
                 if (message.roomId != RoomId)
                     throw new InvalidOperationException("Server room mismatch.");
+                if (!string.IsNullOrEmpty(message.forPlayer))
+                {
+                    if (!IsUuid(message.forPlayer)) throw new InvalidOperationException("Invalid player turn message.");
+                    if (message.type == "control_granted" && !string.IsNullOrEmpty(message.grantId))
+                    {
+                        PlayerTurnId = message.forPlayer;
+                        PlayerTurnGrantId = message.grantId;
+                    }
+                    else if (message.type == "control_revoked" && message.forPlayer == PlayerTurnId)
+                    {
+                        PlayerTurnId = "";
+                        PlayerTurnGrantId = "";
+                    }
+                    PlayerTurnMessage?.Invoke(message.forPlayer, message.type, packet.json);
+                    continue;
+                }
                 if (message.type == "room_code")
                 {
                     if (string.IsNullOrEmpty(message.code) || message.code.Length != 6)
@@ -878,6 +934,7 @@ public class RemoteInputGateway : MonoBehaviour
                     PendingControllerId = entries.Length > 0 ? entries[0].controllerId : "";
                     PendingRequestId = entries.Length > 0 ? entries[0].requestId : "";
                     PendingNickname = entries.Length > 0 ? entries[0].nickname : "";
+                    PendingIsPlayer = entries.Length > 0 && entries[0].kind == "player";
                     if (OfferedRequestId.Length > 0 && OfferedRequestId != PendingRequestId) ClearOffer();
                     continue;
                 }
@@ -926,7 +983,7 @@ public class RemoteInputGateway : MonoBehaviour
                     // The web runner approved the front request: carry it out (the stage stays
                     // paused while control passes). If this side cannot, the server cleans up.
                     if (message.controllerId == PendingControllerId && message.requestId == PendingRequestId &&
-                        authority != null && !stale)
+                        (authority != null || PlayerTurnId.Length > 0) && !stale)
                         Approve();
                     continue;
                 }

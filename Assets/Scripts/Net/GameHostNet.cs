@@ -29,6 +29,62 @@ public sealed class GameHostNet : MonoBehaviour
     public string PlayerScene { get; private set; } = LobbyScene;
     private int stageIndex = -1;
 
+    // ---------- the lobby roster (step 1e) ----------
+    // Everyone walking in the lobby: the host's own character while it is in the lobby, and each
+    // player's latest lobby_state. Relayed ~12 Hz, also while the host is on the world map.
+    private sealed class LobbyEntry { public GameAvatar avatar; public long seq; public float at; }
+    private readonly System.Collections.Generic.Dictionary<string, LobbyEntry> lobby =
+        new System.Collections.Generic.Dictionary<string, LobbyEntry>();
+    private GameAvatar hostAvatar;
+    private float hostAvatarAt = -10f;
+    private float nextRosterAt;
+    private const float LobbyStale = 1.5f;
+
+    public void SetHostAvatar(GameAvatar avatar)
+    {
+        hostAvatar = avatar;
+        hostAvatarAt = Time.unscaledTime;
+    }
+
+    public System.Collections.Generic.List<GameAvatar> LobbyAvatars()
+    {
+        float now = Time.unscaledTime;
+        var list = new System.Collections.Generic.List<GameAvatar>();
+        if (hostAvatar != null && now - hostAvatarAt < LobbyStale &&
+            SceneManager.GetActiveScene().name == LobbyScene) list.Add(hostAvatar);
+        foreach (LobbyEntry entry in lobby.Values)
+            if (now - entry.at < LobbyStale) list.Add(entry.avatar);
+        return list;
+    }
+
+    private void TickRoster()
+    {
+        if (transport == null || Time.unscaledTime < nextRosterAt) return;
+        nextRosterAt = Time.unscaledTime + LobbyPresence.SendInterval;
+        bool anyoneInLobby = false;
+        foreach (GamePeerRegistry.Peer peer in Peers.All)
+            if (peer.accepted && peer.loadedScene == LobbyScene) anyoneInLobby = true;
+        if (!anyoneInLobby) return;
+        transport.Broadcast(new GameLobbyRoster { avatars = LobbyAvatars().ToArray() }.ToJson(),
+            MessageClass.State, "lobby");
+    }
+
+    private void OnLobbyState(GamePeerRegistry.Peer peer, GameLobbyState state)
+    {
+        GameAvatar me = state != null ? state.me : null;
+        if (me == null || peer.loadedScene != LobbyScene || PlayerScene != LobbyScene) return;
+        if (!float.IsFinite(me.px) || !float.IsFinite(me.py) || !float.IsFinite(me.pz) ||
+            Mathf.Abs(me.px) > 1000f || Mathf.Abs(me.py) > 1000f || Mathf.Abs(me.pz) > 1000f) return;
+        if (lobby.TryGetValue(peer.id, out LobbyEntry entry) && state.seq <= entry.seq) return;
+        // Identity and name come from the host's records, never from the message.
+        me.id = peer.id;
+        me.nickname = peer.nickname;
+        me.character = me.character != null && me.character.Length <= 40 ? me.character : "";
+        me.speed = Mathf.Clamp(float.IsFinite(me.speed) ? me.speed : 0f, 0f, 30f);
+        me.vy = Mathf.Clamp(float.IsFinite(me.vy) ? me.vy : 0f, -50f, 50f);
+        lobby[peer.id] = new LobbyEntry { avatar = me, seq = state.seq, at = Time.unscaledTime };
+    }
+
     private void Awake()
     {
         gateway = GetComponent<RemoteInputGateway>();
@@ -44,6 +100,7 @@ public sealed class GameHostNet : MonoBehaviour
         transport.MessageReceived += OnMessage;
         SceneManager.sceneLoaded += OnSceneLoaded;
         ReadScene(SceneManager.GetActiveScene().name);
+        if (SceneManager.GetActiveScene().name == LobbyScene) LobbyPresence.Ensure(true, "host");
     }
 
     private void OnDisable()
@@ -61,7 +118,37 @@ public sealed class GameHostNet : MonoBehaviour
         if (Instance == this) Instance = null;
     }
 
-    private void Update() => transport?.Tick();
+    private void Update()
+    {
+        transport?.Tick();
+        TickRoster();
+        TickRunner();
+    }
+
+    // ---------- the runner (spec step 2: what the players watch in a stage) ----------
+    public const float RunnerInterval = 1f / 30f;
+    private float nextRunnerAt;
+    private long runnerSeq;
+    private ClimbActorController stageActor;
+
+    private void TickRunner()
+    {
+        if (transport == null || Phase != "stage" || Time.unscaledTime < nextRunnerAt) return;
+        nextRunnerAt = Time.unscaledTime + RunnerInterval;
+        bool anyoneWatching = false;
+        foreach (GamePeerRegistry.Peer peer in Peers.All)
+            if (peer.accepted && peer.loadedEpoch == StageEpoch) anyoneWatching = true;
+        if (!anyoneWatching) return;
+        if (stageActor == null)
+            foreach (ClimbActorController candidate in FindObjectsByType<ClimbActorController>(FindObjectsSortMode.None))
+                if (candidate.isActiveAndEnabled) { stageActor = candidate; break; }
+        if (stageActor == null) return;
+        // Who plays: a web guest (their nickname) or the host.
+        string name = gateway.IsControlling ? gateway.PlayerName : "";
+        GameAvatar runner = RemoteAvatar.Sample(stageActor, "runner", name);
+        transport.Broadcast(Stamp(new GameRunnerState { runner = runner, seq = ++runnerSeq }).ToJson(),
+            MessageClass.State, "runner");
+    }
 
     // ---------- scenes ----------
 
@@ -70,12 +157,15 @@ public sealed class GameHostNet : MonoBehaviour
         if (mode != LoadSceneMode.Single) return;
         string previousPhase = Phase;
         ReadScene(scene.name);
+        stageActor = null;
         if (Phase == "stage" && previousPhase != "stage") NewRun();
         StageEpoch++;
         Gate.SetRun(RunId);
         Gate.SetStageEpoch(StageEpoch);
         Debug.Log($"[NaWaBa Game] scene {scene.name} ({Phase}), players load {PlayerScene}, epoch {StageEpoch}", this);
         transport?.Broadcast(LoadMessage().ToJson(), MessageClass.Reliable);
+        if (PlayerScene != LobbyScene) lobby.Clear();   // everyone goes into the stage
+        if (scene.name == LobbyScene) LobbyPresence.Ensure(true, "host");
     }
 
     private void ReadScene(string sceneName)
@@ -121,6 +211,7 @@ public sealed class GameHostNet : MonoBehaviour
     private void OnPeerDisconnected(string id, string reason)
     {
         Peers.Remove(id);
+        lobby.Remove(id);
         Debug.Log($"[NaWaBa Game] player {Short(id)} left ({reason})", this);
     }
 
@@ -131,6 +222,11 @@ public sealed class GameHostNet : MonoBehaviour
         if (peer == null || head == null) return;
         if (head.t == GameHello.Type) { OnHello(peer, GameProtocol.Parse<GameHello>(json)); return; }
         if (!peer.accepted) return;   // nothing counts before the build check
+        if (head.t == GameLobbyState.Type)
+        {
+            OnLobbyState(peer, GameProtocol.Parse<GameLobbyState>(json));
+            return;
+        }
         if (head.t == GameStageLoaded.Type)
         {
             var loaded = GameProtocol.Parse<GameStageLoaded>(json);

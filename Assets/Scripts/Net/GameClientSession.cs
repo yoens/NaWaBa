@@ -86,6 +86,19 @@ public sealed class GameClientSession : MonoBehaviour
                 if (Current != Step.InRoom) return;
                 OnLoadStage(GameProtocol.Parse<GameLoadStage>(json));
                 break;
+            case GameRunnerState.Type:
+                if (Current != Step.InRoom || RunnerView.Instance == null) return;
+                GameRunnerState runner = GameProtocol.Parse<GameRunnerState>(json);
+                // Only the current scene load's newest sample (§3.2).
+                if (runner == null || !Gate.AcceptState("host", "runner", runner)) return;
+                RunnerView.Instance.Apply(runner.runner);
+                break;
+            case GameLobbyRoster.Type:
+                if (Current != Step.InRoom || LobbyPresence.Instance == null) return;
+                GameLobbyRoster roster = GameProtocol.Parse<GameLobbyRoster>(json);
+                if (roster == null || roster.seq < 0) return;
+                LobbyPresence.Instance.ApplyRoster(roster.avatars);
+                break;
         }
     }
 
@@ -146,6 +159,7 @@ public sealed class GameClientSession : MonoBehaviour
 
     private void ReportLoaded(GameLoadStage load)
     {
+        if (load.scene == GameHostNet.LobbyScene) LobbyPresence.Ensure(false, transport.PlayerId);
         var loaded = new GameStageLoaded {
             scene = load.scene, runId = load.runId, stageEpoch = load.stageEpoch,
             authorityEpoch = load.authorityEpoch, seq = ++seq
@@ -160,11 +174,13 @@ public sealed class GameClientSession : MonoBehaviour
         if (difficulty != null) GameSession.SelectDifficulty(difficulty);
     }
 
-    // Step 1: a watcher's stage. The host runs the game; here only the scene is shown from a fixed
-    // view. Stage rules (judging, records, saves, input) and the local character are switched off.
+    // A watcher's stage. The host runs the game; here the scene is shown with the runner's
+    // character (RunnerView, followed by the camera). Stage rules (judging, records, saves, input)
+    // and the local character are switched off; hazards are not synced yet (later steps).
     // Scene files are not changed.
     private static void GuardStageScene(Scene scene)
     {
+        RunnerView.Ensure();
         foreach (GameObject root in scene.GetRootGameObjects())
         {
             foreach (MonoBehaviour behaviour in root.GetComponentsInChildren<MonoBehaviour>(true))

@@ -108,3 +108,51 @@ public class GameStageLoaded : GameMessage
     public string scene;
     public GameStageLoaded() { t = Type; }
 }
+
+// ---------- step 1e: the lobby, everyone walking around (decided 2026-12-01) ----------
+// Not part of a run: only seq (per sender) orders them.
+
+[Serializable]
+public class GameAvatar
+{
+    public string id;           // "host" or the playerId
+    public string nickname;
+    public string character;    // CharacterDefinition.CharacterId
+    public float px, py, pz;
+    public float rotY;
+    public float speed;         // horizontal, for the run animation
+    public float vy;
+    public bool grounded;
+
+    public Vector3 Position => new Vector3(px, py, pz);
+}
+
+// Player -> host, ~12 Hz while in the lobby (state, stream "lobby").
+[Serializable]
+public class GameLobbyState : GameMessage
+{
+    public const string Type = "lobby_state";
+    public GameAvatar me;
+    public GameLobbyState() { t = Type; }
+}
+
+// Host -> players, ~12 Hz: everyone currently in the lobby (state, stream "lobby").
+[Serializable]
+public class GameLobbyRoster : GameMessage
+{
+    public const string Type = "lobby_roster";
+    public GameAvatar[] avatars;
+    public GameLobbyRoster() { t = Type; }
+}
+
+// ---------- the runner in a stage (spec step 2: runner display) ----------
+
+// Host -> players, ~30 Hz while a stage is played (state, stream "runner"). The character the
+// host PC computes (the host or a web guest is playing). Hazards are not in it yet (later steps).
+[Serializable]
+public class GameRunnerState : GameMessage
+{
+    public const string Type = "runner_state";
+    public GameAvatar runner;
+    public GameRunnerState() { t = Type; }
+}

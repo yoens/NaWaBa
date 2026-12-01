@@ -48,9 +48,21 @@ public class ClimbCharacterAnimator : MonoBehaviour
         if (actor != null && actor.isActiveAndEnabled) actor.AnimationFootstep(foot);
     }
 
+    // Another room member's character in the lobby (LobbyPresence): the values come from the
+    // network, not from a local actor. The component stays for the footstep animation events.
+    public bool ExternallyDriven { get; set; }
+
+    public void Drive(float horizontalSpeed, bool grounded, float verticalSpeed)
+    {
+        if (animator == null || !animator.isActiveAndEnabled) return;
+        animator.SetFloat(SpeedId, horizontalSpeed);
+        animator.SetBool(GroundedId, grounded);
+        animator.SetFloat(VerticalSpeedId, verticalSpeed);
+    }
+
     private void Update()
     {
-        if (animator == null || !animator.isActiveAndEnabled)
+        if (animator == null || !animator.isActiveAndEnabled || ExternallyDriven)
             return;
 
         // 대기실이나 1스테이지에서는 우선 Idle을 유지합니다.

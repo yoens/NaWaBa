@@ -8,9 +8,9 @@ using UnityEngine;
 // run fails when the hull breaks or the time runs out, and restarts from the top.
 // The river forks twice (RiverCourse lanes): each time one way is safer, the other faster.
 // Difficulty: time limit and hull points (riverTimeLimit / riverHull).
-// Handoff rule (user decision, like the crypt): whoever starts a try keeps it until it fails
-// or succeeds, so new approvals are only allowed during the start countdown or after a fail.
-// Take Back / leaving still works at any time (the run pauses and continues as it was).
+// Handoff rule (user decision 2026-12-01, replaces "one player per try", like the crypt):
+// approvals at any time during play, also mid-run - everything pauses for the handoff and the
+// next player steers on from the same spot. Not while leaving the stage (cleared / finished).
 // A clear in time: the boat glides on across the lake and comes to rest at the dock (RiverDock,
 // the dock the vine canyon starts from), then the next game fades in (user request 2026-11-30).
 [DefaultExecutionOrder(-100)]
@@ -325,10 +325,9 @@ public class RiverStageController : MonoBehaviour, IStageFlow
         float dt = Time.deltaTime;
         handoff.Tick(dt);
 
-        // One player per try: approvals only during the countdown or after a fail.
+        // Handoff at any time while playing (the boat pauses and goes on as it was).
         if (usesPersistentGateway)
-            gateway.AllowRemoteApproval = gateway.isActiveAndEnabled && inputRouter.isActiveAndEnabled &&
-                (state == State.Intro || state == State.Ready || state == State.Failed);
+            gateway.AllowRemoteApproval = gateway.isActiveAndEnabled && inputRouter.isActiveAndEnabled && !Done;
 
         actor.Frozen = true;
         actor.ScriptedVelocity = Vector3.zero;   // standing in the boat (idle pose)

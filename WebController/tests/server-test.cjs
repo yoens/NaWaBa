@@ -1,5 +1,5 @@
 "use strict";
-// Server tests for protocol 10 (NAWABA_SPEC_v9 section 5 + NAWABA_SPEC_GameMultiplayer_v2 step 1).
+// Server tests for protocol 11 (NAWABA_SPEC_v9 section 5 + NAWABA_SPEC_GameMultiplayer_v2 steps 1 and 3).
 // Run: node tests/server-test.cjs
 // Each test starts its own server on a free local port with short timeouts.
 
@@ -8,7 +8,7 @@ const { randomUUID, randomBytes } = require("node:crypto");
 const WebSocket = require("ws");
 const { createApplication } = require("../server.cjs");
 
-const PROTOCOL = 10;
+const PROTOCOL = 11;
 const SDP = "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n";
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -862,6 +862,114 @@ test("D7 backed-up receiver: state dropped, reliable kept; far behind -> slow_co
     backlog.bytes = 0;
     assert.equal((await host.next("player_left")).reason, "slow_consumer");
 }, { bufferedAmount: () => backlog.bytes });
+
+// ---------- E. game players' turns through the host (protocol 11) ----------
+
+const forPlayer = player => m => m.forPlayer === player.playerId;
+
+// Host-runner approves a game player's request -> the host gets the player's grant (kind player).
+async function playerTurn(env, host, player) {
+    host.send("approval_state", { allowed: true });
+    host.send("proxy_request", { playerId: player.playerId });
+    const received = await host.next("request_received", forPlayer(player));
+    const offered = await host.next("request_offered", m => !m.forPlayer && m.targetRequestId === received.requestId);
+    host.send("approve_control", { controllerId: offered.targetControllerId, requestId: offered.targetRequestId });
+    const granted = await host.next("control_granted", forPlayer(player));
+    assert.equal(granted.kind, "player");
+    host.send("proxy_started", { playerId: player.playerId, grantId: granted.grantId });
+    await host.next("control_started", forPlayer(player));
+    return granted;
+}
+
+test("E1 a game player's request: same queue, everything for them goes to the host (forPlayer)", async env => {
+    const host = await env.host();
+    const player = await env.player(host);
+    host.send("proxy_request", { playerId: player.playerId });
+    const received = await host.next("request_received", forPlayer(player));
+    assert.equal(received.controllerId, player.playerId);
+    const status = await host.next("queue_status", m => m.queue.length === 1);
+    assert.equal(status.queue[0].kind, "player");
+    await host.next("queue_position", forPlayer(player));
+    await player.none("request_received", 100);   // the player's own socket hears nothing of it
+});
+
+test("E2 host approves -> player's grant (no video), active on proxy_started", async env => {
+    const host = await env.host();
+    const player = await env.player(host);
+    const granted = await playerTurn(env, host, player);
+    assert.equal(granted.controllerId, player.playerId);
+});
+
+test("E3 a game player runner is offered the next request and approves it (proxy_approve)", async env => {
+    const host = await env.host();
+    const player = await env.player(host);
+    await playerTurn(env, host, player);
+    const guest = await env.guest(host);
+    await env.watch(host, guest);
+    const entry = await env.request(guest, "Web");
+    const offer = await host.next("request_offered", m => m.forPlayer === player.playerId && m.targetRequestId === entry.requestId);
+    host.send("proxy_approve", { playerId: player.playerId, targetRequestId: offer.targetRequestId });
+    await host.next("offer_cleared", forPlayer(player));
+    const approved = await host.next("runner_approved");
+    host.send("approve_control", { controllerId: approved.controllerId, requestId: approved.requestId });
+    assert.equal((await host.next("control_revoked", forPlayer(player))).reason, "handed_over");
+    await guest.next("control_granted");
+});
+
+test("E4 the runner player leaving gives the turn back (R7); their request ends too", async env => {
+    const host = await env.host();
+    const player = await env.player(host);
+    await playerTurn(env, host, player);
+    player.close();
+    assert.equal((await host.next("control_revoked", forPlayer(player))).reason, "controller_disconnected");
+    const other = await env.player(host);
+    host.send("proxy_request", { playerId: other.playerId });
+    await host.next("request_received", forPlayer(other));
+    other.close();
+    await host.next("queue_status", m => m.queue.length === 0);
+});
+
+test("E5 proxy_release ends the turn; proxy_cancel leaves the queue", async env => {
+    const host = await env.host();
+    const player = await env.player(host);
+    await playerTurn(env, host, player);
+    host.send("proxy_release", { playerId: player.playerId });
+    assert.equal((await host.next("control_revoked", forPlayer(player))).reason, "controller_stopped");
+    host.send("proxy_request", { playerId: player.playerId });
+    await host.next("request_received", forPlayer(player));
+    host.send("proxy_cancel", { playerId: player.playerId });
+    assert.equal((await host.next("request_rejected", forPlayer(player))).reason, "controller_stopped");
+});
+
+test("E6 a game player's turn has no web input timeout", async env => {
+    const host = await env.host();
+    const player = await env.player(host);
+    await playerTurn(env, host, player);
+    await host.none("control_revoked", 1300);   // inputTimeout is 1000 ms in these tests
+});
+
+test("E7 a second request of a waiting player is ignored (R4); unknown players are ignored", async env => {
+    const host = await env.host();
+    const player = await env.player(host);
+    host.send("proxy_request", { playerId: player.playerId });
+    await host.next("request_received", forPlayer(player));
+    host.send("proxy_request", { playerId: player.playerId });
+    host.send("proxy_request", { playerId: randomUUID() });
+    await host.none("request_received", 200);
+    host.send("proxy_request", { playerId: "nope" });
+    assert.equal((await host.waitClosed()).code, 1008);
+});
+
+test("E8 the host cannot approve directly while a game player is the runner (R9)", async env => {
+    const host = await env.host();
+    const player = await env.player(host);
+    await playerTurn(env, host, player);
+    const other = await env.player(host);
+    host.send("proxy_request", { playerId: other.playerId });
+    const received = await host.next("request_received", forPlayer(other));
+    host.send("approve_control", { controllerId: received.controllerId, requestId: received.requestId });
+    assert.equal((await host.next("request_rejected", m => !m.forPlayer)).reason, "not_available");
+});
 
 // ---------- runner ----------
 

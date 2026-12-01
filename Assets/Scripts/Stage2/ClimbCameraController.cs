@@ -26,6 +26,12 @@ public class ClimbCameraController : MonoBehaviour
 
     private float yaw;
 
+    // A game player's PC follows the runner's character drawn there (RunnerView) instead.
+    public void SetTarget(Transform newTarget)
+    {
+        if (newTarget != null) target = newTarget;
+    }
+
     // 이동 방향에는 카메라의 수평 회전만 사용합니다.
     public Quaternion PlanarRotation =>
         Quaternion.Euler(0f, yaw, 0f);

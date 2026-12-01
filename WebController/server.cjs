@@ -6,7 +6,7 @@ const path = require("node:path");
 const { randomUUID, randomBytes, randomInt, timingSafeEqual } = require("node:crypto");
 const { readServerConfig, sanitizeIceServers } = require("./server-config.cjs");
 
-// Protocol 10: update server.cjs, index.html and RemoteInputGateway.cs together.
+// Protocol 11: update server.cjs, index.html and RemoteInputGateway.cs together.
 // Each room belongs to one live host connection. No client can select another
 // room after authentication. This in-memory registry is for ONE server process.
 //
@@ -25,8 +25,15 @@ const { readServerConfig, sanitizeIceServers } = require("./server-config.cjs");
 //     web guests). The server fills in "from" and only applies the class policy: "state" may be
 //     dropped (rate or a backed-up receiver), "reliable" is never dropped - a sender over its
 //     limit is closed (rate_limited), a receiver too far behind is closed (slow_consumer).
+//
+// Protocol 11 (NAWABA_SPEC_GameMultiplayer_v2 step 3):
+//  E. Game players request, cancel, approve and give back turns through the host (proxy_*): one
+//     queue and the same R1-R9 rules as web guests. A queue entry / grant of a game player has
+//     kind "player"; everything meant for that player goes to the host marked forPlayer, and the
+//     host passes it on. A player's grant has no video: it becomes active when the host reports
+//     the player's PC ready (proxy_started), and the player leaving ends it (R7).
 function createApplication(options = {}) {
-    const PROTOCOL = 10;
+    const PROTOCOL = 11;
     const { hostKey } = options;
     const validKey = key => typeof key === "string" && /^[a-f0-9]{64}$/.test(key);
     if (!validKey(hostKey)) throw new Error("A 32-byte host key is required.");
@@ -127,6 +134,21 @@ function createApplication(options = {}) {
     function isOpen(socket) {
         return !!socket && socket.readyState === WebSocket.OPEN;
     }
+    // A queue entry / grant / offer runner of a game player (E): the host speaks for them.
+    function playerRecord(record) {
+        return !!record && record.kind === "player";
+    }
+    // To the owner of a request or grant: the web guest, or the host for a game player.
+    function sendOwner(room, record, message) {
+        if (!record) return false;
+        if (playerRecord(record)) return send(room, room.host, { ...message, forPlayer: record.controllerId });
+        return send(room, participant(room, record.controllerId), message);
+    }
+    function ownerAlive(room, record) {
+        if (!record) return false;
+        return playerRecord(record) ? room.players.has(record.controllerId) && isOpen(room.host)
+            : isOpen(participant(room, record.controllerId));
+    }
     // Room-wide messages (stage, host state, headcount) go to every participant.
     function broadcast(room, message) {
         for (const socket of room.participants.values()) send(room, socket, message);
@@ -150,8 +172,9 @@ function createApplication(options = {}) {
     }
     function publishQueue(room) {
         if (room.closed) return;
-        send(room, room.host, { type: "queue_status", queue: room.queue.map(entry => ids(entry)) });
-        room.queue.forEach((entry, index) => send(room, participant(room, entry.controllerId),
+        send(room, room.host, { type: "queue_status",
+            queue: room.queue.map(entry => ({ ...ids(entry), kind: entry.kind || "web" })) });
+        room.queue.forEach((entry, index) => sendOwner(room, entry,
             { type: "queue_position", ...ids(entry), position: index + 1, total: room.queue.length }));
     }
     // Removes one entry. The owner is told why unless they already left.
@@ -159,7 +182,7 @@ function createApplication(options = {}) {
         const index = queueIndex(room, controllerId);
         if (index < 0) return false;
         const [entry] = room.queue.splice(index, 1);
-        if (tellOwner) send(room, participant(room, controllerId), { type: "request_rejected", ...ids(entry), reason });
+        if (tellOwner) sendOwner(room, entry, { type: "request_rejected", ...ids(entry), reason });
         publishQueue(room);
         return true;
     }
@@ -168,8 +191,11 @@ function createApplication(options = {}) {
         if (!previous) return;
         room.grant = null; // Invalidate before notifying either peer.
         const message = { type: "control_revoked", ...ids(previous), reason };
-        send(room, room.host, message);
-        send(room, participant(room, previous.controllerId), message);
+        if (playerRecord(previous)) sendOwner(room, previous, message);   // the host, once
+        else {
+            send(room, room.host, message);
+            send(room, participant(room, previous.controllerId), message);
+        }
         log(`[room ${room.id}] revoked: ${reason}`);
     }
     function matches(message, record) {
@@ -302,29 +328,35 @@ function createApplication(options = {}) {
         if (!room.grant) return "host";
         return room.grant.active && !room.grant.transitioning ? room.grant.controllerId : null;
     }
-    function runnerSocket(room, runner) {
-        return runner === "host" ? room.host : participant(room, runner);
+    // The runner of an offer: "host", or the grant owner (web guest or game player).
+    function runnerRecord(room, runner) {
+        if (runner === "host") return null;
+        return room.grant && room.grant.controllerId === runner ? room.grant : { controllerId: runner, kind: "web" };
+    }
+    function sendRunner(room, offer, message) {
+        if (offer.runner === "host") return send(room, room.host, message);
+        return sendOwner(room, offer.runnerRecord, message);
     }
     function canOffer(room) {
         const front = room.queue[0];
-        return room.approvalAllowed && !!front && isOpen(participant(room, front.controllerId)) &&
-            room.viewers.get(front.controllerId)?.state === "ready" &&
+        return room.approvalAllowed && !!front && ownerAlive(room, front) &&
+            (playerRecord(front) || room.viewers.get(front.controllerId)?.state === "ready") &&
             isOpen(room.host) && room.pendingHandover === null && runnerOf(room) !== null;
     }
     function clearOffer(room, reason) {
         const offer = room.offer;
         if (!offer) return;
         room.offer = null;
-        send(room, runnerSocket(room, offer.runner), { type: "offer_cleared", targetRequestId: offer.requestId, reason });
+        sendRunner(room, offer, { type: "offer_cleared", targetRequestId: offer.requestId, reason });
     }
     function makeOffer(room, now) {
         const front = room.queue[0];
         const runner = runnerOf(room);
         room.offer = { controllerId: front.controllerId, requestId: front.requestId, nickname: front.nickname,
-            runner, offeredAt: now, deadline: now + offerTimeout };
-        send(room, runnerSocket(room, runner), { type: "request_offered", targetControllerId: front.controllerId,
+            runner, runnerRecord: runnerRecord(room, runner), offeredAt: now, deadline: now + offerTimeout };
+        sendRunner(room, room.offer, { type: "request_offered", targetControllerId: front.controllerId,
             targetRequestId: front.requestId, nickname: front.nickname, expiresInMs: offerTimeout });
-        send(room, participant(room, front.controllerId), { type: "request_offered", ...ids(front),
+        sendOwner(room, front, { type: "request_offered", ...ids(front),
             expiresInMs: offerTimeout, toHost: runner === "host" });
     }
     function updateOffer(room, now) {
@@ -355,6 +387,12 @@ function createApplication(options = {}) {
         publishQueue(room);
         room.grant = { ...approved, grantId: randomUUID(), active: false, transitioning: false,
             approvedAt: performance.now(), startAt: null, lastInputAt: 0, lastSequence: -1 };
+        if (playerRecord(approved)) {
+            // No video: the host moves the turn to the player's PC and reports proxy_started.
+            if (!sendOwner(room, room.grant, { type: "control_granted", ...ids(room.grant), kind: "player" }))
+                revoke(room, "connection_lost");
+            return;
+        }
         const viewer = room.viewers.get(approved.controllerId);
         const forGuest = { type: "control_granted", ...ids(room.grant) };
         if (!send(room, room.host, { ...forGuest, viewerId: viewer ? viewer.viewerId : "" }) || !send(room, owner, forGuest))
@@ -446,14 +484,13 @@ function createApplication(options = {}) {
                 if (message.type === "approve_control") {
                     const now = performance.now();
                     const front = room.queue[0];
-                    const owner = front && participant(room, front.controllerId);
                     const offer = room.offer;
                     const handover = room.pendingHandover;
                     // (a) the host is the runner and approves the request offered to it.
                     const asRunner = !room.grant && offer && offer.runner === "host" && matches(message, offer);
                     // (b) the host carries out what the web runner approved.
                     const forRunner = !asRunner && handover && matches(message, handover) && now - handover.at <= handoverTimeout;
-                    if ((!asRunner && !forRunner) || !matches(message, front) || !isOpen(owner)) {
+                    if ((!asRunner && !forRunner) || !matches(message, front) || !ownerAlive(room, front)) {
                         // Includes the host approving directly while a guest is the runner (R9).
                         send(room, socket, { type: "request_rejected", controllerId: message.controllerId,
                             requestId: message.requestId, grantId: "", nickname: "", reason: "not_available" });
@@ -498,7 +535,7 @@ function createApplication(options = {}) {
                     if (!matchesGrant(room, message) || !room.grant.active) return;
                     const grant = room.grant;
                     Object.assign(grant, { active: false, transitioning: true, transitionAt: performance.now(), startAt: null });
-                    send(room, participant(room, grant.controllerId), { type: "stage_transition", ...ids(grant) });
+                    sendOwner(room, grant, { type: "stage_transition", ...ids(grant) });
                     return;
                 }
                 if (message.type === "resume_control") {
@@ -507,6 +544,11 @@ function createApplication(options = {}) {
                     const grant = room.grant;
                     Object.assign(grant, { grantId: randomUUID(), transitioning: false,
                         approvedAt: performance.now(), lastSequence: -1, lastInputAt: 0 });
+                    if (playerRecord(grant)) {
+                        if (!sendOwner(room, grant, { type: "control_granted", ...ids(grant), resumed: true, kind: "player" }))
+                            revoke(room, "connection_lost");
+                        return;
+                    }
                     const viewer = room.viewers.get(grant.controllerId);
                     const notification = { type: "control_granted", ...ids(grant), resumed: true };
                     if (!send(room, socket, { ...notification, viewerId: viewer ? viewer.viewerId : "" }) ||
@@ -558,6 +600,55 @@ function createApplication(options = {}) {
                 if (message.type === "remove_request") {
                     const entry = room.queue[queueIndex(room, message.controllerId)];
                     if (matches(message, entry)) dropRequest(room, entry.controllerId, "host_removed");
+                    return;
+                }
+                if (message.type.startsWith("proxy_")) {
+                    // A game player's request / turn, carried by the host (E).
+                    const playerId = message.playerId;
+                    if (!validUuid(playerId)) { socket.close(1008, "Invalid proxy message"); return; }
+                    const player = room.players.get(playerId);
+                    const now = performance.now();
+                    const mine = playerRecord(room.grant) && room.grant.controllerId === playerId;
+                    if (message.type === "proxy_request") {
+                        // Gone meanwhile, already waiting or already playing: nothing changes (R4).
+                        if (!player || queueIndex(room, playerId) >= 0 || mine) return;
+                        const entry = { controllerId: playerId, requestId: randomUUID(), nickname: player.nickname,
+                            kind: "player", requestedAt: now };
+                        room.queue.push(entry);
+                        sendOwner(room, entry, { type: "request_received", ...ids(entry) });
+                        publishQueue(room);
+                        updateOffer(room, now);
+                        return;
+                    }
+                    if (message.type === "proxy_cancel" || message.type === "proxy_release") {
+                        if (queueIndex(room, playerId) >= 0) dropRequest(room, playerId, "controller_stopped");
+                        if (message.type === "proxy_release" && mine) revoke(room, "controller_stopped");
+                        updateOffer(room, now);
+                        return;
+                    }
+                    if (message.type === "proxy_approve") {
+                        // The game player who is the runner approves the request offered to them (R1, R5).
+                        const offer = room.offer;
+                        const target = message.targetRequestId;
+                        if (typeof target !== "string" || target.length > 64 || !mine || !room.grant.active ||
+                            !offer || offer.runner !== playerId || offer.requestId !== target) return;
+                        room.offer = null;
+                        room.pendingHandover = { controllerId: offer.controllerId, requestId: offer.requestId, at: now };
+                        sendOwner(room, room.grant, { type: "offer_cleared", targetRequestId: offer.requestId, reason: "approved" });
+                        send(room, room.host, { type: "runner_approved", controllerId: offer.controllerId,
+                            requestId: offer.requestId, nickname: offer.nickname });
+                        return;
+                    }
+                    if (message.type === "proxy_started") {
+                        // The player's PC took over (authority_ready): the turn is on.
+                        if (!mine || message.grantId !== room.grant.grantId || room.grant.active ||
+                            room.grant.transitioning) return;
+                        room.grant.active = true;
+                        room.grant.lastInputAt = now;
+                        sendOwner(room, room.grant, { type: "control_started", ...ids(room.grant) });
+                        return;
+                    }
+                    socket.close(1008, "Invalid proxy message");
                     return;
                 }
                 if (message.type === "game_msg") {
@@ -839,6 +930,10 @@ function createApplication(options = {}) {
                 if (room.closed || room.players.get(playerId) !== player) return;
                 room.players.delete(playerId);
                 send(room, room.host, { type: "player_left", playerId, reason: socket.closeReason || "left" });
+                // Their request ends; their turn goes back to the host (R7).
+                dropRequest(room, playerId, "controller_disconnected", false);
+                if (room.grant?.controllerId === playerId) revoke(room, "controller_disconnected");
+                updateOffer(room, performance.now());
                 log(`[room ${room.id}] game player left (${seatsTaken(room)})`);
             });
         });
@@ -852,7 +947,7 @@ function createApplication(options = {}) {
             if (room.grant && !room.grant.transitioning && !room.grant.active && room.grant.startAt === null &&
                 now - room.grant.approvedAt >= readyTimeout) revoke(room, "ready_timeout");
             // The player's video must keep arriving from the countdown on.
-            if (room.grant && room.grant.startAt !== null && !videoFresh(grantViewer(room), now))
+            if (room.grant && !playerRecord(room.grant) && room.grant.startAt !== null && !videoFresh(grantViewer(room), now))
                 revoke(room, "video_timeout");
             // Revocation removes the grant, so a cancelled countdown cannot restart it.
             if (room.grant && !room.grant.active && room.grant.startAt !== null && now >= room.grant.startAt) {
@@ -863,7 +958,8 @@ function createApplication(options = {}) {
                     !send(room, participant(room, room.grant.controllerId), notification))
                     revoke(room, "connection_lost");
             }
-            if (room.grant && room.grant.active && now - room.grant.lastInputAt >= inputTimeout)
+            // A game player's PC runs the turn itself: no web input stream to time out.
+            if (room.grant && room.grant.active && !playerRecord(room.grant) && now - room.grant.lastInputAt >= inputTimeout)
                 revoke(room, "input_timeout");
             updateOffer(room, now);
         }
@@ -891,7 +987,7 @@ if (require.main === module) {
         const relay = config.iceServers && config.iceServers.some(s => s.urls.some(u => !u.startsWith("stun:")));
         console.log(`[NaWaBa] ICE: ${relay ? "STUN + TURN relay configured" : "STUN only (no TURN relay)"}`);
         app.server.listen(config.port, config.listenHost, () => {
-            console.log(`[server] listening on ${config.listenHost}:${config.port} (protocol 10)`);
+            console.log(`[server] listening on ${config.listenHost}:${config.port} (protocol 11)`);
             console.log("Guest status notifications enabled for supported Unity clients.");
             console.log("Each host creates a room. Copy its invite from the Unity multiplayer lobby.");
         });

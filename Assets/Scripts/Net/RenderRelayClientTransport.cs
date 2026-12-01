@@ -11,7 +11,7 @@ using UnityEngine;
 // The socket runs on a worker task; everything reaches the game in Tick (main thread).
 public sealed class RenderRelayClientTransport : IGameTransport
 {
-    public const int ServerProtocol = 10;
+    public const int ServerProtocol = 11;
     private const int MaxIncoming = 4096;
     private const int MaxOutgoing = 256;
     private const int StateBacklog = 48;

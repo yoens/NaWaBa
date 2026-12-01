@@ -7,9 +7,9 @@ using UnityEngine;
 // on their own: at every fork only left/right can be chosen. The right way drops one level
 // deeper; the wrong way is shut by a gate (fail), no choice runs into the wall (fail).
 // A fail restarts from the top with the same sequence, shown again.
-// Handoff rule (user decision): whoever starts a try keeps it until it fails or succeeds, so
-// new approvals are only allowed while the arrows are shown or after a fail. Take Back /
-// leaving still works at any time (the run pauses and continues as it was).
+// Handoff rule (user decision 2026-12-01, replaces "one player per try"): approvals at any time
+// during play, also mid-run - the run pauses for the handoff and the next player continues it
+// exactly where it was. Not while leaving the stage (cleared / finished).
 [DefaultExecutionOrder(-100)]
 public class CryptRunStageController : MonoBehaviour, IStageFlow
 {
@@ -261,10 +261,9 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
         handoff.Tick(dt);
 
         bool done = state == State.Finished || state == State.Advancing;
-        // One player per try: approvals only while the arrows are shown or after a fail.
+        // Handoff at any time while playing (the run pauses and goes on as it was).
         if (usesPersistentGateway)
-            gateway.AllowRemoteApproval = gateway.isActiveAndEnabled && inputRouter.isActiveAndEnabled &&
-                (state == State.Memory || state == State.Failed);
+            gateway.AllowRemoteApproval = gateway.isActiveAndEnabled && inputRouter.isActiveAndEnabled && !done;
 
         actor.Frozen = true;
         bool paused = handoff.Paused && !done;

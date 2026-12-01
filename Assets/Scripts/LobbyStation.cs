@@ -81,6 +81,8 @@ public class LobbyStation : MonoBehaviour
 
     private void Activate()
     {
+        // A game player's PC: the host picks difficulty and starts; leaving and the character are theirs.
+        if (GameSession.IsGamePlayer && (kind == Kind.Difficulty || kind == Kind.Start)) return;
         flash = 0.4f;
         if (kind == Kind.PreviousCharacter || kind == Kind.NextCharacter || kind == Kind.Difficulty)
             NaWaBaAudio.Play(NaWaBaSfx.Select);

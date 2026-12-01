@@ -295,5 +295,6 @@ public static class NaWaBaStrings
         ("GAME PLAYERS: {0}", "게임 참가자: {0}"),
         ("WEB GUESTS: {0}", "웹 게스트: {0}"),
         ("GAME", "게임"),
+        ("HOST", "호스트"),
     };
 }

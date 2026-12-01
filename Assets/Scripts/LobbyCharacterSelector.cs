@@ -4,6 +4,9 @@ using UnityEngine;
 public class LobbyCharacterSelector : MonoBehaviour
 {
     [SerializeField] private CharacterDefinition[] characters;
+    // The lobby's characters (other room members' characters are looked up here by id).
+    public System.Collections.Generic.IReadOnlyList<CharacterDefinition> Characters =>
+        characters ?? System.Array.Empty<CharacterDefinition>();
     [SerializeField] private Transform previewRoot;
     [SerializeField] private TMP_Text characterNameText;
 
