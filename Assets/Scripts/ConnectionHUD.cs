@@ -13,7 +13,7 @@ public class ConnectionHUD : MonoBehaviour
     [SerializeField] private Button removeRequestButton;
 
     private bool IsSinglePlayer => gateway.UsesGameSessionMode &&
-        GameSession.Mode == GameMode.SinglePlayer;
+        GameSession.Mode != GameMode.Multiplayer;   // a game player's PC has no host HUD
 
     private void Awake()
     {

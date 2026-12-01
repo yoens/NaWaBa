@@ -58,7 +58,7 @@ public abstract class ForestStageBase : MonoBehaviour, IStageFlow
     protected virtual string RegionClearText => "숲의 보물을 찾았다! 지역 클리어";
     protected virtual string Hint => "";
     protected virtual string IntroStatus => "(SPACE: SKIP)";
-    protected bool IsSinglePlayer => GameSession.Mode == GameMode.SinglePlayer;
+    protected bool IsSinglePlayer => GameSession.Mode != GameMode.Multiplayer;   // a game player (MultiplayerClient) plays locally too
     protected bool Done => phase == Phase.Advancing || phase == Phase.Finished;
     protected bool IntroPlaying => intro != null && intro.IsPlaying;
     protected bool Initialized => initialized;

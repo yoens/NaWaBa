@@ -94,7 +94,10 @@ public class MultiplayerLobbyController : MonoBehaviour
             // Two lines fit the existing status label; no extra Inspector reference is required.
             string state = !gateway.SupportsGuestStatus ? Loc.T("UPDATE SERVER") :
                 gateway.IsGuestConnected ? Loc.F("GUESTS: {0}", gateway.ParticipantCount) : Loc.T("WAITING FOR GUEST");
-            connectionStatusText.text = state + "\n" + Loc.F("ROOM: {0}", gateway.RoomLabel) + VideoNote();
+            // The room code game players type in (also shown large by GameHostNet); web guests use the link.
+            string code = string.IsNullOrEmpty(gateway.RoomCode) ? gateway.RoomLabel : gateway.RoomCode;
+            string players = gateway.GamePlayerCount > 0 ? " · " + Loc.F("GAME PLAYERS: {0}", gateway.GamePlayerCount) : "";
+            connectionStatusText.text = state + "\n" + Loc.F("ROOM: {0}", code) + players + VideoNote();
         }
         else if (connecting)
             connectionStatusText.text = Loc.T("CONNECTING...");

@@ -3,7 +3,8 @@ using UnityEngine;
 public enum GameMode
 {
     SinglePlayer,
-    Multiplayer
+    Multiplayer,          // this PC hosts the room (web guests and game players join it)
+    MultiplayerClient     // this PC joined someone's room with a room code (GameClientSession)
 }
 
 public static class GameSession
@@ -17,6 +18,8 @@ public static class GameSession
     {
         Mode = mode;
     }
+
+    public static bool IsGamePlayer => Mode == GameMode.MultiplayerClient;
 
     // Character or difficulty changed (lobby buttons and the deck stations show the same choice).
     public static event System.Action Changed;

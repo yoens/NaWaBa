@@ -1,0 +1,125 @@
+# 스테이지 동기화 조사 (NAWABA_SPEC_GameMultiplayer_v2 §5.0)
+
+작성 2026-12-01, 코드 기준 커밋 `644c847` + 작업 트리. **사용자 확인 전 초안** — 확인 후 순서 2(실험 씬)를 시작한다.
+분류: **T** 시간 함수(위치 = f(판 시각)) · **S** 시드 일정 · **E** 이벤트(호스트 확정, `eventId`) · **C** 장식(동기화 안 함).
+"지금"은 현재 코드가 무엇으로 움직이는지, "할 일"은 순서 5에서 바꿀 내용.
+
+## 0. 요약
+
+- 위험 요소 대부분이 **이미 스크립트로 위치를 계산**한다(물리 엔진의 충돌·힘으로 움직이는 함정은 없음). 눈덩이도
+  Rigidbody지만 `MovePosition`으로 놓는 운동학 물체라 T/S로 바꿀 수 있다.
+- 이미 공용 시계가 있는 곳: 성 내부 함정(`TrapClock`), 무덤 유령(`GraveClock`). → `RunClock`을 읽게만 바꾸면 된다.
+- 자기 시계를 따로 누적하는 곳: 성 앞 이동 발판(`ClimbMover.time`), 급류 장애물(`RiverObstacle.clock`), 덩굴 흔들림(`Time.time`).
+- 무작위가 `Environment.TickCount`·`UnityEngine.Random`인 곳: 성문 기억 순서, 지하 갈림길 순서, 눈덩이 생성. → 판 시드로.
+- **결정이 필요한 곳 1개**: 눈덩이 "조준" 생성(러너 위치를 노림) — §5 Q1.
+- 공통 캐릭터(`ClimbActorController`)는 코요테·점프 버퍼 같은 이동 타이머가 없다. 러너 상태 core는 위치·회전·속도·접지·
+  발판 속도(`carryVelocity`)·리스폰 지점이면 충분하다. 특수 이동은 스테이지가 `actor.Frozen` + `ScriptedVelocity`로 직접 움직인다
+  (급류 보트, 지하 갈림길 자동 달리기, 덩굴).
+
+## 1. 공통 (모든 스테이지)
+
+| 요소 | 지금 | 분류 | 할 일 |
+|---|---|---|---|
+| 러너 캐릭터 `ClimbActorController` | 로컬 입력 + Rigidbody | 러너 상태 | core: pos, rotY, vel, grounded, carryVelocity / progress: respawn 지점 / fx: jump·land·step 카운터 |
+| 교대 정지 `StageHandoff` | 컨트롤러가 Tick | E | 순서 3 권한 이전 절차가 대신함(clock_pause/resume) |
+| 인트로 `StageIntroCamera` | 각 PC 로컬 | C | 각자 재생, 판 시계는 인트로 중 멈춤 |
+| 챕터 카드·암전 `StageChapter` | 로컬 연출 | C | `load_stage` 시점에 각자 재생 |
+| 기록 `RunRecord` | 호스트 로컬 | E | 호스트만 기록(참가자 PC에서는 끔) |
+| 소리 `NaWaBaAudio` | 로컬 | C(+fx) | 러너 행동 소리는 fx 카운터로, 퍼즐 소리는 이벤트 적용 시 |
+| 지도·해금 `WorldProgress` | PlayerPrefs | — | 호스트만 저장. 참가자 PC는 읽기·쓰기 안 함 |
+| 결과 화면 | 로컬 IMGUI | E | 호스트가 `run_result` 이벤트로 알림, 참가자는 보기만(버튼 없음) |
+
+## 2. 스테이지별
+
+### 지역 0 구름성
+
+| 스테이지 | 요소 | 지금 | 분류 | 할 일 / 비고 |
+|---|---|---|---|---|
+| 1 설산 `SnowClimbStageController` | 눈덩이 `SnowSlope` | `FixedUpdate` 누적 타이머 + `UnityEngine.Random` 생성, 위치는 `travelled`로 스크립트 배치 | **S** | 생성 일정(간격·줄·크기·x)을 판 시드로, 위치 = f(시각 − 생성 시각). **조준 공은 Q1** |
+| | 눈덩이 파편 | Rigidbody 물리 | C | 각자 |
+| | 맞음·정상 도착 | 트리거 → 컨트롤러 | E | 러너 PC 판정 → `hit`·`goal` |
+| | 장애물·벽 | 고정 | — | — |
+| 2 성 앞 `ClimbStageController` | 이동 발판 `ClimbMover` | 자기 `time` 누적(일시정지 static) | **T** | `time = RunClock × SpeedScale`. 발판에 `NetId`(attach 기준) |
+| | 체크포인트 `ClimbCheckpoint`·골 | 트리거 | E | NetId |
+| 3 성문 `GateStageController` | 기억 순서 | `System.Random(TickCount)` | **S** | 판 시드 파생 |
+| | 색 버튼 `MemoryPlate`(PressButton) | 밟기 트리거 | E | 눌림 = 이벤트(NetId), 버튼 눌림 연출은 이벤트 적용 시 |
+| | 등불 `MemoryLamp`·문 `GateDoor` | 상태 연출 | E | 스테이지 상태 part(라운드·입력 진행·문 열림) |
+| 4 성 내부 `KeepStageController` | 진자·슬라이더·가시·화살 `Trap*` | `TrapClock.Time` (컨트롤러가 누적) | **T** | `TrapClock.Time = RunClock − 시작 시각`. 화살은 발사 횟수도 시각 함수라 그대로 맞음 |
+| | 함정 맞음 `TrapHazard` | 트리거 | E | 러너 판정 → `hit` |
+| | 시간 제한 `keepTimeLimit` | 컨트롤러 누적 | T | 남은 시간 = 제한 − (RunClock − 시작) |
+| | 체크포인트·골·보물 연출 | 트리거·`TreasureChestFx` | E | 보물 연출은 이벤트 적용 시 |
+| | `KeepStuckProbe` | 로컬 진단 | C | 러너 PC만 |
+
+### 지역 1 무덤
+
+| 스테이지 | 요소 | 지금 | 분류 | 할 일 / 비고 |
+|---|---|---|---|---|
+| 1 유령 순찰 `GraveStageController` | 유령 `GraveGhost` | `GraveClock.Time`의 함수 | **T** | `GraveClock.Time = (RunClock − 시작) × ghostSpeed`. 유령은 인트로 중에도 움직임 — 인트로도 판 시계로 셀지 결정 필요(§5 Q3) |
+| | 유령 닿음 | 트리거 | E | 러너 판정 → `fell`류(체크포인트 복귀) |
+| | 체크포인트·골 | 트리거 | E | NetId |
+| 2 지하 갈림길 `CryptRunStageController` | 화살표 순서 | `System.Random(TickCount)` | **S** | 판 시드(재도전 = 같은 순서, 씬 들어올 때마다 새로 = stageEpoch 파생) |
+| | 자동 달리기 | 컨트롤러가 경로 위치 계산 | 러너 상태 | moveMode `crypt_run`: leg, 경로 거리, 현재 갈림길, 고른 방향 |
+| | 철창·실패·하강 | 상태 연출 | E | `fork_choice`, `failed` |
+| | 장식 유령 `CryptFloat`, 흔들림 | `Time.time` | C | |
+| 3 거울 동굴 `MirrorStageController` | 거울 밀기·돌리기 `MirrorPiece` | 러너 입력 → 칸 이동 | E | `mirror_push {NetId, 방향}` / `mirror_turn`, 스테이지 상태 part = 모든 거울 칸·방향, 열린 문 |
+| | 빛·수정 `MirrorSource/Target` | 거울 배치의 함수 | 파생 | 각 PC가 배치로 다시 계산 |
+| | 리셋 판·보물 | 트리거 | E | |
+
+### 지역 2 숲
+
+| 스테이지 | 요소 | 지금 | 분류 | 할 일 / 비고 |
+|---|---|---|---|---|
+| 1 급류 `RiverStageController` | 보트 | 컨트롤러가 물길 그래프 위에서 계산 | 러너 상태 | moveMode `boat`: 현재 물길·진행 거리·옆 위치·조향 속도·속도, 내구도, 남은 시간, 무적 시간, 고른 갈림길 |
+| | 바위·흔들리는 통나무 `RiverObstacle` | 자기 `clock` 누적 | **T** | `clock = RunClock − 시작` |
+| | 부딪힘·시간 초과·도착 | 컨트롤러 판정 | E | |
+| | 물결·잎 `RiverWaterFlow/Floater`, 물자국 | `Time` | C | |
+| 2 덩굴 `VineStageController` | 덩굴 흔들림(안 잡힌 덩굴) `VineRope` | `Time.time` sin | **T** | 잡기 판정에 쓰이므로 판 시계로 |
+| | 매달림·비행 | 컨트롤러가 직접 계산 | 러너 상태 | moveMode `vine_hang`: 덩굴 NetId, holdLength, angle, omega / `vine_fly`: flyVelocity, 놓은 덩굴(released) |
+| | 밧줄 모양 시뮬레이션 | 점 사슬 | C | 각자(판정은 직선) |
+| | 체크포인트·도착 | 트리거 | E | |
+| 3 수로 `AqueductStageController` | 수로 조각 회전 `AqueductPipe` | 러너 점프 → 90° | E | `pipe_turn {NetId}`, 상태 part = 모든 조각 방향·구역 진행 |
+| | 물 흐름·물레 | 배치의 함수 + 연출 | 파생/C | |
+| | 리셋 판·석문·출구 | 트리거 | E | |
+| 4 보물방 `VaultStageController` | 버튼·석판·조각상·손잡이 `Vault*` | 러너 트리거 | E | 상태 part = 문제별 선택 상태·입력 순서·풀린 문제·문 |
+| | 오답 복귀 | 컨트롤러 | E | `vault_fail` (입구로 이동 = 러너 리스폰) |
+| | 빛·자라기 연출 | 로컬 | C | 이벤트 적용 시 재생 |
+
+### 로비 (확정 2026-12-01: 게임 참가자가 각자 캐릭터로 돌아다님 — 순서 1e)
+
+| 요소 | 지금 | 분류 | 할 일 |
+|---|---|---|---|
+| 각 참가자 캐릭터 | 로컬 1명 | 참가자별 상태 | 각자 자기 캐릭터를 계산해 `lobby_state`(State, 10~15Hz: pos, rotY, 속도, 접지, 캐릭터 id) — 호스트가 모두에게 중계 |
+| 발판 `LobbyStation` | 밟으면 캐릭터·난이도·출발 | — | **참가자 PC에서는 캐릭터 발판만** 동작(자기 캐릭터 변경). 난이도·출발·메인 메뉴 발판은 호스트만 |
+| 트램펄린 `LobbySpring` | 각자 | 로컬 | 자기 캐릭터에만 |
+| 전시물 `LobbyMotion`, 색 버튼 음 | `Time` | C | |
+
+## 3. 러너 이동 방식(moveMode)과 교대 보류
+
+| moveMode | 스테이지 | 넘길 필드(§3.7 확장) | 교대 |
+|---|---|---|---|
+| `ground` / `air` | 공통 | core만 | 언제나 |
+| `platform` | 성 앞 | attach: 발판 NetId, localPos, localRotY | 언제나 |
+| `respawn` | 공통 | progress: 체크포인트 NetId | 끝날 때까지 보류(짧음) |
+| `crypt_run` | 지하 갈림길 | leg, 거리, 갈림길 번호, 고른 방향 | **지금 규칙과 같게** 화살표 표시·실패 직후만 |
+| `boat` | 급류 | 위 표 | **지금 규칙과 같게** 카운트다운·실패 직후만 |
+| `vine_hang` / `vine_fly` | 덩굴 | 위 표 | 언제나(제안값) — 비행 중 교대가 어색하면 착지까지 보류 |
+| `puzzle` | 거울·수로·보물방 | 없음(퍼즐 상태는 스테이지 part) | 언제나, 보물방 오답 복귀 연출 중만 보류 |
+| `reveal` / `treasure` | 덩굴 끝·보물 연출 | — | 보류 |
+
+## 4. `NetId`가 필요한 오브젝트
+
+이동 발판(`ClimbMover`), 모든 체크포인트(`ClimbCheckpoint`·`TrapCheckpoint`·`GraveCheckpoint`·`VineCheckpoint`), 골(`ClimbGoal`·`KeepGoal`·
+`GraveGoal`·`AqueductExit`·보물 `MirrorTreasure`·`VaultTreasure`), 색 버튼 `MemoryPlate`, 거울 `MirrorPiece`, 리셋 판(거울·수로),
+수로 조각 `AqueductPipe`, 보물방 `VaultSwitch`·`VaultSelector`·`VaultLever`, 덩굴 `VineRope`, 문(`GateDoor`·`RuinDoor`), 함정 맞음 판정
+(`TrapHazard` — 어느 함정에 맞았는지 로그용, 필수는 아님). 빌더가 만들 때 자동 부여 + 기존 씬 일괄 부여 메뉴.
+
+## 5. 사용자 결정이 필요한 것
+
+- **Q1 눈덩이 조준**: 지금은 일부 눈덩이가 생성 순간 **러너의 x 위치**를 노린다. 같은 시드로 각 PC가 계산하면 구경 PC의 러너 위치
+  (보간된 근사치)가 달라 공 위치가 어긋난다.
+  - (가, 추천) 조준 공만 **러너 PC가 생성 이벤트**(`snow_spawn {t, x, r}`)로 보내고, 나머지는 시드 일정. 조준 느낌 유지.
+  - (나) 조준 없앰 → 전부 시드 일정(완전 결정적). 난이도 느낌이 조금 달라짐.
+- **Q2 지하 갈림길·급류의 시도 단위 교대**는 지금 규칙(시작 전·실패 직후만)을 그대로 쓴다 — 별도 moveMode 넘김이 거의 필요 없어
+  위험이 낮다. 바꿀 생각이 없으면 이대로.
+- **Q3 유령의 인트로 중 움직임**: 판 시계는 인트로 중 멈추는 것이 원칙(§2.1). 유령만 인트로에도 움직이게 하려면 "인트로 시계"를
+  따로 두어야 한다. (추천) 인트로 중에는 유령도 멈춤 — 각 PC 인트로 길이가 달라도 어긋나지 않음.

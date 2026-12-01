@@ -60,7 +60,7 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
     private string[] resultLines;
     private string statusLabel = "";
 
-    private bool IsSinglePlayer => GameSession.Mode == GameMode.SinglePlayer;
+    private bool IsSinglePlayer => GameSession.Mode != GameMode.Multiplayer;   // a game player (MultiplayerClient) plays locally too
     private bool IntroPlaying => intro != null && intro.IsPlaying;
     private int PlayedRooms => Mathf.Max(1, rooms.Length);   // every room, on every difficulty (2026-11-30)
 

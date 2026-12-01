@@ -51,7 +51,7 @@ public class ClimbStageController : MonoBehaviour, IStageFlow
     private bool IntroPlaying => intro != null && intro.IsPlaying;
     private int checkpointOrder;
 
-    private bool IsSinglePlayer => GameSession.Mode == GameMode.SinglePlayer;
+    private bool IsSinglePlayer => GameSession.Mode != GameMode.Multiplayer;   // a game player (MultiplayerClient) plays locally too
 
     private void Awake()
     {

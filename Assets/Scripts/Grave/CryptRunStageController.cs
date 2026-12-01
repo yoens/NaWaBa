@@ -88,7 +88,7 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
     private string statusLabel = "";
     private Texture2D arrowTexture;
 
-    private bool IsSinglePlayer => GameSession.Mode == GameMode.SinglePlayer;
+    private bool IsSinglePlayer => GameSession.Mode != GameMode.Multiplayer;   // a game player (MultiplayerClient) plays locally too
 
     private void Awake()
     {

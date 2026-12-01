@@ -153,6 +153,10 @@ public class RemoteInputGateway : MonoBehaviour
     // share it: state is dropped well before this, a reliable overflow ends the session.
     private const int MaxPendingMessages = 128;
     private const int GameStateBacklog = 48;
+    // Incoming: game players' state arrives ~30 Hz each, so a scene-load hitch of a few seconds
+    // must not overflow it. Handled per frame: up to MaxIncomingPerFrame.
+    private const int MaxIncomingMessages = 4096;
+    private const int MaxIncomingPerFrame = 512;
     public const int GamePayloadMax = 8192;
     private const double InputTimeout = 0.5;
     private Session session;
@@ -194,6 +198,8 @@ public class RemoteInputGateway : MonoBehaviour
     private readonly Dictionary<string, string> playerNames = new Dictionary<string, string>();
     public int GamePlayerCount => IsConnected ? playerNames.Count : 0;
     public IEnumerable<string> GamePlayerNames => playerNames.Values;
+    public string GamePlayerName(string playerId) =>
+        playerId != null && playerNames.TryGetValue(playerId, out string name) ? name : "";
 
     // cls: "state" (may be dropped when the link is backed up) or "reliable" (never dropped).
     // to: a playerId or "players" (every game player).
@@ -514,7 +520,8 @@ public class RemoteInputGateway : MonoBehaviour
     private void OnEnable()
     {
         // Before reading credentials or starting a network worker.
-        if (useGameSessionMode && GameSession.Mode == GameMode.SinglePlayer)
+        // A game player's PC (MultiplayerClient) never opens a host connection either.
+        if (useGameSessionMode && GameSession.Mode != GameMode.Multiplayer)
         {
             enabled = false;
             return;
@@ -579,7 +586,7 @@ public class RemoteInputGateway : MonoBehaviour
             using (var linked = CancellationTokenSource.CreateLinkedTokenSource(current.cancellation.Token))
             {
                 socket.Options.SetRequestHeader("X-NaWaBa-Host-Key", hostKey);
-                socket.Options.SetRequestHeader("X-NaWaBa-Protocol", "9");
+                socket.Options.SetRequestHeader("X-NaWaBa-Protocol", ProtocolVersion.ToString());
                 socket.Options.SetRequestHeader("X-NaWaBa-Guest-Status", "1");
                 linked.CancelAfter(TimeSpan.FromSeconds(120));
                 await socket.ConnectAsync(new Uri(address), linked.Token).ConfigureAwait(false);
@@ -630,7 +637,7 @@ public class RemoteInputGateway : MonoBehaviour
                     throw new InvalidOperationException("Text messages only.");
                 length += result.Count;
             } while (!result.EndOfMessage);
-            if (current.incoming.Count >= MaxPendingMessages)
+            if (current.incoming.Count >= MaxIncomingMessages)
                 throw new InvalidOperationException("Incoming queue overflow.");
             current.incoming.Enqueue(new Packet {
                 json = Encoding.UTF8.GetString(buffer, 0, length), receivedAt = ClockNow()
@@ -766,7 +773,7 @@ public class RemoteInputGateway : MonoBehaviour
         double receivedAt = 0;
         try
         {
-            for (int i = 0; i < MaxPendingMessages && current.incoming.TryDequeue(out Packet packet); i++)
+            for (int i = 0; i < MaxIncomingPerFrame && current.incoming.TryDequeue(out Packet packet); i++)
             {
                 bool stale = ClockNow() - packet.receivedAt >= InputTimeout;
                 Message message = JsonUtility.FromJson<Message>(packet.json);

@@ -125,7 +125,7 @@ public class RiverStageController : MonoBehaviour, IStageFlow
     private string[] resultLines;
     private string statusLabel = "";
 
-    private bool IsSinglePlayer => GameSession.Mode == GameMode.SinglePlayer;
+    private bool IsSinglePlayer => GameSession.Mode != GameMode.Multiplayer;   // a game player (MultiplayerClient) plays locally too
     private float TimeLeft => Mathf.Max(0f, timeLimit - elapsed);
     private bool Done => state == State.Finished || state == State.Advancing;
 

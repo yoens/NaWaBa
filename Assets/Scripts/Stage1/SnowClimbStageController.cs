@@ -44,7 +44,7 @@ public class SnowClimbStageController : MonoBehaviour, IStageFlow
     private bool initialized, usesPersistentGateway;
     private string statusLabel = "";
 
-    private bool IsSinglePlayer => GameSession.Mode == GameMode.SinglePlayer;
+    private bool IsSinglePlayer => GameSession.Mode != GameMode.Multiplayer;   // a game player (MultiplayerClient) plays locally too
     private bool Multiplayer => usesPersistentGateway;
     private bool IntroPlaying => intro != null && intro.IsPlaying;
 
