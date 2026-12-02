@@ -34,4 +34,5 @@ internal sealed class CryptVisualSync : IStageVisualSync, IClientHud
     }
 
     public void DrawClientHud() => stage.DrawHud();
+    public bool ReplacesRelayedHud => true;
 }

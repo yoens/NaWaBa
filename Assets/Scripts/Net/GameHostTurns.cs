@@ -46,6 +46,8 @@ public sealed class GameHostTurns : MonoBehaviour
     private long worldSeq;
     private string sentStatus;
     private float sentStatusAt = -10f;
+    private string sentHud = "";
+    private float sentHudAt = -10f;
 
     private void Awake()
     {
@@ -70,6 +72,7 @@ public sealed class GameHostTurns : MonoBehaviour
             net.PlayerGone -= OnPlayerGone;
         }
         StopMirror();
+        NaWaBaGUI.Relaying = false;
     }
 
     // ---------- server -> player ----------
@@ -120,6 +123,7 @@ public sealed class GameHostTurns : MonoBehaviour
                 if (ready == null || peer.id != pendingPlayer || ready.grantId != pendingGrant ||
                     !net.Gate.Current(ready)) return;
                 StartMirror(peer.id);
+                ShowPlayerCharacter(ready.character);
                 gateway.SendProxy("proxy_started", peer.id, pendingGrant);
                 Debug.Log($"[NaWaBa Game] {peer.nickname}'s PC took over", this);
                 ClearPending();
@@ -220,9 +224,29 @@ public sealed class GameHostTurns : MonoBehaviour
         {
             mirroredActor.Teleported -= OnTeleported;
             mirroredActor.SetMirrored(false);
+            SetVisual(mirroredActor, null);   // the host's own character again
         }
+        shownCharacter = null;
         mirroredActor = null;
         mirroredPlayer = "";
+    }
+
+    // The game player plays with the character they chose (the host's screen and the web video
+    // show it; runner_state carries it to the other players).
+    private string shownCharacter;
+
+    private void ShowPlayerCharacter(string id)
+    {
+        if (mirroredActor == null || string.IsNullOrEmpty(id) || id.Length > 40 || id == shownCharacter) return;
+        shownCharacter = id;
+        CharacterDefinition character = GameCharacters.FindExact(id);
+        if (character != null) SetVisual(mirroredActor, character);
+    }
+
+    private static void SetVisual(ClimbActorController actor, CharacterDefinition character)
+    {
+        PlayerCharacterVisual visual = actor != null ? actor.GetComponentInChildren<PlayerCharacterVisual>(true) : null;
+        if (visual != null) visual.ShowOverride(character);
     }
 
     // A respawn decided here: move the runner's PC there too. Poses from before it are ignored.
@@ -242,6 +266,7 @@ public sealed class GameHostTurns : MonoBehaviour
         gateway.ApplyPlayerInput(peer.id, Vector2.ClampMagnitude(new Vector2(input.x, input.y), 1f),
             Mathf.Clamp(input.look, -1f, 1f), Mathf.Clamp(input.lookY, -1f, 1f), input.jump);
         if (input.hasCameraYaw) FollowCamera(input.cameraYaw);
+        if (peer.id == mirroredPlayer) ShowPlayerCharacter(input.character);
         GameAvatar body = input.hasBody ? input.body : null;
         if (body == null || mirroredActor == null || peer.id != mirroredPlayer || input.teleportSeq < teleportSeq) return;
         if (!Finite(body.px) || !Finite(body.py) || !Finite(body.pz) || !Finite(body.rotY) ||
@@ -310,10 +335,16 @@ public sealed class GameHostTurns : MonoBehaviour
         string statusNow = status != null ? status.text : null;
         bool statusChanged = statusNow != sentStatus || Time.unscaledTime - sentStatusAt > 1f;
         if (statusChanged) { sentStatus = statusNow; sentStatusAt = Time.unscaledTime; }
+        GameHudItem[] hud = NaWaBaGUI.TakeRelayed();
+        var hudKey = new System.Text.StringBuilder();
+        foreach (GameHudItem item in hud) hudKey.Append(item.Key).Append('\n');
+        bool hudChanged = hudKey.ToString() != sentHud || Time.unscaledTime - sentHudAt > 1f;
+        if (hudChanged) { sentHud = hudKey.ToString(); sentHudAt = Time.unscaledTime; }
         var world = new GameWorldState {
             hostTime = Time.unscaledTime, trapClock = TrapClock.Time, graveClock = GraveClock.Time,
             moverClock = ClimbMover.SharedTime, balls = ballArray, poses = WorldSync.Capture(), seq = ++worldSeq,
-            hasStatus = statusChanged && statusNow != null, status = statusChanged ? statusNow : null
+            hasStatus = statusChanged && statusNow != null, status = statusChanged ? statusNow : null,
+            hasHud = hudChanged, hud = hudChanged ? hud : null
         };
         string visual = StageVisualSync.CaptureIfChanged();
         world.hasVisual = visual != null;
@@ -323,6 +354,8 @@ public sealed class GameHostTurns : MonoBehaviour
 
     private void Update()
     {
+        // The stage HUD's hints / banners go to game players watching or playing this stage.
+        NaWaBaGUI.Relaying = net.Phase == "stage" && net.AnyoneInStage;
         TickHandover();
         TickWorld();
         // The turn ended (Take Back, handed on, left, all clear): the character walks here again.

@@ -20,10 +20,16 @@ public interface IStageVisualSync
 public interface IClientHud
 {
     void DrawClientHud();
+    // true: DrawClientHud draws the stage's whole HUD (the host's relayed hint / banner lines
+    // would show twice); false: it only adds to them (e.g. a marker over the goal).
+    bool ReplacesRelayedHud { get; }
 }
 
 public static class StageVisualSync
 {
+    // The current stage draws its whole HUD itself on game players' PCs.
+    public static bool ClientHudReplacesRelayed => Current is IClientHud hud && hud.ReplacesRelayedHud;
+
     // Game player's PC, from OnGUI.
     public static void DrawClientHud()
     {

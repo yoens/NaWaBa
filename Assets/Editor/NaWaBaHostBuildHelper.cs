@@ -41,7 +41,6 @@ public class NaWaBaHostBuildHelper : EditorWindow
             throw new InvalidOperationException("Player Settings의 Version을 0.1.1 같은 숫자 버전으로 설정하세요.");
         string tag = $"playtest-p{RemoteInputGateway.ProtocolVersion}-v{version}";
         string output = Path.GetFullPath(Path.Combine("Builds", tag));
-        if (Directory.Exists(output)) throw new IOException("이 버전의 배포 폴더가 이미 있습니다. 버전을 확인하세요.");
         string work = Path.GetFullPath(Path.Combine("Builds", ".stage-" + Guid.NewGuid().ToString("N")));
         string game = Path.Combine(work, "player");
         string release = Path.Combine(work, "release");
@@ -76,8 +75,19 @@ public class NaWaBaHostBuildHelper : EditorWindow
             using (var source = File.OpenRead(zip))
                 digest = BitConverter.ToString(hash.ComputeHash(source)).Replace("-", "").ToLowerInvariant();
             File.WriteAllLines(Path.Combine(release, "release.txt"), new[] { tag, digest }, new UTF8Encoding(false));
-            Directory.CreateDirectory(Path.GetDirectoryName(output));
-            Directory.Move(release, output);
+            string backup = null;
+            if (Directory.Exists(output))
+            {
+                backup = Path.Combine(Path.GetDirectoryName(output), "Backups", tag + "-" + Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(Path.GetDirectoryName(backup));
+                Directory.Move(output, backup);
+            }
+            try { Directory.Move(release, output); }
+            catch
+            {
+                if (backup != null && !Directory.Exists(output)) Directory.Move(backup, output);
+                throw;
+            }
             EditorUtility.RevealInFinder(Path.Combine(output, "release.txt"));
             EditorUtility.DisplayDialog("배포 파일 완성", $"GitHub Release 태그 {tag}\n업로드할 두 파일은 {output}에 있습니다.", "확인");
         }

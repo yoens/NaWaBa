@@ -101,6 +101,37 @@ public sealed class GameStageClient : MonoBehaviour
         WorldSync.Apply(world.poses);
         if (world.hasStatus && StageVisualSync.StatusText != null) StageVisualSync.StatusText.text = world.status ?? "";
         if (world.hasVisual) StageVisualSync.Apply(world.visual ?? "");
+        if (world.hasHud) SetHud(world.hud);
+    }
+
+    // The host's stage HUD lines (hints, banners, status pill) shown here as well.
+    private GameHudItem[] hud = new GameHudItem[0];
+
+    private void SetHud(GameHudItem[] items)
+    {
+        if (items == null) { hud = new GameHudItem[0]; return; }
+        var kept = new System.Collections.Generic.List<GameHudItem>();
+        foreach (GameHudItem item in items)
+        {
+            if (kept.Count >= GameHudItem.MaxItems) break;
+            if (item == null || item.kind < 0 || item.kind > 2 || string.IsNullOrEmpty(item.text) ||
+                float.IsNaN(item.y) || float.IsInfinity(item.y) || float.IsNaN(item.height) || float.IsInfinity(item.height)) continue;
+            if (item.text.Length > GameHudItem.MaxText) item.text = item.text.Substring(0, GameHudItem.MaxText);
+            kept.Add(item);
+        }
+        hud = kept.ToArray();
+    }
+
+    // Height of the host's status pill at the top (the room line goes below it), 0 = none.
+    public float RelayedStatusBottom
+    {
+        get
+        {
+            if (StageVisualSync.ClientHudReplacesRelayed) return 0f;
+            foreach (GameHudItem item in hud)
+                if (item.kind == 0) return Mathf.Max(0f, item.y) + 20f + item.text.Split('\n').Length * 34f;
+            return 0f;
+        }
     }
 
     private void UpdateClocks()
@@ -157,7 +188,8 @@ public sealed class GameStageClient : MonoBehaviour
         actor.Fell -= OnLocalFall;
         actor.Fell += OnLocalFall;
         State = Turn.Granted;
-        Transport?.Send("host", Stamp(new GameAuthorityReady { grantId = grantId }).ToJson(), MessageClass.Reliable);
+        Transport?.Send("host", Stamp(new GameAuthorityReady { grantId = grantId, character = MyCharacter }).ToJson(),
+            MessageClass.Reliable);
         Debug.Log("[NaWaBa Game] my turn: ready", this);
     }
 
@@ -223,6 +255,7 @@ public sealed class GameStageClient : MonoBehaviour
     private void OnGUI()
     {
         NaWaBaGUI.Begin();
+        if (!StageVisualSync.ClientHudReplacesRelayed) NaWaBaGUI.DrawRelayed(hud);
         StageVisualSync.DrawClientHud();
         // My turn, my character: my nickname above it.
         if (State != Turn.None && actor != null && !hostMoves && GameClientSession.Instance != null)
@@ -261,10 +294,14 @@ public sealed class GameStageClient : MonoBehaviour
         var message = new GameRunnerInput {
             x = move.x, y = move.y, jump = jumps, teleportSeq = teleportSeq, seq = ++inputSeq,
             hasBody = local, body = local ? RemoteAvatar.Sample(actor, "runner", "") : null,
-            hasCameraYaw = followCamera != null, cameraYaw = followCamera != null ? followCamera.Yaw : 0f
+            hasCameraYaw = followCamera != null, cameraYaw = followCamera != null ? followCamera.Yaw : 0f,
+            character = MyCharacter
         };
         transport.Send("host", Stamp(message).ToJson(), MessageClass.State, "input");
     }
+
+    private static string MyCharacter =>
+        GameSession.SelectedCharacter != null ? GameSession.SelectedCharacter.CharacterId : "";
 
     private static T Stamp<T>(T message) where T : GameMessage
     {

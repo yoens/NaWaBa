@@ -265,7 +265,9 @@ public sealed class GameClientSession : MonoBehaviour
         NaWaBaGUI.Begin();
         string where = HostPhase == "stage" ? Loc.T("WATCHING THE HOST") :
             HostPhase == "map" ? Loc.T("HOST IS CHOOSING A REGION") : Loc.T("WAITING FOR THE HOST");
-        NaWaBaGUI.Status($"{Loc.T("ROOM")} {RoomCode} · {where}");
+        // Below the host's stage status pill when there is one.
+        float below = HostPhase == "stage" && GameStageClient.Instance != null ? GameStageClient.Instance.RelayedStatusBottom : 0f;
+        NaWaBaGUI.Status($"{Loc.T("ROOM")} {RoomCode} · {where}", below > 0f ? below + 8f : 18f);
     }
 
     private void OnDestroy()

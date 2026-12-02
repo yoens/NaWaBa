@@ -11,6 +11,9 @@ using UnityEngine;
 // under gravity, follows the swing with a little lag, bows a little above the hands and lets
 // the free end below the hands trail and flop. Leaves and the end knot ride on it.
 // Catching and swinging still use the straight line (Angle, PointAt), the look only.
+// 2026-12-01 (playtest: the held vine wobbled too much and its free end swung through the
+// character): the rope above the hands is taut, the part below is damped and kept out of the
+// hanging body (a capsule under the hands, pushed to the front where the body hides it).
 public class VineRope : MonoBehaviour
 {
     [SerializeField, Min(1f)] private float length = 5f;
@@ -24,7 +27,24 @@ public class VineRope : MonoBehaviour
 
     private const int Segments = 20, Sides = 6;
     private const int Iterations = 12;
+    private const float HeldDamping = 0.9f;    // velocity kept per step below the hands while held
     private float phase;
+
+    // The hanging body under the hands (set by the stage from the player's collider).
+    public static float BodyHeight = 1.6f, BodyRadius = 0.3f;
+
+    // Game players' PCs: the host's angle / hands arrive ~20 times a second in steps; glide to them.
+    private bool remote;
+    private float remoteAngle, remoteHold;
+    public float RemoteAngle => remote ? remoteAngle : Angle;
+    public float RemoteHold => remote ? remoteHold : HoldAlong;
+    public void ShowRemote(float angle, float holdAlong)
+    {
+        if (!remote) { Angle = angle; HoldAlong = holdAlong; }
+        remote = true;
+        remoteAngle = angle;
+        remoteHold = holdAlong;
+    }
 
     // The bendy rope.
     private Vector3[] points, previous;
@@ -71,6 +91,12 @@ public class VineRope : MonoBehaviour
     {
         if (!Held && !Frozen)
             Angle = Mathf.Sin(Time.time * 1.3f + phase) * idleSway * Mathf.Deg2Rad;
+        else if (Held && remote)
+        {
+            float k = 1f - Mathf.Exp(-18f * Time.deltaTime);
+            Angle = Mathf.Lerp(Angle, remoteAngle, k);
+            HoldAlong = Mathf.Lerp(HoldAlong, remoteHold, k);
+        }
         if (swing != null) swing.localRotation = Quaternion.Euler(-Angle * Mathf.Rad2Deg, 0f, 0f);
     }
 
@@ -160,10 +186,10 @@ public class VineRope : MonoBehaviour
         float hold = Mathf.Clamp(HoldAlong, 0.5f, length);
         if (Held)
         {
-            // The point nearest the hands is pinned there; the rope above is a little longer than
-            // the straight line so it can bow, the rest below hangs free.
+            // The point nearest the hands is pinned there; the rope above carries the weight
+            // (taut, no bow), the rest below hangs free.
             pinned = Mathf.Clamp(Mathf.RoundToInt(hold / length * Segments), 1, Segments);
-            float above = hold * 1.03f / pinned;
+            float above = hold / pinned;
             float below = pinned < Segments ? (length - hold) / (Segments - pinned) : 0f;
             for (int i = 0; i < Segments; i++) restLength[i] = i < pinned ? above : below;
         }
@@ -177,7 +203,7 @@ public class VineRope : MonoBehaviour
         for (int i = 1; i <= Segments; i++)
         {
             Vector3 p = points[i];
-            Vector3 velocity = (p - previous[i]) * 0.985f;
+            Vector3 velocity = (p - previous[i]) * (Held && i > pinned ? HeldDamping : 0.985f);
             previous[i] = p;
             p += velocity + gravity;
             if (follow > 0f)
@@ -210,9 +236,31 @@ public class VineRope : MonoBehaviour
                     points[i + 1] = b - d * (error * 0.5f);
                 }
             }
+            if (pinned > 0) KeepOutOfBody(hands, pinned);
         }
         points[0] = Anchor;
         if (pinned > 0) points[pinned] = hands;
+    }
+
+    // The rope below the hands never goes through the body hanging under them: points inside the
+    // body's capsule move to its surface, on the front (the side facing Forward).
+    private void KeepOutOfBody(Vector3 hands, int pinned)
+    {
+        float r = BodyRadius + radius + 0.08f;
+        Vector3 top = hands - Vector3.up * 0.1f, bottom = hands - Vector3.up * Mathf.Max(0.3f, BodyHeight - r);
+        Vector3 front = Forward;
+        for (int i = pinned + 1; i <= Segments; i++)
+        {
+            Vector3 p = points[i];
+            float y = Mathf.Clamp(p.y, bottom.y, top.y);
+            Vector3 c = new Vector3(hands.x, y, hands.z);
+            Vector3 d = p - c;
+            if (d.sqrMagnitude >= r * r) continue;
+            d.y = 0f;
+            Vector3 dir = d.sqrMagnitude > 0.0001f ? d.normalized : front;
+            dir = (dir + front * 0.75f).normalized;
+            points[i] = new Vector3(c.x, p.y, c.z) + dir * r;
+        }
     }
 
     private void DrawTube()

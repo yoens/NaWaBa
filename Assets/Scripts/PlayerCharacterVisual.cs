@@ -8,6 +8,20 @@ public class PlayerCharacterVisual : MonoBehaviour
 
     private GameObject visual;
     private CharacterDefinition shown;
+    private CharacterDefinition overrideCharacter;
+
+    // The model on this character now (a game player's own pick while they play on the host).
+    public CharacterDefinition Shown => shown;
+
+    // Host: while a game player has the turn their chosen character plays here (and in the web
+    // video); null = back to this PC's own pick.
+    public void ShowOverride(CharacterDefinition character)
+    {
+        if (character != null && character.VisualPrefab == null) character = null;
+        overrideCharacter = character;
+        CharacterDefinition wanted = character != null ? character : GameSession.SelectedCharacter;
+        if (wanted != null && wanted != shown && wanted.VisualPrefab != null) Show(wanted);
+    }
 
     private void Awake()
     {
@@ -37,12 +51,18 @@ public class PlayerCharacterVisual : MonoBehaviour
 
     private void OnSessionChanged()
     {
+        if (overrideCharacter != null) return;
         CharacterDefinition character = GameSession.SelectedCharacter;
         if (character != null && character != shown && character.VisualPrefab != null) Show(character);
     }
 
     private void Show(CharacterDefinition character)
     {
+        // A first-person stage keeps the body as a shadow only (crypt): the new model does too.
+        bool shadowOnly = false;
+        if (visual != null)
+            foreach (Renderer r in visual.GetComponentsInChildren<Renderer>(true))
+                if (r.shadowCastingMode == ShadowCastingMode.ShadowsOnly) { shadowOnly = true; break; }
         if (visual != null)
         {
             visual.SetActive(false);
@@ -55,7 +75,7 @@ public class PlayerCharacterVisual : MonoBehaviour
 
         foreach (Renderer renderer in visual.GetComponentsInChildren<Renderer>(true))
         {
-            renderer.shadowCastingMode = ShadowCastingMode.Off;
+            renderer.shadowCastingMode = shadowOnly ? ShadowCastingMode.ShadowsOnly : ShadowCastingMode.Off;
             renderer.receiveShadows = false;
         }
     }

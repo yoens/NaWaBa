@@ -18,6 +18,51 @@ public static class NaWaBaGUI
     private static GUIStyle sliderStyle, thumbStyle;
 
     public static float Scale { get; private set; } = 1f;
+
+    // ---------- relay to game players (host in a stage with game players) ----------
+    // Status / Hint / Banner drawn in the last frame, sent in the world message (GameHostTurns).
+    public static bool Relaying { get; set; }
+    private static readonly List<GameHudItem> relayed = new List<GameHudItem>();
+    private static int relayedFrame = -10;
+
+    private static void Relay(int kind, string text, UITone tone, float y, float height, int size)
+    {
+        if (!Relaying || Event.current == null || Event.current.type != EventType.Repaint) return;
+        if (relayedFrame != Time.frameCount)
+        {
+            relayed.Clear();
+            relayedFrame = Time.frameCount;
+        }
+        if (relayed.Count >= GameHudItem.MaxItems || string.IsNullOrEmpty(text)) return;
+        if (text.Length > GameHudItem.MaxText) text = text.Substring(0, GameHudItem.MaxText);
+        // Hints and banners by share of the height: the other screen may be another size.
+        float at = kind == 0 || y < 0f ? y : y / Mathf.Max(1f, H);
+        relayed.Add(new GameHudItem { kind = kind, text = text, tone = (int)tone, y = at, height = height, size = size });
+    }
+
+    // From Update: what the stage HUD showed in the last frame (none when nothing was drawn).
+    public static GameHudItem[] TakeRelayed() =>
+        relayedFrame >= Time.frameCount - 1 ? relayed.ToArray() : new GameHudItem[0];
+
+    // A game player's PC: draws the host's HUD lines.
+    public static void DrawRelayed(GameHudItem[] items)
+    {
+        if (items == null) return;
+        foreach (GameHudItem item in items)
+        {
+            if (item == null || string.IsNullOrEmpty(item.text)) continue;
+            switch (item.kind)
+            {
+                case 0: Status(item.text, Mathf.Clamp(item.y, 0f, H - 40f)); break;
+                case 1: Hint(item.text, item.y < 0f ? -1f : Mathf.Clamp01(item.y) * H); break;
+                case 2:
+                    UITone tone = System.Enum.IsDefined(typeof(UITone), item.tone) ? (UITone)item.tone : UITone.Panel;
+                    Banner(item.text, tone, Mathf.Clamp01(item.y) * H, Mathf.Clamp(item.height, 30f, 200f),
+                        Mathf.Clamp(item.size, 12, 64));
+                    break;
+            }
+        }
+    }
     public static float W => Screen.width / Scale;
     public static float H => Screen.height / Scale;
 
@@ -124,6 +169,7 @@ public static class NaWaBaGUI
     public static void Status(string text, float y = 18f)
     {
         if (string.IsNullOrEmpty(text)) return;
+        Relay(0, text, UITone.Panel, y, 0f, 0);
         text = Loc.T(text);
         string[] lines = text.Split('\n');
         float width = 0f;
@@ -139,6 +185,7 @@ public static class NaWaBaGUI
     public static void Hint(string text, float y = -1f)
     {
         if (string.IsNullOrEmpty(text)) return;
+        Relay(1, text, UITone.Panel, y, 0f, 0);
         text = Loc.T(text);
         if (y < 0f) y = H - 128f;
         float width = Mathf.Min(W - 32f, Measure(text, 17).x + 48f);
@@ -150,6 +197,7 @@ public static class NaWaBaGUI
     // A wide ribbon with big text (fail, countdown, new region ...). y = top in GUI units.
     public static void Banner(string text, UITone tone, float y, float height = 70f, int size = 32)
     {
+        Relay(2, text, tone, y, height, size);
         text = Loc.T(text);
         float width = Mathf.Min(W - 32f, Mathf.Max(420f, Measure(text, size).x + 120f));
         var rect = new Rect((W - width) / 2f, y, width, height);

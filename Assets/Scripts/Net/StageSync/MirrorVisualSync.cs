@@ -1,8 +1,10 @@
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-internal sealed class MirrorVisualSync : StageVisualSnapshot
+internal sealed class MirrorVisualSync : StageVisualSnapshot, IClientHud
 {
+    private readonly MirrorStageController stage;
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void Install()
     {
@@ -15,6 +17,7 @@ internal sealed class MirrorVisualSync : StageVisualSnapshot
 
     private MirrorVisualSync() : base('M')
     {
+        stage = SceneIndex.Get<MirrorStageController>(0);
         foreach (MirrorRoom room in SceneIndex.All<MirrorRoom>())
         {
             int size = room.Size;
@@ -33,5 +36,14 @@ internal sealed class MirrorVisualSync : StageVisualSnapshot
             Field(511, () => Mathf.RoundToInt(room.DoorProgress * 255f) * 2 + (room.Solved ? 1 : 0),
                 n => room.ShowRoom((n & 1) != 0, (n / 2) / 255f), refresh: true);
         }
+        // "LIGHT HERE" over the crystal of the room being played (drawn with this PC's camera).
+        if (stage != null) Flag(() => stage.TargetMarkerShown, shown => stage.ClientTargetMarker = shown);
     }
+
+    public void DrawClientHud()
+    {
+        if (stage != null) stage.DrawClientTargetMarker();
+    }
+
+    public bool ReplacesRelayedHud => false;
 }

@@ -510,6 +510,15 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
         return hintY;
     }
 
+    // Game players' PCs (this controller is off there): the host says when the marker shows.
+    public bool TargetMarkerShown => initialized && state == State.Playing && !handoff.Paused;
+    public bool ClientTargetMarker { get; set; }
+
+    public void DrawClientTargetMarker()
+    {
+        if (initialized && ClientTargetMarker) DrawTargetMarker();
+    }
+
     // Screen marker over the crystal of the room being played (kept on the screen edge when the
     // crystal is off screen), so the goal is clear in the video too.
     private void DrawTargetMarker()

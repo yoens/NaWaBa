@@ -104,6 +104,8 @@ public class VineStageController : ForestStageBase
             handHeight = b.max.y - actor.transform.position.y;
             footOffset = actor.transform.position.y - b.min.y;
             bodyRadius = Mathf.Max(0.15f, Mathf.Min(b.extents.x, b.extents.z) * 0.9f);
+            VineRope.BodyHeight = Mathf.Max(0.5f, b.size.y);
+            VineRope.BodyRadius = bodyRadius;
         }
         Debug.Log($"[Vine] {vines.Count} vines, grab reach {grabReach:0.00} m", this);
         return true;

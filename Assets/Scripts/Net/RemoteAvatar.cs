@@ -83,9 +83,12 @@ public sealed class RemoteAvatar
         Transform body = actor.transform;
         Animator animator = actor.GetComponentInChildren<Animator>();
         Vector3 p = body.position;
+        // The model on the character (a game player's own pick while they play on the host).
+        PlayerCharacterVisual visual = actor.GetComponentInChildren<PlayerCharacterVisual>(true);
+        CharacterDefinition shown = visual != null && visual.Shown != null ? visual.Shown : GameSession.SelectedCharacter;
         var sample = new GameAvatar {
             id = id, nickname = nickname,
-            character = GameSession.SelectedCharacter != null ? GameSession.SelectedCharacter.CharacterId : "",
+            character = shown != null ? shown.CharacterId : "",
             px = p.x, py = p.y, pz = p.z, rotY = body.eulerAngles.y, grounded = true
         };
         if (animator != null && animator.isActiveAndEnabled && animator.runtimeAnimatorController != null)
@@ -109,6 +112,17 @@ public static class GameCharacters
         if (characters == null) return;
         foreach (CharacterDefinition c in characters)
             if (c != null && !known.Contains(c)) known.Add(c);
+    }
+
+    // Exactly this id, or null.
+    public static CharacterDefinition FindExact(string id)
+    {
+        if (string.IsNullOrEmpty(id)) return null;
+        foreach (CharacterDefinition c in known)
+            if (c != null && c.CharacterId == id) return c;
+        if (GameSession.SelectedCharacter != null && GameSession.SelectedCharacter.CharacterId == id)
+            return GameSession.SelectedCharacter;
+        return null;
     }
 
     public static CharacterDefinition Find(string id)

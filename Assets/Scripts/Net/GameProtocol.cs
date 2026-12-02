@@ -208,6 +208,7 @@ public class GameAuthorityReady : GameMessage
 {
     public const string Type = "authority_ready";
     public string grantId;
+    public string character;        // the player's chosen character (CharacterDefinition.CharacterId)
     public GameAuthorityReady() { t = Type; }
 }
 
@@ -226,6 +227,7 @@ public class GameRunnerInput : GameMessage
     public float cameraYaw;         // the runner's camera direction (steering is camera-relative)
     public bool hasCameraYaw;
     public int teleportSeq;         // last teleport this pose already includes
+    public string character;        // the player's chosen character (also while the host moves it)
     public GameRunnerInput() { t = Type; }
 }
 
@@ -261,10 +263,27 @@ public class GameWorldState : GameMessage
     public WorldSync.Pose[] poses;  // only changed ones, or all every second
     public bool full;
     // JsonUtility cannot send null (a null string arrives as ""), so "changed" is a flag.
-    public bool hasStatus, hasVisual;
+    public bool hasStatus, hasVisual, hasHud;
     public string status;           // the host's stage status line (when hasStatus)
     public string visual;           // StageVisualSync text (when hasVisual)
+    public GameHudItem[] hud;       // the host's stage HUD lines (when hasHud; empty = none now)
     public GameWorldState() { t = Type; }
+}
+
+// One line of the host's stage HUD drawn with NaWaBaGUI (Status / Hint / Banner), so game players'
+// PCs (stage controllers off) show the same hints and banners. y: Status = GUI units from the top,
+// Hint / Banner = share of the screen height (-1 = the default place).
+[Serializable]
+public class GameHudItem
+{
+    public const int MaxItems = 6, MaxText = 200;
+    public int kind;                // 0 = Status, 1 = Hint, 2 = Banner
+    public string text;
+    public int tone;                // UITone (Banner)
+    public float y, height;
+    public int size;
+
+    public string Key => kind + "|" + text + "|" + tone + "|" + y.ToString("0.000") + "|" + height + "|" + size;
 }
 
 // Round trip (state): the player measures the delay to move snowballs / clocks on by half of it.

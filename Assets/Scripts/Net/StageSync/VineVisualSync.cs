@@ -17,10 +17,11 @@ internal sealed class VineVisualSync : StageVisualSnapshot
         {
             Flag(() => rope.Held, held => rope.Held = held);
             // Angle in 1/8 degree from -90 (0..1440), hands in 5 cm steps along the rope.
+            // Shown with a short glide (the steps would shake the rope).
             Field(1440, () => Mathf.Clamp(Mathf.RoundToInt((rope.Angle * Mathf.Rad2Deg + 90f) * 8f), 0, 1440),
-                n => rope.Angle = (n / 8f - 90f) * Mathf.Deg2Rad);
+                n => rope.ShowRemote((n / 8f - 90f) * Mathf.Deg2Rad, rope.RemoteHold));
             Field(400, () => Mathf.Clamp(Mathf.RoundToInt(rope.HoldAlong * 20f), 0, 400),
-                n => rope.HoldAlong = n / 20f);
+                n => rope.ShowRemote(rope.RemoteAngle, n / 20f));
         }
     }
 }

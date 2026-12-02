@@ -424,9 +424,15 @@ function createApplication(options = {}) {
     }
 
     wss.on("connection", (socket, request) => {
+        const playtest = request.url === "/playtest-host";
+        if (playtest) log("[playtest-host] room creation requested");
+        function rejectConnection(code, reason) {
+            if (playtest) log(`[playtest-host] rejected: ${reason}`);
+            socket.close(code, reason);
+        }
         socket.on("error", error => log(`[socket] ${error.message}`));
         if (wss.clients.size > maxConnections) {
-            socket.close(1013, "Server connection limit");
+            rejectConnection(1013, "Server connection limit");
             return;
         }
         socket.alive = true;
@@ -441,22 +447,21 @@ function createApplication(options = {}) {
             if (++messagesInWindow > 120 || bytesInWindow > 262144) socket.close(1008, "Message rate limit");
         });
         const requestOrigin = request.headers.origin;
-        if (requestOrigin && requestOrigin !== origin()) { socket.close(1008, "Invalid origin"); return; }
+        if (requestOrigin && requestOrigin !== origin()) { rejectConnection(1008, "Invalid origin"); return; }
 
-        if (request.url === "/host" || request.url === "/playtest-host") {
-            const playtest = request.url === "/playtest-host";
+        if (request.url === "/host" || playtest) {
             const address = playtest ? clientAddress(request) : null;
             if (playtest ? options.allowPlaytestHosting !== true : !matchesKey(request.headers["x-nawaba-host-key"], hostKey)) {
-                socket.close(1008, "Host authentication failed");
+                rejectConnection(1008, "Host authentication failed");
                 return;
             }
             if (request.headers["x-nawaba-protocol"] !== String(PROTOCOL)) {
-                socket.close(1008, `Update Unity client to protocol ${PROTOCOL}`);
+                rejectConnection(1008, `Update Unity client to protocol ${PROTOCOL}`);
                 return;
             }
-            if (rooms.size >= maxRooms) { socket.close(1013, "Room limit reached"); return; }
+            if (rooms.size >= maxRooms) { rejectConnection(1013, "Room limit reached"); return; }
             if (playtest && [...rooms.values()].filter(r => r.playtestAddress === address).length >= 2) {
-                socket.close(1013, "Playtest room limit reached");
+                rejectConnection(1013, "Playtest room limit reached");
                 return;
             }
             let id;
@@ -988,12 +993,14 @@ function createApplication(options = {}) {
 if (require.main === module) {
     try {
         const config = readServerConfig();
+        const allowPlaytestHosting = process.env.NAWABA_PLAYTEST_HOSTING === "1";
         const app = createApplication({ hostKey: config.hostKey, publicOrigin: config.publicOrigin,
             iceServers: config.iceServers, trustProxy: config.trustProxy,
-            allowPlaytestHosting: process.env.NAWABA_PLAYTEST_HOSTING === "1" });
+            allowPlaytestHosting });
         const relay = config.iceServers && config.iceServers.some(s => s.urls.some(u => !u.startsWith("stun:")));
         console.log(`[NaWaBa] ICE: ${relay ? "STUN + TURN relay configured" : "STUN only (no TURN relay)"}`);
         app.server.listen(config.port, config.listenHost, () => {
+            console.log(`[playtest-host] hosting ${allowPlaytestHosting ? "enabled" : "disabled"}`);
             console.log(`[server] listening on ${config.listenHost}:${config.port} (protocol 11)`);
             console.log("Guest status notifications enabled for supported Unity clients.");
             console.log("Each host creates a room. Copy its invite from the Unity multiplayer lobby.");
