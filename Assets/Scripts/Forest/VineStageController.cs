@@ -4,9 +4,10 @@ using UnityEngine;
 // Region 3 (숲, code region 2), game 2: the vine canyon. Off the boat at the dock below the
 // rapids, the ruin is across the gorge; the bridge is gone and only vines hang from the branches.
 //   · Jump at a vine: it catches you by itself.
-//   · The swing goes by itself (2026-11-30, user choice); forward / back climbs up / down the
-//     vine: high = short, quick swing, low = long, wide swing (the swing keeps its momentum).
-//     Jump again lets go.
+//   · Hanging (user request 2026-12-02, replaces the self-driven swing of 2026-11-30):
+//     W / S (forward / back) push the swing forward / back - hold one way, or swing it up by
+//     pressing in rhythm; A / D (left / right) climb up / down the vine: high = short, quick
+//     swing, low = long, wide swing (the swing keeps its momentum). Jump again lets go.
 //     In the air the player can still steer a little.
 //   · Land on the next vine or platform. A fall returns to the last checkpoint.
 // The usual follow camera (behind the player). The course bends a few times; each vine swings
@@ -27,10 +28,10 @@ public class VineStageController : ForestStageBase
     [Header("Vines")]
     [SerializeField, Range(0.5f, 2.5f)] private float grabReach = 1.15f;
     [SerializeField, Min(1f)] private float gravity = 18f;
-    [Tooltip("How hard the swing drives itself towards Swing Amplitude (rad/s²).")]
-    [SerializeField, Min(0f)] private float pump = 1.7f;
-    [Tooltip("The swing settles at this angle by itself (degrees).")]
-    [SerializeField, Range(20f, 80f)] private float swingAmplitude = 62f;
+    [Tooltip("W / S push along the swing (m/s² at the hands): forward / back.")]
+    [SerializeField, Min(0f)] private float swingPush = 8f;
+    [Tooltip("With no W / S the swing slowly dies down (1/s).")]
+    [SerializeField, Min(0f)] private float swingDamping = 0.12f;
     [Tooltip("Climbing up / down the vine (m/s).")]
     [SerializeField, Min(0.2f)] private float climbSpeed = 1.8f;
     [Tooltip("Highest grip below the branch (m).")]
@@ -64,13 +65,12 @@ public class VineStageController : ForestStageBase
 
     protected override string StageId => "vine";
     protected override string StageTitle => "숲 2 · 덩굴 협곡";
-    protected override string ChapterSubtitle => "유적에 접근하기";
+    protected override string ChapterSubtitle => "덩굴이 걸린 협곡";
     protected override string ChapterStory => "급류 끝 선착장. 무너진 다리 대신 나무에 걸린 덩굴만 남아 있다.";
-    protected override string ContinueCaption => "닫힌 석문과 멈춘 수로 장치 — 물을 다시 흐르게 해야 문이 열린다";
-    protected override string IntroStatus => "CROSS THE CANYON!\n(SPACE: SKIP)";
+    protected override string ContinueCaption => "닫힌 석문과 멈춘 물레 — 마른 수로가 뻗어 있다";
     protected override string Hint => mode == Mode.Hanging
-        ? "FORWARD / BACK: CLIMB UP / DOWN  ·  JUMP: LET GO (AT THE FRONT OF THE SWING)"
-        : "JUMP AT A VINE TO CATCH IT  ·  FORWARD / BACK: CLIMB  ·  JUMP: LET GO";
+        ? "W / S: SWING FORWARD / BACK  ·  A / D: CLIMB UP / DOWN  ·  JUMP: LET GO (AT THE FRONT)"
+        : "JUMP AT A VINE: CATCH  ·  W / S: SWING  ·  A / D: CLIMB  ·  JUMP: LET GO";
     protected override bool HoldActor => mode != Mode.Walking;
 
     protected override string PlayingStatus =>
@@ -217,9 +217,10 @@ public class VineStageController : ForestStageBase
         if (held == null) { StartFlying(Vector3.zero); return; }
         float theta = held.Angle;
 
-        // Climb: forward = up (shorter), back = down. A shorter pendulum keeps its angular
+        // A / D (left / right): climb up (shorter) / down. A shorter pendulum keeps its angular
         // momentum (L²ω), so climbing up speeds the swing up, like on a real swing.
-        float climb = PlayerCanAct ? inputRouter.ReadMove().y : 0f;
+        Vector2 move = PlayerCanAct ? inputRouter.ReadMove() : Vector2.zero;
+        float climb = -move.x;
         if (Mathf.Abs(climb) > 0.2f)
         {
             float shortest = Mathf.Min(highestGrip, held.Length), longest = held.Length - 0.15f;
@@ -229,14 +230,11 @@ public class VineStageController : ForestStageBase
             held.HoldAlong = holdLength;
         }
 
-        // The swing drives itself towards swingAmplitude (pushes with the motion below it,
-        // brakes above it); from rest it starts towards the vine's forward.
-        float energy = 0.5f * (omega * holdLength) * (omega * holdLength) + gravity * holdLength * (1f - Mathf.Cos(theta));
-        float amplitude = Mathf.Acos(Mathf.Clamp(1f - energy / (gravity * holdLength), -1f, 1f));
-        float drive = Mathf.Clamp((swingAmplitude * Mathf.Deg2Rad - amplitude) * 4f, -1f, 1f);
-        float direction = Mathf.Abs(omega) > 0.05f ? Mathf.Sign(omega) : 1f;
-        float alpha = -(gravity / holdLength) * Mathf.Sin(theta) + pump * drive * direction;
+        // W / S push the swing forward (+, the vine's forward) / back; let go, it slowly dies down.
+        float push = Mathf.Clamp(move.y, -1f, 1f);
+        float alpha = -(gravity / holdLength) * Mathf.Sin(theta) + swingPush * push / holdLength;
         omega += alpha * dt;
+        if (Mathf.Abs(push) < 0.2f) omega *= Mathf.Exp(-swingDamping * dt);
         theta += omega * dt;
         float max = maxSwingAngle * Mathf.Deg2Rad;
         if (Mathf.Abs(theta) > max)
@@ -397,7 +395,6 @@ public class VineStageController : ForestStageBase
             shot.Play(trigger.ViewFrom.position, trigger.LookAt.position, 1.6f, 2.4f, followCamera, true, true, () =>
             {
                 if (mode == Mode.Reveal) mode = Mode.Walking;
-                Show("TO THE RUIN COURTYARD!");
             });
             return;
         }

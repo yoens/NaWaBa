@@ -40,9 +40,20 @@ public static class WorldSync
     private const int MaxPerMessage = 30;
 
     // The moving part of each kind (null = the object itself).
+    // Parts this PC moves itself for now (the river boat while this PC steers it): left alone here.
+    private static readonly HashSet<Transform> held = new HashSet<Transform>();
+
+    public static void Hold(Transform part, bool on)
+    {
+        if (part == null) return;
+        if (on) held.Add(part);
+        else held.Remove(part);
+    }
+
     private static void Collect()
     {
         entries.Clear();
+        held.Clear();
         ownersOff = false;
         Add<GateDoor>(c => c.transform);
         Add<RuinDoor>(c => c.transform);
@@ -54,6 +65,7 @@ public static class WorldSync
         Add<VaultReveal>(c => c.transform);
         Add<PressButton>(c => FindChildPart(c, "cap"));
         Add<RiverStageController>(c => FindChildPart(c, "boat"));
+        Add<CityWalker>(c => c.transform);   // the crowd at the repeating streets (hidden = scale 0)
     }
 
     private static void Add<T>(Func<T, Transform> part) where T : Behaviour
@@ -143,7 +155,7 @@ public static class WorldSync
             e.targetPosition = new Vector3(p.px, p.py, p.pz);
             e.targetRotation = rotation;
             e.targetScale = new Vector3(p.sx, p.sy, p.sz);
-            if (!e.hasTarget) Snap(e);
+            if (!e.hasTarget && !held.Contains(e.part)) Snap(e);
             e.hasTarget = true;
         }
     }
@@ -155,7 +167,7 @@ public static class WorldSync
         float k = 1f - Mathf.Exp(-18f * dt);
         foreach (Entry e in entries)
         {
-            if (!e.hasTarget || e.part == null) continue;
+            if (!e.hasTarget || e.part == null || held.Contains(e.part)) continue;
             if ((e.part.localPosition - e.targetPosition).sqrMagnitude > 16f) { Snap(e); continue; }
             e.part.localPosition = Vector3.Lerp(e.part.localPosition, e.targetPosition, k);
             e.part.localRotation = Quaternion.Slerp(e.part.localRotation, e.targetRotation, k);
@@ -180,6 +192,7 @@ public static class WorldSync
     private static void ResetStatics()
     {
         entries.Clear();
+        held.Clear();
         builtFor = -1;
         roundRobin = 0;
         ownersOff = false;

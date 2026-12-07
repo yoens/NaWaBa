@@ -39,6 +39,8 @@ public class GraveStageController : MonoBehaviour, IStageFlow
     private State state = State.Intro;
     private StageHandoff handoff;
     private StageIntroCamera intro;
+    private GraveShipArrival arrival;
+    internal int ArrivalFrame => arrival != null ? arrival.Frame : 0;
     private RemoteInputSource stageRemoteInputSource;
     private readonly List<GraveCheckpoint> checkpoints = new List<GraveCheckpoint>();
     private int progress;
@@ -49,7 +51,7 @@ public class GraveStageController : MonoBehaviour, IStageFlow
     private string statusLabel = "";
 
     private bool IsSinglePlayer => GameSession.Mode != GameMode.Multiplayer;   // a game player (MultiplayerClient) plays locally too
-    private bool IntroPlaying => intro != null && intro.IsPlaying;
+    private bool IntroPlaying => arrival != null || (intro != null && intro.IsPlaying);
 
     private void Awake()
     {
@@ -136,7 +138,10 @@ public class GraveStageController : MonoBehaviour, IStageFlow
 
         actor.Frozen = true;
         ClimbCameraController followCamera = FindInScene<ClimbCameraController>();
-        StageChapter.Arrive("무덤 1 · 유령 순찰 길", "성 뒤편의 묘지", "유령의 순찰을 피해 묘지 끝 큰 무덤 문까지.");
+        if (GraveShipArrival.ConsumeRequest(gameObject.scene.name) && playIntro && followCamera != null)
+            arrival = GraveShipArrival.Begin(followCamera, actor, true);
+        if (arrival != null) return;
+        ShowChapter();
         intro = playIntro ? StageIntroCamera.For(followCamera) : null;
         if (intro != null) intro.Play(IntroRoute(), followCamera, OnIntroFinished);
         else OnIntroFinished();
@@ -156,6 +161,11 @@ public class GraveStageController : MonoBehaviour, IStageFlow
             gateway.UnbindStageInputs(inputRouter);
         }
         if (intro != null) intro.Skip();
+        if (arrival != null)
+        {
+            arrival.EndShot();
+            arrival = null;
+        }
         if (actor != null)
         {
             actor.Frozen = false;
@@ -183,6 +193,9 @@ public class GraveStageController : MonoBehaviour, IStageFlow
         state = State.Playing;
     }
 
+    private static void ShowChapter() =>
+        StageChapter.Arrive("무덤 1 · 유령 순찰 길", "성 뒤편의 묘지", "성 뒤편의 밤 묘지. 유령들이 길을 돌고 있다.");
+
     private void Update()
     {
         if (!initialized) return;
@@ -194,9 +207,17 @@ public class GraveStageController : MonoBehaviour, IStageFlow
             gateway.AllowRemoteApproval = gateway.isActiveAndEnabled && !done && inputRouter.isActiveAndEnabled;
 
         bool paused = handoff.Paused && !done;
+        bool arriving = arrival != null;
+        if (!paused && arriving && arrival.Advance(dt))
+        {
+            arrival.EndShot();
+            arrival = null;
+            ShowChapter();
+            OnIntroFinished();
+        }
         // Ghosts patrol during the intro too (the watchers see the routes), but stop for handoffs.
         bool ghostsMove = !paused && !done;
-        actor.Frozen = paused || IntroPlaying || done || state == State.Hit;
+        actor.Frozen = paused || arriving || IntroPlaying || done || state == State.Hit;
         GraveClock.Delta = ghostsMove ? dt * ghostSpeed : 0f;
         GraveClock.Time += GraveClock.Delta;
 
@@ -211,7 +232,7 @@ public class GraveStageController : MonoBehaviour, IStageFlow
         switch (state)
         {
             case State.Intro:
-                SetStatus("AVOID THE GHOSTS!\n(SPACE: SKIP)");
+                SetStatus("(SPACE: SKIP)");
                 break;
             case State.Playing:
                 SetStatus(progress > 0 ? Loc.F("CHECKPOINT {0}/{1}", CheckpointNumber(), checkpoints.Count) : Loc.StageName(stageName));

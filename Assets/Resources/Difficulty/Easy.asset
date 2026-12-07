@@ -39,3 +39,9 @@ MonoBehaviour:
   riverHull: 5
   vineGrabReach: 1.5
   aqueductTurnShare: 0.35
+  falseMirrorPasses: 4
+  falseMirrorDelay: 1.2
+  cityStreetCrossings: 4
+  cityCabinetSpeed: 0.75
+  cityCoreSeconds: 45
+  cityVaultSpeed: 0.8

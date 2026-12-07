@@ -19,6 +19,9 @@ using UnityEngine;
 //   4 last seal      - bird / monkey / snake buttons in the last mural's order through the links
 //                      (bird, snake, monkey), pictures shown on the altar; lever. Roots pull back,
 //                      the treasure door sinks: stairs, chest (TreasureChestFx).
+// Rooms 2 and 4 (picture order) also get a red clear button with an X sign in front of the picture
+// buttons: a full entry takes no more pictures, only X empties it (2026-12-02). Existing scenes:
+// menu "NaWaBa/숲 보물방 지우기 버튼 추가 (Stage_Vault)" adds just those buttons.
 // Every clue and device is on or in front of its room's back wall, facing the entrance; the
 // temple decoration stays on the side walls, in the corners and up at the ceiling, so it never
 // hides a puzzle or a clue. Shadow shapes were checked to be all different (3 statues x 4 turns).
@@ -375,6 +378,72 @@ public static class RuinVaultBuilder
         b.AddComponent<VaultSwitch>().Configure(owner, null, Id(icon), cap, new Color(0.82f, 0.71f, 0.5f));
     }
 
+    // The clear (X) button of a sequence room: red cap, an X sign beside it, in front of (towards the
+    // entrance from) the room's picture buttons, centred on them. Placed from where those buttons are,
+    // so it also fits a room whose buttons were moved by hand.
+    private static VaultSwitch ClearButton(VaultPuzzle puzzle)
+    {
+        Transform parent = puzzle.transform;
+        float sumX = 0f, minZ = float.MaxValue;
+        int count = 0;
+        foreach (VaultSwitch s in parent.GetComponentsInChildren<VaultSwitch>(true))
+        {
+            if (s.Puzzle != puzzle || s.Selector != null || s.Symbol < 0) continue;
+            Vector3 p = parent.InverseTransformPoint(s.transform.position);
+            sumX += p.x;
+            minZ = Mathf.Min(minZ, p.z);
+            count++;
+        }
+        if (count == 0) return null;
+        var local = new Vector3(sumX / count, 0f, minZ - 2.1f);
+        Material red = IconMat("Clear", new Color(0.8f, 0.2f, 0.17f));
+        GameObject b = FloorButton(parent, "Clear Button (X)", local, red, 1.1f, out Renderer cap);
+        var sign = ForestBuildKit.New("Clear Sign (X)", b.transform);
+        sign.transform.localPosition = new Vector3(1.05f, 0f, 0f);
+        ForestBuildKit.Box("Post", sign.transform, new Vector3(0f, 0.5f, 0f), new Vector3(0.2f, 1f, 0.2f), m.stone);
+        ForestBuildKit.Box("Board", sign.transform, new Vector3(0f, 1.25f, 0f), new Vector3(0.7f, 0.7f, 0.1f), m.sand);
+        foreach (float angle in new[] { 45f, -45f })
+            ForestBuildKit.Box("X", sign.transform, new Vector3(0f, 1.25f, -0.07f), new Vector3(0.6f, 0.11f, 0.04f), red, false)
+                .transform.localRotation = Quaternion.Euler(0f, 0f, angle);
+        var clear = b.AddComponent<VaultSwitch>();
+        clear.Configure(puzzle, null, VaultSwitch.ClearSymbol, cap, new Color(0.8f, 0.2f, 0.17f));
+        return clear;
+    }
+
+    // Adds the clear (X) buttons to an existing Stage_Vault (rooms with picture order that have none
+    // yet) without rebuilding the vault.
+    [MenuItem("NaWaBa/숲 보물방 지우기 버튼 추가 (Stage_Vault)")]
+    private static void AddClearButtons()
+    {
+        if (EditorApplication.isPlaying) return;
+        UnityEngine.SceneManagement.Scene scene = UnityEditor.SceneManagement.EditorSceneManager.GetActiveScene();
+        if (ForestBuildKit.FindRoot(scene, RootName) == null)
+        {
+            EditorUtility.DisplayDialog(DialogTitle, "Stage_Vault 씬을 열고 실행하세요 (\"" + RootName + "\"가 필요합니다).", "OK");
+            return;
+        }
+        m = ForestBuildKit.Mats.Load();
+        iconMats.Clear();
+        Undo.IncrementCurrentGroup();
+        int group = Undo.GetCurrentGroup();
+        Undo.SetCurrentGroupName("Vault Clear Buttons");
+        int added = 0;
+        foreach (VaultPuzzle puzzle in Object.FindObjectsByType<VaultPuzzle>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        {
+            if (puzzle.gameObject.scene != scene || puzzle.Type != VaultPuzzle.Kind.Sequence) continue;
+            bool has = false;
+            foreach (VaultSwitch s in puzzle.GetComponentsInChildren<VaultSwitch>(true))
+                if (s.Puzzle == puzzle && s.Clears) has = true;
+            if (!has && ClearButton(puzzle) != null) added++;
+        }
+        Undo.CollapseUndoOperations(group);
+        UnityEditor.SceneManagement.EditorSceneManager.MarkSceneDirty(scene);
+        UnityEditor.SceneManagement.EditorSceneManager.SaveScene(scene);
+        EditorUtility.DisplayDialog(DialogTitle, added > 0
+            ? $"지우기(X) 버튼 {added}개를 추가하고 씬을 저장했습니다.\n그림 버튼 줄 앞(입구 쪽)의 빨간 버튼입니다. 위치는 옮겨도 됩니다."
+            : "추가할 곳이 없습니다(이미 지우기 버튼이 있음).", "OK");
+    }
+
     private static VaultLever Lever(Transform parent, Vector3 local, VaultPuzzle puzzle)
     {
         var go = ForestBuildKit.New("Lever", parent);
@@ -568,6 +637,7 @@ public static class RuinVaultBuilder
         for (int k = 0; k < 3; k++) slots[k] = Slot(t, new Vector3(DoorX + (k - 1) * 1f, 4.75f, wz - 0.04f), options, 0.8f);
         puzzle.Configure(VaultPuzzle.Kind.Sequence, new[] { Id(VaultPuzzle.Icon.Wave), Id(VaultPuzzle.Icon.Leaf), Id(VaultPuzzle.Icon.Sun) },
             door, slots, new VaultSelector[0], new VaultReveal[0], "그림자 장치");
+        ClearButton(puzzle);
         Lever(seal.transform, new Vector3(DoorX, 0f, 2.6f), puzzle);
     }
 
@@ -717,6 +787,7 @@ public static class RuinVaultBuilder
         puzzle.Configure(VaultPuzzle.Kind.Sequence,
             new[] { Id(VaultPuzzle.Icon.Bird), Id(VaultPuzzle.Icon.Snake), Id(VaultPuzzle.Icon.Monkey) },
             treasureDoor, slots, new VaultSelector[0], new[] { pull }, "마지막 봉인");
+        ClearButton(puzzle);
     }
 
     // ---------- treasure ----------

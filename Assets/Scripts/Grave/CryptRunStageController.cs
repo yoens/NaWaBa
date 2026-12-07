@@ -167,7 +167,7 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
             }
         }
         if (!usesPersistentGateway) inputRouter.UseLocalInput();
-        StageChapter.Arrive("무덤 2 · 지하 갈림길", "무덤 아래로", "화살표 순서를 기억하고 갈림길마다 좌우를 골라 아래로.");
+        StageChapter.Arrive("무덤 2 · 지하 갈림길", "무덤 아래로", "큰 무덤 아래, 갈림길이 끝없이 이어진 지하 통로.");
 
         // The player is moved along the path by this script: physics off, own chase camera.
         actor.Frozen = true;
@@ -281,7 +281,7 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
             case State.Memory:
                 timer -= dt;
                 actor.ScriptedVelocity = Vector3.zero;
-                SetStatus("REMEMBER!");
+                SetStatus("THE WAY DOWN");
                 if (timer <= 0f)
                 {
                     state = State.Running;

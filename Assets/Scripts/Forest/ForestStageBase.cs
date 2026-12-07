@@ -38,6 +38,7 @@ public abstract class ForestStageBase : MonoBehaviour, IStageFlow
     protected string stageName;
 
     private StageIntroCamera intro;
+    internal int ArrivalFrame => intro != null ? intro.ArrivalFrame : 0;
     private RemoteInputSource stageRemoteInputSource;
     private bool initialized;
     private float advanceLeft;
@@ -162,11 +163,15 @@ public abstract class ForestStageBase : MonoBehaviour, IStageFlow
         if (!usesPersistentGateway) inputRouter.UseLocalInput();
 
         OnStageEnabled();
-        StageChapter.Arrive(StageTitle, ChapterSubtitle, ChapterStory);
-
         actor.Frozen = true;
         List<Vector3> route = playIntro ? IntroRoute() : null;
         intro = route != null && route.Count >= 2 ? StageIntroCamera.For(followCamera) : null;
+        if (intro != null && intro.TryMapArrival(followCamera, actor, () => handoff.Paused, FinishArrival))
+        {
+            AfterIntroStarted();
+            return;
+        }
+        StageChapter.Arrive(StageTitle, ChapterSubtitle, ChapterStory);
         if (intro != null)
         {
             intro.Play(route, followCamera, OnIntroFinished);
@@ -202,6 +207,13 @@ public abstract class ForestStageBase : MonoBehaviour, IStageFlow
     }
 
     public void PrepareToLeave() => enabled = false;
+
+    private void FinishArrival()
+    {
+        if (!isActiveAndEnabled) return;
+        StageChapter.Arrive(StageTitle, ChapterSubtitle, ChapterStory);
+        OnIntroFinished();
+    }
 
     private void OnIntroFinished()
     {
@@ -313,11 +325,12 @@ public abstract class ForestStageBase : MonoBehaviour, IStageFlow
     protected void NoteFall()
     {
         RunRecord.Player player = RunRecord.NoteFall(gateway);
-        Report("fell", $"{player.Name} 추락! 체크포인트에서 다시");
+        Report("fell", $"{player.Name} {FallText}");
         OnFell();
     }
 
     protected virtual void OnFell() { }
+    protected virtual string FallText => "추락! 체크포인트에서 다시";   // run_event text after the name
 
     // The player can act right now (the same checks the actor makes for its own keys).
     protected bool PlayerCanAct =>

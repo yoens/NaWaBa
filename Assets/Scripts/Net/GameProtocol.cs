@@ -228,7 +228,19 @@ public class GameRunnerInput : GameMessage
     public bool hasCameraYaw;
     public int teleportSeq;         // last teleport this pose already includes
     public string character;        // the player's chosen character (also while the host moves it)
+    // The river boat while this PC steers it (2026-12-02: the runner's PC moves the boat too).
+    public bool hasBoat;
+    public GameBoatState boat;
     public GameRunnerInput() { t = Type; }
+}
+
+// The river boat as the runner's PC has it (RiverStageController): the try it belongs to, the
+// lane of the river, how far down it, how far to the side, sideways speed, speed downstream.
+[Serializable]
+public class GameBoatState
+{
+    public int tryNumber, lane;
+    public float s, lateral, lv, speed;
 }
 
 // Host -> runner player: move the character here (a respawn decided by the host) (reliable).
@@ -246,7 +258,7 @@ public class GameTeleport : GameMessage
 public class GameRunnerContact : GameMessage
 {
     public const string Type = "runner_contact";
-    public string kind;             // trap / ghost / snowball / fell
+    public string kind;             // trap / ghost / snowball / river (boat touched an obstacle) / fell
     public int index;               // SceneIndex of the hazard (-1 for fell)
     public GameRunnerContact() { t = Type; }
 }

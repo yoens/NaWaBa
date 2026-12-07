@@ -55,6 +55,14 @@ public sealed class GameStageClient : MonoBehaviour
     private bool hostMoves;        // runner_state free == false
     private GameAvatar hostRunner; // the host's latest pose of the runner
 
+    // A stage vehicle this PC moves itself during its turn (the river boat, RiverRunnerDriver):
+    // the local character rides in it (shown, still), and Vehicle goes to the host with the keys.
+    public bool LocalVehicle { get; set; }
+    public GameBoatState Vehicle { get; set; }
+
+    // Half the measured round trip to the host (seconds).
+    public float HalfRoundTrip => rtt * 0.5f;
+
     public static void Ensure()
     {
         if (Instance != null) return;
@@ -258,7 +266,7 @@ public sealed class GameStageClient : MonoBehaviour
         if (!StageVisualSync.ClientHudReplacesRelayed) NaWaBaGUI.DrawRelayed(hud);
         StageVisualSync.DrawClientHud();
         // My turn, my character: my nickname above it.
-        if (State != Turn.None && actor != null && !hostMoves && GameClientSession.Instance != null)
+        if (State != Turn.None && actor != null && (!hostMoves || LocalVehicle) && GameClientSession.Instance != null)
             NameTag.Draw(actor.transform, GameClientSession.Instance.Nickname, NaWaBaUIArt.Gold);
     }
 
@@ -275,15 +283,16 @@ public sealed class GameStageClient : MonoBehaviour
         }
         if (State != Turn.Playing || actor == null) return;
 
-        // While the host moves the character (boat, vine …): show the host's, keep sending keys.
-        bool local = !hostMoves;
+        // While the host moves the character (vine, crypt run …): show the host's, keep sending keys.
+        // A vehicle this PC moves (the river boat): the local character, in it.
+        bool local = !hostMoves || LocalVehicle;
         if (RunnerView.Instance != null && RunnerView.Instance.Hidden == !local)
         {
             RunnerView.Instance.Hidden = local;
             RunnerView.Instance.ForgetCameraTarget();
             ShowCharacter(actor, local);
-            actor.Frozen = !local;
-            if (local && followCamera != null) followCamera.SetTarget(actor.transform);
+            actor.Frozen = !local || LocalVehicle;
+            if (local && !LocalVehicle && followCamera != null) followCamera.SetTarget(actor.transform);
         }
 
         // Every press counts (the host's rules read jumps like a web guest's).
@@ -293,7 +302,8 @@ public sealed class GameStageClient : MonoBehaviour
         Vector2 move = input != null && input.isActiveAndEnabled ? Vector2.ClampMagnitude(input.ReadMove(), 1f) : Vector2.zero;
         var message = new GameRunnerInput {
             x = move.x, y = move.y, jump = jumps, teleportSeq = teleportSeq, seq = ++inputSeq,
-            hasBody = local, body = local ? RemoteAvatar.Sample(actor, "runner", "") : null,
+            hasBody = local && !LocalVehicle, body = local && !LocalVehicle ? RemoteAvatar.Sample(actor, "runner", "") : null,
+            hasBoat = LocalVehicle && Vehicle != null, boat = LocalVehicle ? Vehicle : null,
             hasCameraYaw = followCamera != null, cameraYaw = followCamera != null ? followCamera.Yaw : 0f,
             character = MyCharacter
         };

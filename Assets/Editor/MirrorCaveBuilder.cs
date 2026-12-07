@@ -115,6 +115,7 @@ public static class MirrorCaveBuilder
         Undo.IncrementCurrentGroup();
         int group = Undo.GetCurrentGroup();
         Undo.SetCurrentGroupName(UndoName);
+        RoundPlayerCollider(actor);
         if (old != null) Undo.DestroyObjectImmediate(old);
         cache.Clear();
         openCache.Clear();
@@ -189,6 +190,19 @@ public static class MirrorCaveBuilder
             "· 거울·기둥을 손으로 옮겼으면 메뉴 \"거울 동굴 난이도 계산\"을 다시 실행하세요.\n" +
             "· 거울·기둥·빛·수정은 씬에서 옮겨도 됩니다(가까운 칸에 맞춰짐).\n" +
             "· Console에 [Mirror] 경고가 있으면 확인하세요.", "OK");
+    }
+
+    // Rounded feet slide over rock seams and the sides of the narrow doorways.
+    internal static void RoundPlayerCollider(ClimbActorController actor)
+    {
+        var box = actor.GetComponent<BoxCollider>();
+        if (box == null) return;
+        var capsule = Undo.AddComponent<CapsuleCollider>(actor.gameObject);
+        capsule.center = box.center;
+        capsule.radius = 0.44f;
+        capsule.height = box.size.y;
+        capsule.sharedMaterial = box.sharedMaterial;
+        Undo.DestroyObjectImmediate(box);
     }
 
     // ---------- one mirror room ----------

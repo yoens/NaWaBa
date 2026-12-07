@@ -55,3 +55,34 @@ public class PressButton : MonoBehaviour
         cap.localPosition = home + Vector3.down * (depth * e);
     }
 }
+
+// When a floor button / plate is pressed (user request 2026-12-02: walking over buttons pressed
+// them too easily): only by landing on it - after a jump or a drop (ClimbActorController.LandedAt),
+// once per landing. Walking onto it does nothing and does not push the cap down either; after a
+// press the cap stays down while the player stands on it. Call Stay from OnTriggerStay and Exit
+// from OnTriggerExit.
+public sealed class LandingPress
+{
+    private const float Window = 0.2f;   // the landing counts this long (the trigger sees it a step later)
+    private float handledLanding = -10f;
+    private bool down;
+
+    public bool Held => down;
+
+    // True once for each landing on it.
+    public bool Stay(ClimbActorController actor)
+    {
+        if (actor == null) return false;
+        bool grounded = actor.IsGrounded && !actor.Frozen;
+        bool landed = grounded && actor.LandedAt > handledLanding && Time.time - actor.LandedAt <= Window;
+        if (landed)
+        {
+            handledLanding = actor.LandedAt;
+            down = true;
+        }
+        else if (!grounded) down = false;
+        return landed;
+    }
+
+    public void Exit() => down = false;
+}

@@ -2,8 +2,9 @@ using System.Collections.Generic;
 using UnityEngine;
 
 // One sealed room of the vault (숲 4 · 보물방), judged when its lever is pulled. Two kinds:
-//   Sequence  - picture buttons pressed in order; the slots show what was entered. A press after
-//               the last slot starts a new entry (no clear button needed).
+//   Sequence  - picture buttons pressed in order; the slots show what was entered. Once every slot
+//               is filled more presses do nothing; the clear (X) button empties the slots
+//               (user request 2026-12-02, replaces "a press after the last slot starts again").
 //   Selectors - the room's turning things (growth slabs, guardian tablet drums) must each show
 //               the right value (answer[i] for selectors[i]).
 // On success the door opens and the reveals play (water runs, a flower blooms, a statue slides
@@ -44,10 +45,20 @@ public class VaultPuzzle : MonoBehaviour
     // Sequence rooms: a picture button.
     public void Enter(int symbol)
     {
-        if (Solved || kind != Kind.Sequence) return;
-        if (entered.Count >= answer.Length) entered.Clear();
+        if (Solved || kind != Kind.Sequence || entered.Count >= answer.Length) return;
         entered.Add(symbol);
         Refresh();
+    }
+
+    public bool IsFull => kind == Kind.Sequence && entered.Count >= answer.Length;
+
+    // Sequence rooms: the clear (X) button. True when something was entered.
+    public bool ClearEntry()
+    {
+        if (Solved || kind != Kind.Sequence || entered.Count == 0) return false;
+        entered.Clear();
+        Refresh();
+        return true;
     }
 
     public bool IsComplete => kind == Kind.Selectors || entered.Count == answer.Length;

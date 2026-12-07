@@ -2,8 +2,9 @@ using UnityEngine;
 
 // A floor button in the vault (it goes down and comes back up: PressButton on the same object).
 // Either it turns a VaultSelector one step (growth slab, shadow statue, tablet drum) or, in a
-// sequence room, enters its picture (symbol) into the room's seal. Stepping on it presses it;
-// landing on it again after a jump presses again.
+// sequence room, enters its picture (symbol) into the room's seal, or (symbol ClearSymbol) clears
+// what was entered there. Landing on it from a jump presses it (walking onto it does nothing,
+// user request 2026-12-02); each landing presses again.
 [RequireComponent(typeof(Collider))]
 public class VaultSwitch : MonoBehaviour
 {
@@ -16,10 +17,14 @@ public class VaultSwitch : MonoBehaviour
 
     private VaultStageController stage;
     private PressButton button;
-    private bool groundedInside;
+    private readonly LandingPress landing = new LandingPress();
     private float flash;
 
+    // The symbol of the clear (X) button of a sequence room.
+    public const int ClearSymbol = -2;
+
     public VaultPuzzle Puzzle => puzzle;
+    public bool Clears => selector == null && symbol == ClearSymbol;
     public VaultSelector Selector => selector;
     public int Symbol => symbol;
 
@@ -57,21 +62,19 @@ public class VaultSwitch : MonoBehaviour
         if (GameSession.IsGamePlayer) return;   // a game player's PC: the host confirms this
         ClimbActorController actor = other.GetComponentInParent<ClimbActorController>();
         if (actor == null) return;
-        bool grounded = actor.IsGrounded && !actor.Frozen;
-        if (grounded && !groundedInside)
+        if (landing.Stay(actor))
         {
             if (button != null) button.Press();
             if (stage != null) stage.OnSwitchPressed(this);
         }
-        groundedInside = grounded;
-        if (button != null) button.SetHeld(grounded);
+        if (button != null) button.SetHeld(landing.Held);
     }
 
     private void OnTriggerExit(Collider other)
     {
         if (GameSession.IsGamePlayer) return;   // a game player's PC: the host confirms this
         if (other.GetComponentInParent<ClimbActorController>() == null) return;
-        groundedInside = false;
+        landing.Exit();
         if (button != null) button.SetHeld(false);
     }
 }

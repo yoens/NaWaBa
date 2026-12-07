@@ -23,6 +23,22 @@ public class StageIntroCamera : MonoBehaviour
     private float elapsed, duration, totalLength;
 
     public bool IsPlaying { get; private set; }
+    private GraveShipArrival arrival;
+    private Func<bool> arrivalPaused;
+    internal int ArrivalFrame => arrival != null ? arrival.Frame : 0;
+
+    internal bool TryMapArrival(ClimbCameraController camera, ClimbActorController actor,
+        Func<bool> paused, Action onFinished, RiverStageController river = null)
+    {
+        if (!GraveShipArrival.ConsumeRequest(gameObject.scene.name)) return false;
+        arrival = GraveShipArrival.Begin(camera, actor, true, river);
+        if (arrival == null) return false;
+        arrivalPaused = paused;
+        follow = null;
+        finished = onFinished;
+        IsPlaying = true;
+        return true;
+    }
 
     // Camera height / distance behind for the next Play, and its longest duration (the forest
     // rapids fly higher over the water than the castle courses).
@@ -64,6 +80,11 @@ public class StageIntroCamera : MonoBehaviour
     private void LateUpdate()
     {
         if (!IsPlaying) return;
+        if (arrival != null)
+        {
+            if (!arrivalPaused() && arrival.Advance(Time.deltaTime)) Finish();
+            return;
+        }
         if (allowSkip && SkipPressed())
         {
             Finish();
@@ -106,13 +127,19 @@ public class StageIntroCamera : MonoBehaviour
     private void Finish()
     {
         IsPlaying = false;
+        if (arrival != null)
+        {
+            arrival.EndShot();
+            arrival = null;
+            arrivalPaused = null;
+        }
         if (follow != null) follow.enabled = true;
         Action callback = finished;
         finished = null;
         callback?.Invoke();
     }
 
-    private static bool SkipPressed()
+    internal static bool SkipPressed()
     {
         Keyboard keyboard = Keyboard.current;
         if (keyboard != null && (keyboard.spaceKey.wasPressedThisFrame ||

@@ -40,14 +40,13 @@ public class VaultStageController : ForestStageBase
 
     protected override string StageId => "vault";
     protected override string StageTitle => "숲 4 · 보물방";
-    protected override string ChapterSubtitle => "그림을 이어 보물 찾기";
-    protected override string ChapterStory => "석문 안쪽의 신전. 벽의 그림을 보고, 장치를 움직이고, 손잡이를 당겨라.";
+    protected override string ChapterSubtitle => "석문 안쪽의 신전";
+    protected override string ChapterStory => "벽마다 오래된 그림이 새겨진 신전. 어딘가에 숲의 보물이 있다.";
     protected override string ContinueCaption => "";
     protected override string RegionClearText => "유적의 보물을 찾았다! 숲 지역 클리어";
-    protected override string IntroStatus => "LOOK, MOVE, PULL THE LEVER!\n(SPACE: SKIP)";
     protected override string Hint => lever != null
-        ? "JUMP: PULL THE LEVER (GIVE THE ANSWER)"
-        : "STEP ON A BUTTON: TURN / CHOOSE  ·  JUMP NEXT TO THE LEVER: ANSWER";
+        ? "JUMP NEXT TO THE LEVER: ANSWER"
+        : "JUMP ON A BUTTON: TURN / CHOOSE  ·  X BUTTON: CLEAR  ·  JUMP NEXT TO THE LEVER: ANSWER";
     protected override bool HoldActor => wrongLeft > 0f || treasureLeft > 0f;
     protected override bool ApprovalAllowedNow => wrongLeft <= 0f && treasureLeft <= 0f;
 
@@ -147,11 +146,22 @@ public class VaultStageController : ForestStageBase
             s.Flash();
             return;
         }
-        if (s.Puzzle != null && s.Puzzle == Current && s.Symbol >= 0)
+        if (s.Puzzle == null || s.Puzzle != Current) return;
+        if (s.Clears)
         {
-            s.Puzzle.Enter(s.Symbol);
+            // Empties the entered pictures (the only way to change a full entry).
+            if (s.Puzzle.ClearEntry()) NaWaBaAudio.Play(NaWaBaSfx.Select);
             s.Flash();
+            return;
         }
+        if (s.Symbol < 0) return;
+        if (s.Puzzle.IsFull)
+        {
+            Show("FULL · X BUTTON: CLEAR");
+            return;
+        }
+        s.Puzzle.Enter(s.Symbol);
+        s.Flash();
     }
 
     // Called by VaultLever (standing next to it).

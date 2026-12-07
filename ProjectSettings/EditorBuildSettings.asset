@@ -50,6 +50,18 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/Stage3/Stage_Vault.unity
     guid: 5efc4f18f2826ac4f8f7556aa10c011a
+  - enabled: 1
+    path: Assets/Scenes/Stage4/Stage_CityStreets.unity
+    guid: 3b1e9cc1d02545f40b6ad7fe24724e52
+  - enabled: 1
+    path: Assets/Scenes/Stage4/Stage_Elevator.unity
+    guid: 22239259c523dee4aadbcd379696260a
+  - enabled: 1
+    path: Assets/Scenes/Stage4/Stage_FalseMirror.unity
+    guid: fe638e5648784aa4ba0a917601af2cca
+  - enabled: 1
+    path: Assets/Scenes/Stage4/Stage_CityVault.unity
+    guid: 5511fb951a9979d49b856f319165e729
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
   m_UseUCBPForAssetBundles: 0

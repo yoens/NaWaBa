@@ -1,7 +1,7 @@
 using UnityEngine;
 
-// A coloured floor button for the stage 3 memory puzzle. Landing on it (from walking in or a
-// jump) counts as one press, so the same colour twice = jump on the button again.
+// A coloured floor button for the stage 3 memory puzzle. Landing on it from a jump counts as one
+// press (walking onto it does nothing, 2026-12-02), so the same colour twice = jump on it again.
 // The button sticks out of the floor, goes down while stood on and comes back up (PressButton).
 // Plates made by an older GatePuzzleBuilder (a flat disc) are raised into a button at start,
 // so Stage_Gate does not have to be rebuilt.
@@ -18,7 +18,7 @@ public class MemoryPlate : MonoBehaviour
 
     private GateStageController stage;
     private PressButton button;
-    private bool groundedInside;
+    private readonly LandingPress landing = new LandingPress();
     private float lit;
 
     public bool IsLit => lit > 0f;
@@ -98,21 +98,19 @@ public class MemoryPlate : MonoBehaviour
         if (GameSession.IsGamePlayer) return;   // a game player's PC: the host confirms this
         ClimbActorController actor = other.GetComponentInParent<ClimbActorController>();
         if (actor == null || stage == null) return;
-        bool grounded = actor.IsGrounded && !actor.Frozen;
-        if (grounded && !groundedInside)
+        if (landing.Stay(actor))
         {
             if (button != null) button.Press();
             stage.OnPlatePressed(this);
         }
-        groundedInside = grounded;
-        if (button != null) button.SetHeld(grounded);
+        if (button != null) button.SetHeld(landing.Held);
     }
 
     private void OnTriggerExit(Collider other)
     {
         if (GameSession.IsGamePlayer) return;   // a game player's PC: the host confirms this
         if (other.GetComponentInParent<ClimbActorController>() == null) return;
-        groundedInside = false;
+        landing.Exit();
         if (button != null) button.SetHeld(false);
     }
 }

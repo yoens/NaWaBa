@@ -13,6 +13,12 @@ using UnityEngine;
 // next player steers on from the same spot. Not while leaving the stage (cleared / finished).
 // A clear in time: the boat glides on across the lake and comes to rest at the dock (RiverDock,
 // the dock the vine canyon starts from), then the next game fades in (user request 2026-11-30).
+// A game player steering (2026-12-02, the role split of 2026-12-01: moving = the runner's PC,
+// hits / time / fail / clear = the host): their PC runs the boat itself (no round trip on the
+// keys) from the host's numbers (NetState, every world message), checks the obstacles against
+// what it shows and reports touches (RunnerContact "river"); the host follows the reported boat
+// (ReportFromRunner), confirms hits (HitFromRunner) and keeps the clock, the hull and the result.
+// Obstacles sway on one shared clock (also sent), so both PCs see them in the same place.
 [DefaultExecutionOrder(-100)]
 public class RiverStageController : MonoBehaviour, IStageFlow
 {
@@ -94,6 +100,7 @@ public class RiverStageController : MonoBehaviour, IStageFlow
     private RemoteInputSource stageRemoteInputSource;
     private bool initialized, usesPersistentGateway;
 
+    private int tryNumber;   // a new one each time the run starts over (game players' PCs follow it)
     private int lane;
     private float s, lateral, lateralVelocity, speed, slowFactor = 1f, invulnerable, bendPushNow;
     private int hullLeft;
@@ -224,7 +231,6 @@ public class RiverStageController : MonoBehaviour, IStageFlow
             actorBody.interpolation = RigidbodyInterpolation.None;
         }
         if (followCamera != null) followCamera.enabled = false;
-        StageChapter.Arrive("숲 1 · 급류 타기", "정글의 강을 따라", "무덤 너머 깊은 숲. 보트를 타고 급류를 내려간다.");
         BeginTry();
         // First arrival only (a retry goes straight to the countdown): the chapter card shows over
         // a flight down the river, then the countdown card, then GO.
@@ -234,8 +240,20 @@ public class RiverStageController : MonoBehaviour, IStageFlow
             if (intro == null) intro = view.gameObject.AddComponent<StageIntroCamera>();
             intro.SetShot(9f, 12f, 11f);
             state = State.Intro;
+            if (intro.TryMapArrival(followCamera, actor, () => handoff.Paused, FinishArrival, this)) return;
             intro.Play(IntroRoute(), null, OnIntroFinished);
         }
+        ShowChapter();
+    }
+
+    private static void ShowChapter() =>
+        StageChapter.Arrive("숲 1 · 급류 타기", "정글의 강을 따라", "무덤 너머 깊은 숲. 보트를 타고 급류를 내려간다.");
+
+    private void FinishArrival()
+    {
+        if (!isActiveAndEnabled) return;
+        ShowChapter();
+        OnIntroFinished();
     }
 
     // Points along the safe way (left at every fork) from the finish back to the boat.
@@ -300,6 +318,7 @@ public class RiverStageController : MonoBehaviour, IStageFlow
     {
         state = State.Ready;
         timer = readyTime;
+        tryNumber++;
         lane = course.StartLane;
         s = 0f;
         lateral = 0f;
@@ -330,8 +349,11 @@ public class RiverStageController : MonoBehaviour, IStageFlow
             gateway.AllowRemoteApproval = gateway.isActiveAndEnabled && inputRouter.isActiveAndEnabled && !Done;
 
         actor.Frozen = true;
-        actor.ScriptedVelocity = Vector3.zero;   // standing in the boat (idle pose)
-        actor.ScriptedGrounded = true;
+        if (ArrivalFrame == 0)
+        {
+            actor.ScriptedVelocity = Vector3.zero;   // standing in the boat (idle pose)
+            actor.ScriptedGrounded = true;
+        }
         bool paused = handoff.Paused && !Done;
         foreach (RiverObstacle o in obstacles) if (o != null) o.Paused = paused;
         foreach (RiverFloater f in floaters) if (f != null) f.Paused = paused;
@@ -341,7 +363,7 @@ public class RiverStageController : MonoBehaviour, IStageFlow
             SetStatus(handoff.Label);
             return;
         }
-        if (!Done) RunRecord.AddControlTime(gateway, dt);
+        if (!Done && ArrivalFrame == 0) RunRecord.AddControlTime(gateway, dt);
         if (shake > 0f) shake = Mathf.Max(0f, shake - dt * 2.5f);
         if (hitFlash > 0f) hitFlash = Mathf.Max(0f, hitFlash - dt * 2f);
         bobClock += dt;
@@ -349,8 +371,8 @@ public class RiverStageController : MonoBehaviour, IStageFlow
         switch (state)
         {
             case State.Intro:
-                PlaceBoat(dt, false);
-                SetStatus("RIDE THE RAPIDS!\n(SPACE: SKIP)");
+                if (ArrivalFrame == 0) PlaceBoat(dt, false);
+                SetStatus("(SPACE: SKIP)");
                 break;
             case State.Ready:
                 timer -= dt;
@@ -374,7 +396,8 @@ public class RiverStageController : MonoBehaviour, IStageFlow
                 break;
             case State.Running:
                 elapsed += dt;
-                Drive(dt);
+                if (FollowsRunner) FollowRunner(dt);
+                else Drive(dt, inputRouter.isActiveAndEnabled ? Vector2.ClampMagnitude(inputRouter.ReadMove(), 1f) : Vector2.zero);
                 if (state == State.Running && TimeLeft <= 0f)
                 {
                     failedOnTime = true;
@@ -414,9 +437,8 @@ public class RiverStageController : MonoBehaviour, IStageFlow
 
     // ---------- boat ----------
 
-    private void Drive(float dt)
+    private void Drive(float dt, Vector2 move)
     {
-        Vector2 move = inputRouter.isActiveAndEnabled ? Vector2.ClampMagnitude(inputRouter.ReadMove(), 1f) : Vector2.zero;
         float throttle = Mathf.Clamp(move.y, -1f, 1f);
         float factor = throttle >= 0f ? 1f + throttle * throttleGain : 1f + throttle * brakeGain;
         slowFactor = Mathf.MoveTowards(slowFactor, 1f, dt / slowRecover);
@@ -451,7 +473,9 @@ public class RiverStageController : MonoBehaviour, IStageFlow
             if (current.IsFinish)
             {
                 s = current.Length;
-                if (state == State.Running) Clear();
+                // A game player's PC waits there for the host to call the clear.
+                if (runnerSim) parked = true;
+                else if (state == State.Running) Clear();
                 break;
             }
             float over = s - current.Length;
@@ -524,6 +548,11 @@ public class RiverStageController : MonoBehaviour, IStageFlow
 
     private void Hit(RiverObstacle o)
     {
+        if (runnerSim)
+        {
+            RunnerHit(o);
+            return;
+        }
         hullLeft = Mathf.Max(0, hullLeft - 1);
         invulnerable = invulnerableTime;
         slowFactor = hitSlow;
@@ -694,7 +723,9 @@ public class RiverStageController : MonoBehaviour, IStageFlow
 
     // ---------- camera ----------
 
-    private void CameraPose(out Vector3 position, out Quaternion rotation)
+    internal int ArrivalFrame => intro != null ? intro.ArrivalFrame : 0;
+
+    internal void CameraPose(out Vector3 position, out Quaternion rotation)
     {
         Transform t = course.transform;
         course.Sample(lane, s, out Vector3 tangentLocal, out _);
@@ -719,12 +750,16 @@ public class RiverStageController : MonoBehaviour, IStageFlow
     private void LateUpdate()
     {
         if (!initialized || view == null || IntroPlaying) return;
+        UpdateCamera(state == State.Running && !handoff.Paused);
+    }
+
+    private void UpdateCamera(bool fast)
+    {
         CameraPose(out Vector3 target, out Quaternion rotation);
         cameraPosition = Vector3.SmoothDamp(cameraPosition, target, ref cameraVelocity, cameraSmooth);
         Vector3 jitter = shake > 0f ? Random.insideUnitSphere * shake * 0.25f : Vector3.zero;
         Quaternion smooth = Quaternion.Slerp(view.transform.rotation, rotation, Mathf.Clamp01(Time.deltaTime * 8f));
         view.transform.SetPositionAndRotation(cameraPosition + jitter, smooth);
-        bool fast = state == State.Running && !handoff.Paused;
         float k = Mathf.InverseLerp(6f, 16f, speed);
         float wanted = fast ? Mathf.Lerp(baseFov, fovFast, k) : baseFov;
         view.fieldOfView = Mathf.Lerp(view.fieldOfView, wanted, Time.deltaTime * 3f);
@@ -761,6 +796,274 @@ public class RiverStageController : MonoBehaviour, IStageFlow
         else handoff.OnEnded();
         if (state == State.Ready) timer = readyTime;
         inputRouter.UseLocalInput();
+    }
+
+    // ---------- a game player steering: the host's side ----------
+
+    // The boat as the runner's PC last reported it (GameHostTurns), and when.
+    private GameBoatState report;
+    private float reportAt = -10f;
+
+    // The host's character follows a game player's PC and their boat reports are fresh.
+    private bool FollowsRunner => actor.Mirrored && report != null && report.tryNumber == tryNumber &&
+                                  Time.unscaledTime - reportAt < 0.6f;
+
+    public void ReportFromRunner(GameBoatState b)
+    {
+        if (!initialized || !enabled || b == null || state != State.Running || b.tryNumber != tryNumber) return;
+        if (b.lane < 0 || b.lane >= course.LaneCount || !Finite(b.s) || !Finite(b.lateral) || !Finite(b.lv) || !Finite(b.speed)) return;
+        RiverCourse.Lane l = course.Get(b.lane);
+        float at = Mathf.Clamp(b.s, 0f, l.Length);
+        course.Sample(b.lane, at, out _, out float halfWidth);
+        report = new GameBoatState {
+            tryNumber = b.tryNumber, lane = b.lane, s = at,
+            lateral = Mathf.Clamp(b.lateral, -halfWidth, halfWidth), lv = Mathf.Clamp(b.lv, -30f, 30f),
+            speed = Mathf.Clamp(b.speed, 0f, 60f)
+        };
+        reportAt = Time.unscaledTime;
+    }
+
+    private static bool Finite(float v) => !float.IsNaN(v) && !float.IsInfinity(v);
+
+    // Where the runner's PC has the boat (carried on by the time since the report, smoothed so the
+    // web video does not step at the message rate). The finish reached there = the clear here.
+    private void FollowRunner(float dt)
+    {
+        if (invulnerable > 0f) invulnerable = Mathf.Max(0f, invulnerable - dt);
+        RiverCourse.Lane l = course.Get(report.lane);
+        float age = Mathf.Min(0.15f, Time.unscaledTime - reportAt);
+        float targetS = Mathf.Min(l.Length, report.s + report.speed * age);
+        if (report.lane != lane || Mathf.Abs(targetS - s) > 10f)
+        {
+            lane = report.lane;
+            s = targetS;
+            lateral = report.lateral;
+        }
+        else
+        {
+            float k = 1f - Mathf.Exp(-12f * dt);
+            s = Mathf.Lerp(s, targetS, k);
+            lateral = Mathf.Lerp(lateral, report.lateral, k);
+        }
+        lateralVelocity = report.lv;
+        speed = report.speed;
+        PlaceBoat(dt, false);
+        if (l.IsFinish && report.s >= l.Length - 0.01f) Clear();
+    }
+
+    // The runner's PC touched an obstacle: the host decides (same rules as its own hits).
+    public void HitFromRunner(RiverObstacle o)
+    {
+        if (!initialized || !enabled || o == null || o.Harmless || !obstacles.Contains(o) ||
+            state != State.Running || handoff.Paused || invulnerable > 0f) return;
+        // Not believable that far from the boat (the report is a little late, so not too strict).
+        Vector3 at = boat != null ? boat.position : actor.transform.position;
+        Vector3 d = o.Closest(at) - at;
+        d.y = 0f;
+        if (d.magnitude > o.BlockRadius + boatRadius + boatHalfLength + 4f) return;
+        Hit(o);
+    }
+
+    // Host -> game players (RiverVisualSync), every world message while it changes.
+    public string NetState
+    {
+        get
+        {
+            if (!initialized) return "";
+            var c = System.Globalization.CultureInfo.InvariantCulture;
+            float clock = obstacles.Count > 0 && obstacles[0] != null ? obstacles[0].Clock : 0f;
+            return string.Join(";", "R1", tryNumber.ToString(c), ((int)state).ToString(c),
+                handoff.Paused && !Done ? "1" : "0", hullLeft.ToString(c), hull.ToString(c),
+                elapsed.ToString("0.00", c), timeLimit.ToString("0.0", c), timer.ToString("0.00", c), clock.ToString("0.000", c),
+                lane.ToString(c), s.ToString("0.00", c), lateral.ToString("0.00", c), lateralVelocity.ToString("0.00", c),
+                speed.ToString("0.00", c), invulnerable.ToString("0.00", c), ArrivalFrame.ToString(c));
+        }
+    }
+
+    // ---------- a game player steering: their PC (this controller is switched off there) ----------
+
+    private struct HostLook
+    {
+        public int tryNumber, hullLeft, hull, lane;
+        public State state;
+        public bool paused;
+        public float elapsed, timeLimit, timer, clock, s, lateral, lv, speed, invulnerable, at;
+    }
+
+    private HostLook look;
+    private GraveShipArrival clientArrival;
+    private bool lookKnown, runnerSim, parked;
+    private int simTry, parkedTry = -1;   // parkedTry: the try this PC already brought to the finish
+    private float halfTrip = 0.05f;
+
+    public bool RunnerDriving => runnerSim;
+
+    // What this PC sends with the keys while it steers.
+    public GameBoatState RunnerBoat => runnerSim
+        ? new GameBoatState { tryNumber = simTry, lane = lane, s = s, lateral = lateral, lv = lateralVelocity, speed = speed }
+        : null;
+
+    public void ShowHostState(string text)
+    {
+        if (!initialized || string.IsNullOrEmpty(text)) return;
+        string[] f = text.Split(';');
+        if ((f.Length != 16 && f.Length != 17) || f[0] != "R1") return;
+        int arrivalFrame = 0;
+        if (f.Length == 17 && (!int.TryParse(f[16], out arrivalFrame) ||
+            arrivalFrame < 0 || arrivalFrame > GraveShipArrival.LastFrame)) return;
+        var c = System.Globalization.CultureInfo.InvariantCulture;
+        const System.Globalization.NumberStyles n = System.Globalization.NumberStyles.Float;
+        var l = new HostLook { at = Time.unscaledTime, paused = f[3] == "1" };
+        if (!int.TryParse(f[1], n, c, out l.tryNumber) || !int.TryParse(f[2], n, c, out int st) ||
+            !int.TryParse(f[4], n, c, out l.hullLeft) || !int.TryParse(f[5], n, c, out l.hull) ||
+            !float.TryParse(f[6], n, c, out l.elapsed) || !float.TryParse(f[7], n, c, out l.timeLimit) ||
+            !float.TryParse(f[8], n, c, out l.timer) || !float.TryParse(f[9], n, c, out l.clock) ||
+            !int.TryParse(f[10], n, c, out l.lane) || !float.TryParse(f[11], n, c, out l.s) ||
+            !float.TryParse(f[12], n, c, out l.lateral) || !float.TryParse(f[13], n, c, out l.lv) ||
+            !float.TryParse(f[14], n, c, out l.speed) || !float.TryParse(f[15], n, c, out l.invulnerable)) return;
+        if (st < 0 || st > (int)State.Finished || l.lane < 0 || l.lane >= course.LaneCount || l.hull < 1 || l.hull > 20 ||
+            !Finite(l.s) || !Finite(l.lateral) || !Finite(l.lv) || !Finite(l.speed) || !Finite(l.clock) ||
+            !Finite(l.elapsed) || !Finite(l.timer) || !Finite(l.timeLimit) || !Finite(l.invulnerable)) return;
+        l.state = (State)st;
+        look = l;
+        lookKnown = true;
+        GraveArrivalVisualSync.Show(ref clientArrival, arrivalFrame, this);
+        hullLeft = Mathf.Clamp(l.hullLeft, 0, l.hull);
+        hull = l.hull;
+        timeLimit = l.timeLimit;
+
+        // The obstacles' shared clock, where the host is now (half the round trip ahead while it runs).
+        float clock = l.clock + (l.paused ? 0f : halfTrip);
+        foreach (RiverObstacle o in obstacles)
+        {
+            if (o == null) continue;
+            o.Paused = l.paused;
+            if (Mathf.Abs(o.Clock - clock) > 0.12f) o.Clock = clock;
+        }
+        foreach (RiverFloater fl in floaters) if (fl != null) fl.Paused = l.paused;
+        foreach (RiverWaterFlow w in flows) if (w != null) w.Paused = l.paused;
+    }
+
+    // Every frame on a game player's PC (RiverRunnerDriver): steer while it is this PC's turn and
+    // the host's boat runs, otherwise follow the host's numbers (camera, HUD).
+    public void ClientUpdate(float dt, bool myTurn, Vector2 move, float halfRoundTrip)
+    {
+        if (!initialized || !lookKnown) return;
+        halfTrip = Mathf.Clamp(halfRoundTrip, 0f, 0.5f);
+        bool running = look.state == State.Running && !look.paused;
+        if (runnerSim && (!myTurn || !running || look.tryNumber != simTry)) StopRunnerSim();
+        if (!runnerSim && myTurn && running && look.tryNumber != parkedTry) StartRunnerSim();
+
+        float since = Time.unscaledTime - look.at;
+        elapsed = look.elapsed + (running ? Mathf.Min(1f, since + halfTrip) : 0f);
+        timer = look.timer - (look.paused ? 0f : since);
+        if (shake > 0f) shake = Mathf.Max(0f, shake - dt * 2.5f);
+        if (hitFlash > 0f) hitFlash = Mathf.Max(0f, hitFlash - dt * 2f);
+        bobClock += dt;
+
+        if (runnerSim)
+        {
+            actor.Frozen = true;
+            actor.ScriptedVelocity = Vector3.zero;   // standing in the boat (idle pose)
+            actor.ScriptedGrounded = true;
+            if (parked)
+            {
+                parkedTry = simTry;
+                speed = Mathf.MoveTowards(speed, 0f, dt * 4f);
+                PlaceBoat(dt, false);
+            }
+            else Drive(dt, move);
+            return;
+        }
+        // Watching (or the host moves the boat): the host's boat, shown by WorldSync.
+        state = look.state;
+        lane = look.lane;
+        s = look.s;
+        speed = look.speed;
+        onDockPath = look.state == State.Advancing || look.state == State.Finished;
+        if (boat != null)
+        {
+            Vector3 f = course.transform.InverseTransformDirection(boat.forward);
+            f.y = 0f;
+            if (f.sqrMagnitude > 0.0001f) headingLocal = f.normalized;
+        }
+    }
+
+    private void StartRunnerSim()
+    {
+        runnerSim = true;
+        parked = false;
+        simTry = look.tryNumber;
+        state = State.Running;
+        lane = look.lane;
+        s = look.s;
+        lateral = look.lateral;
+        lateralVelocity = look.lv;
+        speed = look.speed;
+        invulnerable = look.invulnerable;
+        slowFactor = 1f;
+        bendPushNow = 0f;
+        scraping = false;
+        onDockPath = false;
+        if (boat != null)
+        {
+            Vector3 f = course.transform.InverseTransformDirection(boat.forward);
+            f.y = 0f;
+            if (f.sqrMagnitude > 0.0001f) headingLocal = f.normalized;
+        }
+        if (actorBody != null) actorBody.interpolation = RigidbodyInterpolation.None;
+        WorldSync.Hold(boat, true);
+        Debug.Log($"[River] steering on this PC from {RouteName} {s:0} m", this);
+    }
+
+    private void StopRunnerSim()
+    {
+        runnerSim = false;
+        parked = false;
+        WorldSync.Hold(boat, false);
+        if (actorBody != null) actorBody.interpolation = savedInterpolation;
+    }
+
+    // A touch here: felt at once (slow down, shake); the hull is the host's to take.
+    private void RunnerHit(RiverObstacle o)
+    {
+        invulnerable = invulnerableTime;
+        slowFactor = hitSlow;
+        speed *= hitSlow;
+        shake = 0.7f;
+        hitFlash = 1f;
+        o.Flash();
+        NaWaBaAudio.Play(NaWaBaSfx.Hit);
+        RunnerContact.Report("river", o);
+    }
+
+    public void ClientBegin()
+    {
+        if (view != null) cameraPosition = view.transform.position;
+        cameraVelocity = Vector3.zero;
+    }
+
+    public void ClientEnd()
+    {
+        if (runnerSim) StopRunnerSim();
+    }
+
+    // The river camera on game players' PCs too (their follow camera stays off in this stage).
+    public void ClientLateUpdate()
+    {
+        if (!initialized || view == null || !lookKnown || clientArrival != null) return;
+        if (followCamera != null && followCamera.enabled) followCamera.enabled = false;
+        UpdateCamera(look.state == State.Running && (runnerSim || !look.paused));
+    }
+
+    // The gauges and the countdown card on game players' PCs (banners and the status come relayed).
+    public void DrawClientHud()
+    {
+        if (!initialized || !lookKnown) return;
+        float w = NaWaBaGUI.W, h = NaWaBaGUI.H;
+        if (hitFlash > 0f) NaWaBaGUI.Fill(new Rect(0, 0, w, h), new Color(0.8f, 0f, 0f, 0.28f * hitFlash));
+        if (look.state != State.Finished && look.state != State.Intro) DrawGauges();
+        if (!look.paused && look.state == State.Ready) DrawReady();
     }
 
     // ---------- HUD ----------

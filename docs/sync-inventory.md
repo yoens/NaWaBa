@@ -84,6 +84,23 @@
 | | 오답 복귀 | 컨트롤러 | E | `vault_fail` (입구로 이동 = 러너 리스폰) |
 | | 빛·자라기 연출 | 로컬 | C | 이벤트 적용 시 재생 |
 
+### 지역 3 도시 (2026-12-03 구현, Unity 실행 미검증)
+
+| 스테이지 | 요소 | 지금 | 분류 | 할 일 / 비고 |
+|---|---|---|---|---|
+| 1 반복되는 거리 `CityStreetsStageController` | 맞는 골목·안내판 문양 | `System.Random(TickCount)` | 상태 | `CityStreetsVisualSync`('S'): 교차로 번호·문양·켜진 가로등·탑 거리 |
+| | 골목 끝 순간이동 | 컨트롤러 | E | 게임 참가자가 러너면 `SetRespawnPoint`+`Respawn`(Teleported → 러너 PC) |
+| | 안개 `CityFog` | 보이는 캐릭터 위치 | C | 각 PC가 `ShownCharacter` 기준으로 계산 |
+| 2 끝없는 엘리베이터 `CityElevatorStageController` | 서류장 `CityMover` | `TrapClock.Time` | **T** | 함정 맞음 = `TrapHazard` → `ITrapStage` |
+| | 코어 줍기·받침대 착지·전원함 위치 | 컨트롤러 | E | `CityElevatorVisualSync`('E'): 엘리베이터별 문·층 표시·버튼·탑승(덜컹임), 층별 전원(켜지는 연출은 각 PC가 재생)·전원함·코어 충전기 위치·코어 상태·배터리 |
+| | 층 어두움·랜턴 | 각 PC | — | `CityElevatorAmbience`: 보이는 캐릭터(`ShownCharacter`)가 있는 층의 전원으로 각 PC가 계산, 삐- 소리·경고음도 각 PC |
+| | 엘리베이터 이동 | 컨트롤러 | E | 타는 동안 캐릭터 멈춤(`HoldActor`, 러너 PC는 호스트 모습) → 문 닫힌 사이 다음 엘리베이터로 옮기고, 풀릴 때 러너 PC로 위치 전달 |
+| 3 거짓 거울 `FalseMirrorStageController` | 진짜 벽·가짜 셋의 이상 종류 | `System.Random(TickCount)` | 상태 | `FalseMirrorVisualSync`('F'): 진짜 벽, 벽마다 종류, 지연 시간, 바닥 판, 거울 빛 |
+| | 거울 속 인형 | 보이는 캐릭터의 애니메이터 | C | 각 PC가 `ShownCharacter`로 그림(호스트 = 플레이어, 참가자 PC = 러너 표시) |
+| 4 움직이는 보물고 `CityVaultStageController` | 컨테이너·셔터 `CityMover`, 곤돌라 `CityBlinkFloor` | `TrapClock.Time` | **T** | |
+| | 무너진 옥상 `CityCollapse` | 가장 멀리 간 지점 − 5 m | 상태 | `CityVaultVisualSync`('C'): 무너진 지점(0.5 m 단위) |
+| | 추락·보물 연출 | 컨트롤러 | E | 추락 = 처음부터(바닥 복구) |
+
 ### 로비 (확정 2026-12-01: 게임 참가자가 각자 캐릭터로 돌아다님 — 순서 1e)
 
 | 요소 | 지금 | 분류 | 할 일 |

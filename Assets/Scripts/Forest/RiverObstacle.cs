@@ -28,6 +28,18 @@ public class RiverObstacle : MonoBehaviour
     private float flash;
 
     public bool Paused { get; set; }
+
+    // The sway clock (all obstacles start and pause together); game players' PCs set it to the
+    // host's so a drifting log is in the same place there.
+    public float Clock
+    {
+        get => clock;
+        set
+        {
+            clock = value;
+            Apply();
+        }
+    }
     public float Radius => radius;
     public float BlockRadius => Mathf.Max(radius, blockRadius);
     public bool Harmless => harmless;

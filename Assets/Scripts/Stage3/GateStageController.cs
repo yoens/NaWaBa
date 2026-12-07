@@ -152,7 +152,7 @@ public class GateStageController : MonoBehaviour, IStageFlow
 
         actor.Frozen = true;
         ClimbCameraController followCamera = FindInScene<ClimbCameraController>();
-        StageChapter.Arrive("3 · 성문 열기", "등불의 순서를 기억하라", "성문 위 등불이 켜지는 순서대로 버튼을 밟으면 문이 열린다.");
+        StageChapter.Arrive("3 · 성문 열기", "성 앞 마당", "굳게 닫힌 성문 위에 등불이 늘어서 있다.");
         intro = playIntro ? StageIntroCamera.For(followCamera) : null;
         if (intro != null) intro.Play(IntroRoute(), followCamera, OnIntroFinished);
         else OnIntroFinished();
@@ -250,18 +250,18 @@ public class GateStageController : MonoBehaviour, IStageFlow
         switch (state)
         {
             case State.Intro:
-                SetStatus("OPEN THE GATE!\n(SPACE: SKIP)");
+                SetStatus("(SPACE: SKIP)");
                 break;
             case State.Showing:
                 UpdateShow(dt);
-                SetStatus(Loc.F("ROUND {0}/{1}\nWATCH THE LAMPS", round + 1, rounds));
+                SetStatus(Loc.F("ROUND {0}/{1}\nSHOWING...", round + 1, rounds));
                 break;
             case State.Input:
                 SetStatus(Loc.F("ROUND {0}/{1}\nYOUR TURN {2}/{3}", round + 1, rounds, inputIndex, RoundLength));
                 break;
             case State.Mistake:
                 timer -= dt;
-                SetStatus("WRONG!\nWATCH AGAIN");
+                SetStatus("WRONG!\nSHOWING AGAIN");
                 if (timer <= 0f) BeginShow(0.5f);
                 break;
             case State.RoundClear:
@@ -274,7 +274,7 @@ public class GateStageController : MonoBehaviour, IStageFlow
                 if (doors.TrueForAll(d => d.IsFullyOpen)) { timer -= dt; if (timer <= 0f) state = State.Open; }
                 break;
             case State.Open:
-                SetStatus("WALK IN!");
+                SetStatus("THE GATE IS OPEN");
                 break;
             case State.Advancing:
                 advanceLeft -= dt;

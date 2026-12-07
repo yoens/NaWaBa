@@ -10,7 +10,7 @@ using UnityEngine;
 // playing (also while knocked down), stops for the intro, handoffs and the treasure. Running out
 // = back to the entrance with the whole time again, checkpoints reset.
 [DefaultExecutionOrder(-100)]
-public class KeepStageController : MonoBehaviour, IStageFlow
+public class KeepStageController : MonoBehaviour, IStageFlow, ITrapStage
 {
     [Header("Connections (auto-found when empty)")]
     [SerializeField] private ClimbActorController actor;
@@ -163,7 +163,7 @@ public class KeepStageController : MonoBehaviour, IStageFlow
 
         actor.Frozen = true;
         ClimbCameraController followCamera = FindInScene<ClimbCameraController>();
-        StageChapter.Arrive("4 · 성 안 함정 복도", "보물이 잠든 곳으로", "함정을 피해 성 안쪽의 보물상자까지.");
+        StageChapter.Arrive("4 · 성 안 함정 복도", "보물이 잠든 곳으로", "성 안 깊숙한 복도. 어딘가에 보물이 잠들어 있다.");
         intro = playIntro ? StageIntroCamera.For(followCamera) : null;
         if (intro != null) intro.Play(IntroRoute(), followCamera, OnIntroFinished);
         else OnIntroFinished();
@@ -245,7 +245,7 @@ public class KeepStageController : MonoBehaviour, IStageFlow
         switch (state)
         {
             case State.Intro:
-                SetStatus("REACH THE EXIT!\n(SPACE: SKIP)");
+                SetStatus("(SPACE: SKIP)");
                 break;
             case State.Playing:
                 int seconds = Mathf.CeilToInt(TimeLeft);

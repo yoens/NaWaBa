@@ -11,7 +11,7 @@
 
 | | |
 |---|---|
-| 장르 | 3D 플랫포머 · 퍼즐 (4 스테이지) |
+| 장르 | 3D 플랫포머 · 퍼즐 (지역 4곳 · 게임 15개, 우주 지역 기획 중) |
 | 인원 | 1인 개발 |
 | 기간 | 2026.10 ~ (개발 중) |
 | 엔진 | Unity 6.3 LTS (URP, Input System, TextMeshPro) |
@@ -38,9 +38,18 @@
 |---|---|---|
 | <img src="./screenshots/web-join.png" width="260"> | <img src="./screenshots/host-approve.png" width="260"> | <img src="./screenshots/web-remote-play.png" width="260"> |
 
-### 스테이지 구성
+### 지역 구성
 
-네 스테이지는 공간이 이어져 있습니다. 앞 스테이지의 도착 지점이 다음 스테이지의 시작 지점입니다.
+로비(하늘 배)에서 출발해 지도에서 해금된 지역을 고르고, 지역 안의 게임을 이어서 진행합니다. 지역의 마지막 게임을 깨면 다음 지역이 열립니다.
+
+| 지역 | 게임 |
+|---|---|
+| 구름성 | 눈 비탈 → 성문 앞으로 → 성문 열기 → 성 안 함정 복도 |
+| 무덤 | 유령 순찰 → 지하 갈림길 → 거울 동굴(빛 반사 퍼즐) |
+| 숲 | 정글 급류(보트) → 덩굴 협곡 → 유적 수로 → 보물방(그림 퍼즐) |
+| 도시 (개발 중) | 반복되는 거리 → 끝없는 엘리베이터 → 거짓 거울 → 움직이는 보물고(옥상 달리기) |
+
+첫 지역 구름성의 네 스테이지는 공간이 이어져 있습니다. 앞 스테이지의 도착 지점이 다음 스테이지의 시작 지점입니다.
 
 | # | 스테이지 | 내용 |
 |---|---|---|
@@ -115,7 +124,7 @@ flowchart LR
 - **참가자 수만큼 인코딩** — 참가자 4명이면 호스트가 영상을 4번 인코딩합니다(720p 30fps 기준 업로드 약 12 Mbps).
 - 플레이테스트 서버에서 방 생성을 켜면 계정 없이 방을 열 수 있습니다. 스팀 출시 시에는 스팀 인증을 도입할 계획입니다.
 - **Windows 호스트만 검증** — 맥·리눅스 빌드는 확인하지 못했습니다.
-- 5스테이지는 기획 단계입니다.
+- 도시 지역은 구현 중(실행 검증 전)이고, 우주 지역은 기획 단계입니다.
 
 ---
 
@@ -123,13 +132,16 @@ flowchart LR
 
 ```
 Assets/Scripts/          공용 (입력 라우팅, 원격 입력 게이트웨이, 영상 송신, 스테이지 흐름, 난이도)
-Assets/Scripts/Stage1~4/ 스테이지별 컨트롤러와 기믹
+Assets/Scripts/Stage1~4/ 구름성 스테이지별 컨트롤러와 기믹
+Assets/Scripts/Grave·Forest·City/ 무덤·숲·도시 지역 게임
+Assets/Scripts/Net/      게임 참가자(방 코드) 멀티플레이
 Assets/Editor/           맵 빌더 메뉴, 한글 폰트 설정
 WebController/           중계 서버, 참가자 웹 페이지
 CLAUDE.md                AI 작업 규칙
-docs/screenshots/        README 이미지
+screenshots/             README 이미지
+docs/                    플레이테스트 배포 방법, 동기화 목록
 ```
 
 ## 사용 에셋
 
-- [Kenney](https://kenney.nl) Platformer Kit, Castle Kit (CC0)
+- [Kenney](https://kenney.nl) Platformer Kit, Castle Kit, Graveyard Kit, Cave Kit, Nature Kit, City Kit, Furniture Kit, Watercraft Kit, Space Kit, 효과음 팩 (CC0)

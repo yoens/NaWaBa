@@ -1,6 +1,6 @@
 using UnityEngine;
 
-// A floor button on the lobby ship's deck (made by "NaWaBa/로비 하늘 배 만들기"). Stepping on it:
+// A floor button on the lobby ship's deck (made by "NaWaBa/로비 하늘 배 만들기"). Jumping onto it:
 //   PreviousCharacter / NextCharacter - the character selector picks the next look (the player
 //                                       walking on the deck changes at once),
 //   Difficulty                        - picks the difficulty named in "value" (Easy, Normal, Hard),
@@ -9,7 +9,8 @@ using UnityEngine;
 //   MainMenu                          - back to the main menu (the lobby's BACK button),
 //   Chime                             - a preview of stage 3's lamp buttons: lights up and plays its
 //                                       note (value = colour slot).
-// The button goes down while stood on (PressButton on the same object).
+// Pressed by landing on it from a jump (walking onto it does nothing, user request 2026-12-02);
+// after a press it stays down while stood on (PressButton on the same object).
 [RequireComponent(typeof(Collider))]
 public class LobbyStation : MonoBehaviour
 {
@@ -21,7 +22,7 @@ public class LobbyStation : MonoBehaviour
     [SerializeField] private Color color = Color.white;
 
     private PressButton button;
-    private bool groundedInside;
+    private readonly LandingPress landing = new LandingPress();
     private float flash;
 
     public void Configure(Kind stationKind, string stationValue, Renderer glowRenderer, Color glowColor)
@@ -62,20 +63,18 @@ public class LobbyStation : MonoBehaviour
     {
         ClimbActorController actor = other.GetComponentInParent<ClimbActorController>();
         if (actor == null) return;
-        bool grounded = actor.IsGrounded;
-        if (grounded && !groundedInside)
+        if (landing.Stay(actor))
         {
             if (button != null) button.Press();
             Activate();
         }
-        groundedInside = grounded;
-        if (button != null) button.SetHeld(grounded);
+        if (button != null) button.SetHeld(landing.Held);
     }
 
     private void OnTriggerExit(Collider other)
     {
         if (other.GetComponentInParent<ClimbActorController>() == null) return;
-        groundedInside = false;
+        landing.Exit();
         if (button != null) button.SetHeld(false);
     }
 

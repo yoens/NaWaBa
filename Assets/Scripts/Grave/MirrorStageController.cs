@@ -154,7 +154,7 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
         if (!usesPersistentGateway) inputRouter.UseLocalInput();
 
         actor.Frozen = true;
-        StageChapter.Arrive("무덤 3 · 거울 동굴", "빛을 수정에", "거울로 빛을 꺾어 수정을 밝히면 문이 열린다.");
+        StageChapter.Arrive("무덤 3 · 거울 동굴", "빛이 새어 드는 동굴", "벽 틈으로 빛이 새어 들고, 낡은 거울과 수정이 놓인 동굴.");
         intro = playIntro ? StageIntroCamera.For(followCamera) : null;
         if (intro != null) intro.Play(IntroRoute(), followCamera, OnIntroFinished);
         else OnIntroFinished();
@@ -256,7 +256,7 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
         switch (state)
         {
             case State.Intro:
-                SetStatus("LIGHT THE CRYSTALS!\n(SPACE: SKIP)");
+                SetStatus("(SPACE: SKIP)");
                 break;
             case State.Playing:
                 UpdatePush(dt);
@@ -469,7 +469,7 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
         if (statusText == null && !string.IsNullOrEmpty(statusLabel))
             NaWaBaGUI.Status(statusLabel);
         if (state == State.Playing && !handoff.Paused)
-            NaWaBaGUI.Hint("WALK INTO A MIRROR: PUSH  ·  JUMP NEXT TO IT: TURN  ·  BLUE PLATE: RESET", HintY());
+            NaWaBaGUI.Hint("WALK INTO A MIRROR: PUSH  ·  JUMP NEXT TO IT: TURN  ·  JUMP ON THE BLUE PLATE: RESET", HintY());
         if (state == State.Playing && !handoff.Paused) DrawTargetMarker();
         if (state != State.Finished || resultLines == null) return;
 

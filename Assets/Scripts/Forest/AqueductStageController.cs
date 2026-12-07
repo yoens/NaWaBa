@@ -28,11 +28,10 @@ public class AqueductStageController : ForestStageBase
 
     protected override string StageId => "aqueduct";
     protected override string StageTitle => "숲 3 · 유적 수로";
-    protected override string ChapterSubtitle => "보물방 입구 열기";
-    protected override string ChapterStory => "석문은 물의 힘으로 움직인다. 어긋난 수로를 돌려 물레를 깨우자.";
+    protected override string ChapterSubtitle => "물이 끊긴 유적";
+    protected override string ChapterStory => "유적 마당의 멈춘 물레와 굳게 닫힌 석문. 마른 수로가 사방으로 뻗어 있다.";
     protected override string ContinueCaption => "석문이 열렸다 — 안쪽은 여러 방으로 이어진 봉인 통로";
-    protected override string IntroStatus => "MAKE THE WATER FLOW!\n(SPACE: SKIP)";
-    protected override string Hint => "JUMP NEXT TO A CHANNEL: TURN IT  ·  BLUE PLATE: RESET";
+    protected override string Hint => "JUMP NEXT TO A CHANNEL: TURN IT  ·  JUMP ON THE BLUE PLATE: RESET";
 
     protected override string PlayingStatus
     {

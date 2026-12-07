@@ -320,8 +320,27 @@ public class ClimbActorController : MonoBehaviour
         Fell?.Invoke();
     }
 
+    // ---------- landings (user request 2026-12-02) ----------
+    // Floor buttons press on a landing (after a jump or a drop), not when walked onto: LandedAt is
+    // when the character last touched down after at least MinAirForLanding in the air (small bumps
+    // while walking do not count). Works for the host's character following a game player too.
+    private const float MinAirForLanding = 0.2f;
+    private bool landingGrounded = true;
+    private float airborneSince;
+    public float LandedAt { get; private set; } = -10f;
+
+    private void TrackLanding()
+    {
+        if (frozen) return;
+        bool grounded = IsGrounded;
+        if (!grounded && landingGrounded) airborneSince = Time.time;
+        else if (grounded && !landingGrounded && Time.time - airborneSince >= MinAirForLanding) LandedAt = Time.time;
+        landingGrounded = grounded;
+    }
+
     private void FixedUpdate()
     {
+        TrackLanding();
         bool wantsJump = jumpRequested;
         jumpRequested = false;
         if (mirrored && !frozen && body != null)

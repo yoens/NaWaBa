@@ -92,6 +92,26 @@ public class NaWaBaDifficulty : ScriptableObject
              "(1 = all as built; the others start in their solved turn). Never starts solved.")]
     [SerializeField, Range(0.2f, 1f)] private float aqueductTurnShare = 0.65f;
 
+    [Header("도시 3 · 거짓 거울")]
+    [Tooltip("True mirrors to walk through to clear the game (3 lives on every difficulty).")]
+    [SerializeField, Range(1, 10)] private int falseMirrorPasses = 5;
+    [Tooltip("Seconds the late reflection lags behind (kept well above video lag).")]
+    [SerializeField, Range(0.3f, 2f)] private float falseMirrorDelay = 0.9f;
+
+    [Header("도시 1 · 반복되는 거리")]
+    [Tooltip("Crossroads to find the right street at.")]
+    [SerializeField, Range(2, 10)] private int cityStreetCrossings = 5;
+
+    [Header("도시 2 · 끝없는 엘리베이터")]
+    [Tooltip("Speed of the sliding file cabinets (1 = as built).")]
+    [SerializeField, Range(0.3f, 2f)] private float cityCabinetSpeed = 1f;
+    [Tooltip("Seconds a carried power core lasts before it runs out (2026-12-07).")]
+    [SerializeField, Range(10f, 90f)] private float cityCoreSeconds = 35f;
+
+    [Header("도시 4 · 움직이는 보물고")]
+    [Tooltip("Speed of the shelves, vault doors and vanishing tiles (1 = as built).")]
+    [SerializeField, Range(0.3f, 2f)] private float cityVaultSpeed = 1f;
+
     public string DisplayName => displayName;
     public string WebLabel => webLabel;
     public int Order => order;
@@ -116,6 +136,12 @@ public class NaWaBaDifficulty : ScriptableObject
     public int RiverHull => riverHull;
     public float VineGrabReach => vineGrabReach;
     public float AqueductTurnShare => aqueductTurnShare;
+    public int FalseMirrorPasses => falseMirrorPasses;
+    public float FalseMirrorDelay => falseMirrorDelay;
+    public int CityStreetCrossings => cityStreetCrossings;
+    public float CityCabinetSpeed => cityCabinetSpeed;
+    public float CityCoreSeconds => cityCoreSeconds;
+    public float CityVaultSpeed => cityVaultSpeed;
     public int MemoryRounds => memoryRounds;
     public int MemoryStartLength => memoryStartLength;
     public float MemoryShowStep => memoryShowStep;

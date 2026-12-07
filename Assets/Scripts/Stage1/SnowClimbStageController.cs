@@ -35,6 +35,7 @@ public class SnowClimbStageController : MonoBehaviour, IStageFlow
     private StageState state;
     private StageHandoff handoff;
     private StageIntroCamera intro;
+    internal int ArrivalFrame => intro != null ? intro.ArrivalFrame : 0;
     private TMP_Text retryLabel;
     private RemoteInputSource stageRemoteInputSource;
     private string stageName = BaseStageName;
@@ -139,10 +140,13 @@ public class SnowClimbStageController : MonoBehaviour, IStageFlow
         actor.Frozen = true;
         state = StageState.Intro;
 
-        StageChapter.Arrive("1 · 설산 오르기", "구름 위의 성을 향해", "눈 덮인 산비탈. 굴러오는 눈덩이를 피해 정상까지.");
         intro = playIntro ? StageIntroCamera.For(followCamera) : null;
-        if (intro != null) intro.Play(slope.IntroRoute(actor.transform.position), followCamera, OnIntroFinished);
-        else OnIntroFinished();
+        if (intro == null || !intro.TryMapArrival(followCamera, actor, () => handoff.Paused, FinishArrival))
+        {
+            ShowChapter();
+            if (intro != null) intro.Play(slope.IntroRoute(actor.transform.position), followCamera, OnIntroFinished);
+            else OnIntroFinished();
+        }
         RefreshAvailability();
     }
 
@@ -184,6 +188,16 @@ public class SnowClimbStageController : MonoBehaviour, IStageFlow
         enabled = false;
     }
 
+    private static void ShowChapter() =>
+        StageChapter.Arrive("1 · 설산 오르기", "구름 위의 성을 향해", "눈 덮인 산비탈. 그 위 구름 속에 성이 보인다.");
+
+    private void FinishArrival()
+    {
+        if (!isActiveAndEnabled) return;
+        ShowChapter();
+        OnIntroFinished();
+    }
+
     private void OnIntroFinished()
     {
         if (!isActiveAndEnabled || state != StageState.Intro) return;
@@ -214,7 +228,7 @@ public class SnowClimbStageController : MonoBehaviour, IStageFlow
         switch (state)
         {
             case StageState.Intro:
-                SetStatus("REACH THE SUMMIT!\n(SPACE: SKIP)");
+                SetStatus("(SPACE: SKIP)");
                 break;
             case StageState.Ready:
                 SetStatus("READY");

@@ -177,6 +177,7 @@ public class WorldMapController : MonoBehaviour
         RunRecord.BeginRun();
         Debug.Log($"[WorldMap] start region {region} ({Title(region)}) at {scene}", this);
         if (!StageSceneLoader.Load(scene, null, this)) loading = false;
+        else GraveShipArrival.RequestFromMap(scene);
     }
 
     private void ReturnToLobby()

@@ -267,6 +267,12 @@ public sealed class GameHostTurns : MonoBehaviour
             Mathf.Clamp(input.look, -1f, 1f), Mathf.Clamp(input.lookY, -1f, 1f), input.jump);
         if (input.hasCameraYaw) FollowCamera(input.cameraYaw);
         if (peer.id == mirroredPlayer) ShowPlayerCharacter(input.character);
+        // The river boat their PC steers (2026-12-02): the host's boat follows it.
+        if (input.hasBoat && input.boat != null && peer.id == mirroredPlayer && mirroredActor != null)
+        {
+            RiverStageController river = SceneIndex.Get<RiverStageController>(0);
+            if (river != null && river.isActiveAndEnabled) river.ReportFromRunner(input.boat);
+        }
         GameAvatar body = input.hasBody ? input.body : null;
         if (body == null || mirroredActor == null || peer.id != mirroredPlayer || input.teleportSeq < teleportSeq) return;
         if (!Finite(body.px) || !Finite(body.py) || !Finite(body.pz) || !Finite(body.rotY) ||
@@ -302,8 +308,15 @@ public sealed class GameHostTurns : MonoBehaviour
 
     private void OnContact(GamePeerRegistry.Peer peer, GameRunnerContact contact)
     {
-        if (contact == null || peer.id != mirroredPlayer || mirroredActor == null || mirroredActor.Frozen ||
-            !net.Gate.Current(contact)) return;
+        if (contact == null || peer.id != mirroredPlayer || mirroredActor == null || !net.Gate.Current(contact)) return;
+        // The boat touched an obstacle (the character stands frozen in the boat, so before that check).
+        if (contact.kind == "river")
+        {
+            RiverStageController river = SceneIndex.Get<RiverStageController>(0);
+            if (river != null && river.isActiveAndEnabled) river.HitFromRunner(SceneIndex.Get<RiverObstacle>(contact.index));
+            return;
+        }
+        if (mirroredActor.Frozen) return;
         switch (contact.kind)
         {
             case "trap": SceneIndex.Get<TrapHazard>(contact.index)?.HitFromRunner(); break;

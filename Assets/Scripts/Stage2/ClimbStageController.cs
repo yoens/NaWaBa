@@ -175,7 +175,7 @@ public class ClimbStageController : MonoBehaviour, IStageFlow
     {
         if (!playIntro) return;
         ClimbCameraController followCamera = FindInScene<ClimbCameraController>();
-        StageChapter.Arrive("2 · 성문 앞으로", "구름 위 발판 길", "설산 정상에서 이어진 길. 떨어지지 말고 성 앞 마당까지.");
+        StageChapter.Arrive("2 · 성문 앞으로", "구름 위 발판 길", "설산 정상에서 구름 위로 발판 길이 이어진다.");
         intro = StageIntroCamera.For(followCamera);
         if (intro == null) return;
         actor.Frozen = true;
@@ -270,7 +270,7 @@ public class ClimbStageController : MonoBehaviour, IStageFlow
             RunRecord.AddControlTime(gateway, deltaTime);
 
         SetStatus(cleared ? "ALL CLEAR!" : handoff.Paused ? handoff.Label :
-            IntroPlaying ? "REACH THE CASTLE GATE!\n(SPACE: SKIP)" : Loc.StageName(stageName));
+            IntroPlaying ? "(SPACE: SKIP)" : Loc.StageName(stageName));
     }
 
     private void OnRemotePreparing()
