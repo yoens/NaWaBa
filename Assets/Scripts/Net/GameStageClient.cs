@@ -115,6 +115,23 @@ public sealed class GameStageClient : MonoBehaviour
     // The host's stage HUD lines (hints, banners, status pill) shown here as well.
     private GameHudItem[] hud = new GameHudItem[0];
 
+    // The host's region result card (GameResultState), shown while it keeps coming.
+    private string resultTitle;
+    private string[] resultLines;
+    private float resultAt = -10f;
+    public bool ResultShowing => resultLines != null && Time.unscaledTime - resultAt < 1.5f;
+
+    public void OnResult(GameResultState result)
+    {
+        if (result == null || result.lines == null || result.lines.Length > GameResultState.MaxLines ||
+            string.IsNullOrEmpty(result.title) || result.title.Length > GameResultState.MaxTitle) return;
+        foreach (string line in result.lines)
+            if (line == null || line.Length > GameResultState.MaxLine) return;
+        resultTitle = result.title;
+        resultLines = result.lines;
+        resultAt = Time.unscaledTime;
+    }
+
     private void SetHud(GameHudItem[] items)
     {
         if (items == null) { hud = new GameHudItem[0]; return; }
@@ -265,6 +282,7 @@ public sealed class GameStageClient : MonoBehaviour
         NaWaBaGUI.Begin();
         if (!StageVisualSync.ClientHudReplacesRelayed) NaWaBaGUI.DrawRelayed(hud);
         StageVisualSync.DrawClientHud();
+        if (ResultShowing && !NaWaBaSettings.IsOpen) NaWaBaGUI.ResultView(resultTitle, resultLines);
         // My turn, my character: my nickname above it.
         if (State != Turn.None && actor != null && (!hostMoves || LocalVehicle) && GameClientSession.Instance != null)
             NameTag.Draw(actor.transform, GameClientSession.Instance.Nickname, NaWaBaUIArt.Gold);

@@ -48,6 +48,13 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
     [SerializeField] private float chaseSmooth = 0.06f;
     [SerializeField] private float fovRunning = 74f;
 
+    [Header("Arrival (coming down the stairs from the graveyard door)")]
+    [Tooltip("Seconds of walking down the last steps while the chapter card shows; the arrows wait for both.")]
+    [SerializeField, Range(0.5f, 8f)] private float arriveTime = 4f;
+    [SerializeField] private float stairRise = 1.1f;
+    [SerializeField] private float stairBack = 2f;
+    [SerializeField, Range(0f, 60f)] private float stairLookDown = 26f;
+
     [Header("After the run")]
     [SerializeField] private string newGameSceneName = "Stage_Dodge";
     [SerializeField] private string lobbySceneName = "Lobby";
@@ -87,6 +94,11 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
     private string[] resultLines;
     private string statusLabel = "";
     private Texture2D arrowTexture;
+    // Entering the stage: the chapter card is on screen and the camera comes down the stairs.
+    // The arrows are not shown (and their time does not run) until both are over.
+    private bool arriving;
+    private float arrivedFor, stepLeft;
+    private bool stepFoot;
 
     private bool IsSinglePlayer => GameSession.Mode != GameMode.Multiplayer;   // a game player (MultiplayerClient) plays locally too
 
@@ -191,6 +203,9 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
         }
         picks = new int[sequence.Length];
         BeginTry();
+        arriving = true;
+        arrivedFor = 0f;
+        stepLeft = 0.3f;
     }
 
     private void Start()
@@ -279,8 +294,13 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
         switch (state)
         {
             case State.Memory:
-                timer -= dt;
                 actor.ScriptedVelocity = Vector3.zero;
+                if (arriving)
+                {
+                    TickArrival(dt);
+                    break;
+                }
+                timer -= dt;
                 SetStatus("THE WAY DOWN");
                 if (timer <= 0f)
                 {
@@ -313,6 +333,29 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
                 break;
         }
     }
+
+    // Down the last steps from the graveyard door (footsteps on the stone), then the arrows.
+    private void TickArrival(float dt)
+    {
+        arrivedFor += dt;
+        timer = showTime;
+        SetStatus("");
+        if (ArrivalDown > 0.05f)
+        {
+            stepLeft -= dt;
+            if (stepLeft <= 0f)
+            {
+                stepLeft = 0.45f;
+                stepFoot = !stepFoot;
+                NaWaBaAudio.Footstep(0.9f, stepFoot ? 0.95f : 1.05f);
+            }
+        }
+        // The card may stay longer than the walk; never wait forever.
+        if (arrivedFor >= arriveTime && (!StageChapter.Showing || arrivedFor > arriveTime + 8f)) arriving = false;
+    }
+
+    // 1 at the top of the stairs .. 0 at the bottom (eye height in the start room).
+    private float ArrivalDown => arriving ? 1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(arrivedFor / Mathf.Max(0.1f, arriveTime))) : 0f;
 
     // The last left/right held before the turn counts; it can be changed until then.
     private void ReadChoice()
@@ -514,7 +557,7 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
         }
     }
 
-    private float WantedPitch => falling ? lookDownFalling : state == State.Running ? lookDownRunning : 2f;
+    private float WantedPitch => falling ? lookDownFalling : state == State.Running ? lookDownRunning : 2f + stairLookDown * ArrivalDown;
 
     // Where the camera wants to be: the player's eyes, or just behind the shoulder.
     private void CameraPose(out Vector3 position, out Quaternion rotation)
@@ -528,6 +571,8 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
         position = cameraView == CameraView.FirstPerson
             ? t.position + Vector3.up * eyeHeight + forward * eyeForward
             : t.position - forward * chaseBack + Vector3.up * chaseUp;
+        float down = ArrivalDown;
+        if (down > 0f) position += Vector3.up * (stairRise * down) - forward * (stairBack * down);
     }
 
     private void SnapCamera()
@@ -622,7 +667,9 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
         if (statusText == null && !string.IsNullOrEmpty(statusLabel))
             NaWaBaGUI.Status(statusLabel);
         bool paused = handoff.Paused && state != State.Finished && state != State.Advancing;
-        if (!paused && state == State.Memory) DrawSequence();
+        // Not under the chapter card (it covers the arrow row), not while still coming down.
+        bool waiting = arriving || StageChapter.Showing;
+        if (!paused && state == State.Memory && !waiting) DrawSequence();
         else if (state == State.Running || state == State.Failed || paused) DrawProgress();
         if (state == State.Failed)
             NaWaBaGUI.Banner(Loc.T(failedAtWall ? "NO TURN!" : "BLOCKED!") + "  ·  " + Loc.T("BACK TO THE START"), UITone.Danger, NaWaBaGUI.H * 0.42f);

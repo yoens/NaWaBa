@@ -8,8 +8,8 @@ using UnityEngine;
 // registers it second among the city games. Every run (re)builds "CityElevator (built)":
 // four identical elevator cars (the player starts in the first) side by side 40 m apart, each
 // opening onto its floor (2026-12-07: dark until the power is back, furnished, stranger upwards):
-//   Floor 1 - a dark office of partitions (a winding way), desks with screens, five chargers the
-//             core may wait on (one picked at run time; it beeps);
+//   Floor 1 - a dark cubicle maze (two ways in, a loop, dead ends), desks with screens, eight
+//             chargers the core may wait on (one picked at run time, another when it runs out; it beeps);
 //   Floor 2 - file cabinets with warning lamps (CityMover + TrapHazard): one, a closing pair, a low
 //             one to jump, two rows close together; the same desk three times, a door up the wall;
 //   Floor 3 - four pedestals, wires across the floor from the back wall, the power box at one
@@ -88,7 +88,7 @@ public static class CityElevatorBuilder
             "끝없는 엘리베이터를 만들고 씬을 저장했습니다.\n" + CityBuildKit.SceneFolder + "/Stage_Elevator.unity\n\n" +
             "· 엘리베이터 4대(층 표시 = 점 1·2·3개, 마지막 = 보물 문양). 문이 닫힌 동안 다음 엘리베이터로 옮겨짐\n" +
             "· 전원이 없는 층은 어두움(전원을 되살리면 조명이 차례로 켜짐)\n" +
-            "· 1층 어두운 칸막이 사무실, 코어는 충전기 5곳 중 한 곳(삐- 소리) · 2층 서류장 5개(한 개·닫히는 한 쌍·점프로 넘는 낮은 것·두 줄)\n" +
+            "· 1층 어두운 칸막이 미로 사무실, 작은 코어는 충전기 8곳 중 한 곳(삐- 소리, 방전되면 다른 곳) · 2층 서류장 5개(한 개·닫히는 한 쌍·점프로 넘는 낮은 것·두 줄)\n" +
             "· 3층 전선과 받침대 4개(틀리면 엘리베이터로), 천장에 붙은 사무실\n" +
             "· 든 코어는 방전됨(난이도 City Core Seconds), 들고 있으면 서류장이 빨라짐\n" +
             "· 코어는 닿으면 듦, 받침대에 점프해 착지하면 꽂힘 → 불이 켜지고 엘리베이터 버튼 점등\n" +
@@ -240,16 +240,17 @@ public static class CityElevatorBuilder
     {
         if (stand) Charger(parent, "Core Stand", standAt, m, true);
         Transform core = ForestBuildKit.New("Power Core", parent).transform;
-        core.localPosition = standAt + Vector3.up * (stand ? 1.15f : 0.45f);
-        GameObject gem = ForestBuildKit.Primitive(PrimitiveType.Cube, "Core", core, Vector3.zero, Vector3.one * 0.42f,
+        core.localPosition = standAt + Vector3.up * (stand ? 1.02f : 0.32f);
+        // Small (2026-12-08, was 0.42 m): found by its beep and glow rather than seen from afar.
+        GameObject gem = ForestBuildKit.Primitive(PrimitiveType.Cube, "Core", core, Vector3.zero, Vector3.one * 0.26f,
             Quaternion.Euler(45f, 0f, 45f), m.stripe);
         CityBuildKit.NoShadow(gem);
         GameObject lightGo = ForestBuildKit.New("Core Glow", core);
         Light glow = lightGo.AddComponent<Light>();
         glow.type = LightType.Point;
         glow.color = new Color(1f, 0.85f, 0.3f);
-        glow.range = 4.5f;
-        glow.intensity = 1.8f;
+        glow.range = 3.2f;
+        glow.intensity = 1.6f;
         glow.shadows = LightShadows.None;
         CityCore c = Undo.AddComponent<CityCore>(core.gameObject);
         c.Configure(gem.transform);
@@ -271,7 +272,7 @@ public static class CityElevatorBuilder
         CityBuildKit.NoShadow(ForestBuildKit.Primitive(PrimitiveType.Sphere, "LED", c,
             new Vector3(0f, top * 0.6f, floorStand ? -0.305f : -0.185f), Vector3.one * 0.05f, Quaternion.identity, m.led));
         Transform spot = ForestBuildKit.New("Core Spot", c).transform;
-        spot.localPosition = new Vector3(0f, top + 0.45f, 0f);
+        spot.localPosition = new Vector3(0f, top + 0.32f, 0f);
         return spot;
     }
 
@@ -288,7 +289,7 @@ public static class CityElevatorBuilder
 
     // A desk with a screen (its glass lights up with the power), keyboard and chair. The desk's back
     // edge is at "back" (local z), the chair in front of it (towards -z of "facing").
-    private static void Desk(Room r, Transform parent, Vector3 back, float yaw, Mats m, bool chairToWall = false)
+    private static Transform Desk(Room r, Transform parent, Vector3 back, float yaw, Mats m, bool chairToWall = false)
     {
         Transform d = ForestBuildKit.New("Desk", parent).transform;
         d.localPosition = back;
@@ -305,6 +306,7 @@ public static class CityElevatorBuilder
         CityLamp screen = Undo.AddComponent<CityLamp>(glass);
         screen.Configure(glass.GetComponent<Renderer>(), null, new Color(0.55f, 0.85f, 1f), new Color(0.05f, 0.06f, 0.08f), false);
         r.screens.Add(screen);
+        return d;
     }
 
     // A ceiling fan turning about its own centre once the power is back.
@@ -328,44 +330,162 @@ public static class CityElevatorBuilder
             Vector3.one * 0.07f, Quaternion.identity, m.gold));
     }
 
-    // ---------- floor 1: a dark office of partitions ----------
+    // ---------- floor 1: a dark office maze ----------
+    // 2026-12-08 (user: "a more complex office, finding it by the sound is good, a smaller core"):
+    // cubicle partitions on a 5 x 4 grid of 3.2 m cells behind the lift hall - two ways in, one loop
+    // and several dead ends. Eight chargers (seven desks in cubicles + the floor stand at the back);
+    // the stage picks one at run time and a new one each time the core runs out.
+
+    private const int MazeCols = 5, MazeRows = 4;
+    private const float Cell = 3.2f, MazeHall = 2.6f, PartitionHeight = 2.3f, PostHalf = 0.12f;
+
+    // Open edges between cells "c,r>c,r"; row -1 is the lift hall.
+    private static readonly string[] MazeOpen =
+    {
+        "1,-1>1,0", "3,-1>3,0",
+        "1,0>0,0", "0,0>0,1", "0,1>0,2", "0,2>1,2", "1,2>1,3", "1,3>0,3", "1,3>2,3",
+        "1,0>1,1", "1,1>2,1", "2,1>2,0", "2,1>2,2", "2,2>3,2", "3,2>3,3", "3,3>4,3",
+        "4,3>4,2", "4,2>4,1", "4,1>3,1", "4,1>4,0", "4,0>3,0",
+    };
+
+    // Cubicles with a desk charger (the floor stand is in cell 2,3).
+    private static readonly Vector2Int[] MazeChargers =
+    {
+        new Vector2Int(2, 0), new Vector2Int(3, 1), new Vector2Int(0, 3), new Vector2Int(1, 1),
+        new Vector2Int(4, 3), new Vector2Int(0, 1), new Vector2Int(3, 2),
+    };
+
+    private static HashSet<(int, int, int, int)> mazeOpen;
+
+    private static bool Open(int c0, int r0, int c1, int r1)
+    {
+        if (mazeOpen == null)
+        {
+            mazeOpen = new HashSet<(int, int, int, int)>();
+            foreach (string pair in MazeOpen)
+            {
+                string[] ends = pair.Split('>');
+                string[] a = ends[0].Split(','), b = ends[1].Split(',');
+                int ac = int.Parse(a[0]), ar = int.Parse(a[1]), bc = int.Parse(b[0]), br = int.Parse(b[1]);
+                mazeOpen.Add((ac, ar, bc, br));
+                mazeOpen.Add((bc, br, ac, ar));
+            }
+        }
+        return mazeOpen.Contains((c0, r0, c1, r1));
+    }
+
+    // Side 0 north (+z), 1 east (+x), 2 south, 3 west.
+    private static readonly Vector2Int[] SideStep = { new Vector2Int(0, 1), new Vector2Int(1, 0), new Vector2Int(0, -1), new Vector2Int(-1, 0) };
+
+    private static bool SideOpen(int c, int r, int side)
+    {
+        Vector2Int n = new Vector2Int(c, r) + SideStep[side];
+        if (n.y == -1) return n.x >= 0 && n.x < MazeCols && Open(c, r, n.x, n.y);
+        if (n.x < 0 || n.x >= MazeCols || n.y < 0 || n.y >= MazeRows) return false;
+        return Open(c, r, n.x, n.y);
+    }
+
+    // A wall to put a desk against: facing the way in when it can, else north, east, west, south.
+    private static int DeskSide(int c, int r)
+    {
+        for (int side = 0; side < 4; side++)
+            if (SideOpen(c, r, side) && !SideOpen(c, r, (side + 2) % 4)) return (side + 2) % 4;
+        foreach (int side in new[] { 0, 1, 3, 2 })
+            if (!SideOpen(c, r, side)) return side;
+        return -1;
+    }
+
+    private static Vector3 CellCentre(int c, int r) =>
+        new Vector3(-HalfRoom + (c + 0.5f) * Cell, 0f, Front + MazeHall + (r + 0.5f) * Cell);
+
+    // A desk with its back to one wall of a cell.
+    private static Transform CellDesk(Room r, Transform f, int c, int row, int side, Mats m)
+    {
+        Vector3 centre = CellCentre(c, row);
+        float edge = Cell * 0.5f - PostHalf;
+        Vector3 back = centre + new Vector3(SideStep[side].x * edge, 0f, SideStep[side].y * edge);
+        return Desk(r, f, back, side * 90f, m);
+    }
 
     private static CityElevatorFloor OfficeFloor(Transform parent, Mats m)
     {
-        Room r = NewRoom(parent, 0, 15.4f, 3.2f, m);
+        float depth = MazeHall + MazeRows * Cell;   // 15.4
+        Room r = NewRoom(parent, 0, depth, 3.2f, m);
         Transform f = r.frame;
-        var spots = new List<Transform>();
-        // A winding way: four partition rows, each open at one end (alternating).
-        for (int j = 0; j < 4; j++)
-        {
-            float z = Front + 3f * (j + 1) + 0.2f;
-            bool gapEast = j % 2 == 0;
-            float x0 = gapEast ? -HalfRoom : -HalfRoom + 3.4f, x1 = gapEast ? HalfRoom - 3.4f : HalfRoom;
-            ForestBuildKit.Slab("Partition", f, x0, x1, z - 0.1f, z + 0.1f, 0f, 2.3f, m.partition);
-            // Desks against the partitions (corridors stay 2 m wide).
-            for (int d = 0; d < 2; d++)
+        Transform maze = ForestBuildKit.New("Cubicles", f).transform;
+        float zBase = Front + MazeHall, zTop = Front + depth;
+
+        // Partitions: the lift hall line (j = 0) and the lines between rows, then the columns.
+        var posts = new HashSet<(int, int)>();
+        for (int j = 0; j < MazeRows; j++)
+            for (int c = 0; c < MazeCols; c++)
             {
-                float x = (gapEast ? -5.5f : -1.5f) + d * 3.4f;
-                Desk(r, f, new Vector3(x, 0f, z - 0.15f), 0f, m);
-                // Some desks carry a charger the core may wait on (beside the screen).
-                if (j >= 1 && (j + d) % 2 == 1 || j == 3)
-                    spots.Add(Charger(f, "Desk Charger", new Vector3(x - 0.5f, 0.78f, z - 0.5f), m, false));
+                if (SideOpen(c, j, 2)) continue;   // the south side of cell (c, j)
+                float z = zBase + j * Cell;
+                float x0 = c == 0 ? -HalfRoom : -HalfRoom + c * Cell + PostHalf;
+                float x1 = c == MazeCols - 1 ? HalfRoom : -HalfRoom + (c + 1) * Cell - PostHalf;
+                ForestBuildKit.Slab("Partition", maze, x0, x1, z - 0.1f, z + 0.1f, 0f, PartitionHeight, m.partition);
+                if (c > 0) posts.Add((c, j));
+                if (c < MazeCols - 1) posts.Add((c + 1, j));
             }
-            CityBuildKit.Fitted(f, CityBuildKit.FurnitureFolder, "trashcan", new Vector3(gapEast ? 3.9f : -3.4f, 0f, z - 0.45f),
-                new Vector3(0.4f, 0.5f, 0.4f), 0f, false);
+        for (int i = 1; i < MazeCols; i++)
+            for (int j = 0; j < MazeRows; j++)
+            {
+                if (Open(i - 1, j, i, j)) continue;
+                float x = -HalfRoom + i * Cell;
+                float z0 = zBase + j * Cell + PostHalf;
+                float z1 = j == MazeRows - 1 ? zTop : zBase + (j + 1) * Cell - PostHalf;
+                ForestBuildKit.Slab("Partition", maze, x - 0.1f, x + 0.1f, z0, z1, 0f, PartitionHeight, m.partition);
+                posts.Add((i, j));
+                if (j < MazeRows - 1) posts.Add((i, j + 1));
+            }
+        // Posts where partitions meet: 2 cm higher than the panels (no flicker on the tops).
+        foreach (var (i, j) in posts)
+            ForestBuildKit.Box("Partition Post", maze, new Vector3(-HalfRoom + i * Cell, (PartitionHeight + 0.02f) * 0.5f, zBase + j * Cell),
+                new Vector3(PostHalf * 2f, PartitionHeight + 0.02f, PostHalf * 2f), m.steel);
+
+        // Chargers: the floor stand at the back (cell 2,3) first, then the desks.
+        var spots = new List<Transform> { Charger(f, "Core Stand", CellCentre(2, 3) + new Vector3(0f, 0f, 0.6f), m, true) };
+        foreach (Vector2Int cell in MazeChargers)
+        {
+            int side = DeskSide(cell.x, cell.y);
+            if (side < 0) continue;
+            Transform desk = CellDesk(r, maze, cell.x, cell.y, side, m);
+            Transform spot = Charger(f, "Desk Charger", f.InverseTransformPoint(desk.TransformPoint(new Vector3(-0.5f, 0.78f, -0.35f))), m, false);
+            spot.parent.localRotation = Quaternion.Euler(0f, side * 90f, 0f);
+            spots.Add(spot);
         }
+
+        // Look-alike cubicles without a charger (a desk, a bin, things on it).
+        string[] onDesk = { "books", "laptop", "plantSmall1", "lampSquareTable" };
+        int decor = 0;
+        for (int c = 0; c < MazeCols; c++)
+            for (int row = 0; row < MazeRows; row++)
+            {
+                if (System.Array.IndexOf(MazeChargers, new Vector2Int(c, row)) >= 0 || (c == 2 && row >= 2)) continue;   // stand, break corner
+                if ((c * 3 + row) % 2 != 0) continue;
+                int side = DeskSide(c, row);
+                if (side < 0) continue;
+                Transform desk = CellDesk(r, maze, c, row, side, m);
+                CityBuildKit.Fitted(desk, CityBuildKit.FurnitureFolder, onDesk[decor % onDesk.Length], new Vector3(-0.5f, 0.78f, -0.4f),
+                    new Vector3(0.3f, 0.25f, 0.25f), 180f, false);
+                CityBuildKit.Fitted(desk, CityBuildKit.FurnitureFolder, "trashcan", new Vector3(1.1f, 0f, -0.3f), new Vector3(0.4f, 0.5f, 0.4f), 0f, false);
+                decor++;
+            }
+
+        // A break corner in the open cell 2,2 and a few things in the hall and the back.
+        Vector3 corner = CellCentre(2, 2);
+        CityBuildKit.Fitted(maze, CityBuildKit.FurnitureFolder, "kitchenFridgeSmall", corner + new Vector3(1.0f, 0f, 1.05f), new Vector3(0.7f, 1.2f, 0.6f), 180f, true);
+        CityBuildKit.Fitted(maze, CityBuildKit.FurnitureFolder, "kitchenCoffeeMachine", corner + new Vector3(1.0f, 1.2f, 1.05f), new Vector3(0.4f, 0.5f, 0.35f), 180f, false);
+        CityBuildKit.Fitted(maze, CityBuildKit.FurnitureFolder, "pottedPlant", CellCentre(4, 1) + new Vector3(1.0f, 0f, -1.0f), new Vector3(0.8f, 1.5f, 0.8f), 0f, true);
+        for (int k = 0; k < 3; k++)
+            CityBuildKit.Fitted(f, CityBuildKit.FurnitureFolder, k == 1 ? "cardboardBoxOpen" : "cardboardBoxClosed",
+                new Vector3(6.8f + (k % 2) * 0.1f, k * 0.45f, Front + 0.7f), new Vector3(0.6f, 0.45f, 0.5f), k * 12f, k == 0);
         CityBuildKit.Fitted(f, CityBuildKit.FurnitureFolder, "pottedPlant", new Vector3(-7.3f, 0f, Front + 0.7f), new Vector3(0.8f, 1.5f, 0.8f), 0f, true);
         CityBuildKit.Fitted(f, CityBuildKit.FurnitureFolder, "coatRackStanding", new Vector3(2.2f, 0f, Front + 0.6f), new Vector3(0.6f, 1.8f, 0.6f), 0f, true);
-        CityBuildKit.Fitted(f, CityBuildKit.FurnitureFolder, "bookcaseClosedWide", new Vector3(7.3f, 0f, Front + 14.8f), new Vector3(1.2f, 2.2f, 0.5f), 270f, true);
-        CityBuildKit.Fitted(f, CityBuildKit.FurnitureFolder, "bookcaseOpen", new Vector3(-7.4f, 0f, Front + 14.4f), new Vector3(1f, 2f, 0.45f), 90f, true);
-        for (int k = 0; k < 3; k++)
-            CityBuildKit.Fitted(f, CityBuildKit.FurnitureFolder, "cardboardBoxClosed", new Vector3(5.6f + (k % 2) * 0.1f, k * 0.45f, Front + 14.9f),
-                new Vector3(0.6f, 0.45f, 0.5f), k * 12f, k == 0);
         Fan(r, new Vector3(0f, 0f, Front + 7.6f));
-        // The back charger (the core's place when it was always here).
-        Transform back = Charger(f, "Core Stand", new Vector3(0f, 0f, Front + 14.2f), m, true);
-        spots.Insert(0, back);
-        CityCore core = Core(f, new Vector3(0f, 0.7f, Front + 14.2f), m, false);
+
+        CityCore core = Core(f, f.InverseTransformPoint(spots[0].position) - Vector3.up * 0.32f, m, false);
         Transform pedestal = Pedestal(f, "Pedestal", new Vector3(-4.6f, 0f, Front + 1.2f), m);
         return FinishFloor(r, core, new[] { pedestal }, 0.1f, spots.ToArray(), true);
     }
@@ -402,7 +522,9 @@ public static class CityElevatorBuilder
 
     private static CityElevatorFloor CabinetFloor(Transform parent, Mats m)
     {
-        Room r = NewRoom(parent, 1, 20.4f, 2.9f, m, 4f);   // a little lower than the floor below
+        // A high ceiling (2026-12-08, was 2.9 m: the camera was squeezed under it while dodging there
+        // and back; the stage also looks down from higher on this floor).
+        Room r = NewRoom(parent, 1, 20.4f, 4.4f, m, 4f);
         Transform f = r.frame;
         var tall = new Vector3(3f, 2.4f, 1f);
         // 1: one cabinet.

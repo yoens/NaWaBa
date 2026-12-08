@@ -136,7 +136,8 @@ public sealed class GameTurnPanel : MonoBehaviour
     private void OnGUI()
     {
         if (GameClientSession.Instance == null || GameClientSession.Instance.Current != GameClientSession.Step.InRoom ||
-            NaWaBaSettings.IsOpen || StageSceneLoader.ResultShowing) return;
+            NaWaBaSettings.IsOpen || StageSceneLoader.ResultShowing ||
+            (GameStageClient.Instance != null && GameStageClient.Instance.ResultShowing)) return;
         NaWaBaGUI.Begin();
         float w = NaWaBaGUI.W, h = NaWaBaGUI.H, now = Time.unscaledTime;
 

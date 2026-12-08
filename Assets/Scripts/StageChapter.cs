@@ -40,6 +40,19 @@ public class StageChapter : MonoBehaviour
         }
     }
 
+    // True while the screen is (fading in from) black or the chapter card is on screen: a game
+    // that shows something to remember (the crypt arrows) waits for this to end.
+    public static bool Showing
+    {
+        get
+        {
+            if (instance == null) return false;
+            StageChapter c = instance;
+            bool card = c.cardStart > 0f && Now - c.cardStart < CardTime && !string.IsNullOrEmpty(c.cardTitle);
+            return card || c.alpha > 0.01f;
+        }
+    }
+
     // The game was cleared and the next game of the region loads in secondsUntilLoad:
     // a caption about what comes next, then a fade to black just before the load.
     public static void Continue(string nextCaption, float secondsUntilLoad)

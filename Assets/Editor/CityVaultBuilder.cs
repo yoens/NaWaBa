@@ -272,7 +272,9 @@ public static class CityVaultBuilder
             ForestBuildKit.Box("Cable", g, new Vector3(side * 1.05f, 4.95f, 0f), new Vector3(0.04f, 8.1f, 0.04f), m.steel, false);
         }
         CityBlinkFloor blink = Undo.AddComponent<CityBlinkFloor>(g.gameObject);
-        blink.Configure(3f, -0.16f * i, 0.62f);
+        // 2026-12-08 ("more time needed to get through"): there 72% of a 4 s period (was 62% of 3 s),
+        // each next gondola 1.12 s later (was 0.48 s) - about 1.8 s to jump from one to the next.
+        blink.Configure(4f, Mathf.Repeat(-0.28f * i, 1f), 0.72f);
         EditorUtility.SetDirty(blink);
     }
 

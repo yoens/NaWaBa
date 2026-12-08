@@ -94,6 +94,12 @@ public static class SoundBankBuilder
         ("Stage_Aqueduct", Impact, "footstep_concrete_", 0.22f),
         ("Stage_Vault",    Impact, "footstep_concrete_", 0.22f),
         ("Lobby",          Impact, "footstep_wood_",     0.22f),   // the sky ship's deck
+        // City (2026-12-08: they had none and used the soft carpet step): street and rooftop = concrete,
+        // offices and the mirror room = wood.
+        ("Stage_CityStreets", Impact, "footstep_concrete_", 0.22f),
+        ("Stage_Elevator",    Impact, "footstep_wood_",     0.22f),
+        ("Stage_FalseMirror", Impact, "footstep_wood_",     0.22f),
+        ("Stage_CityVault",   Impact, "footstep_concrete_", 0.22f),
     };
 
     [MenuItem("NaWaBa/사운드 설정 (Kenney 효과음 연결)")]

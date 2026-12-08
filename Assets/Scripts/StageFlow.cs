@@ -12,6 +12,7 @@ public static class StageSceneLoader
 {
     private static bool loading;
     public static bool IsLoading => loading;
+    public static string ContinuingFrom { get; private set; }
 
     // A result screen (REGION CLEAR: MAP / LOBBY buttons) is showing: the follow camera frees the
     // mouse and stops locking it on clicks, so the buttons can be clicked. Cleared by any load.
@@ -79,6 +80,7 @@ public static class StageSceneLoader
         }
 
         loading = true;
+        ContinuingFrom = carryControl ? SceneManager.GetActiveScene().name : null;
         // The result screen's IMGUI buttons (MAP / LOBBY) have no sound of their own.
         if (ResultShowing) NaWaBaAudio.Play(NaWaBaSfx.UiClick);
         ResultShowing = false;
@@ -95,9 +97,10 @@ public static class StageSceneLoader
         if (operation == null)
         {
             loading = false;
+            ContinuingFrom = null;
             return false;
         }
-        operation.completed += _ => loading = false;
+        operation.completed += _ => { loading = false; ContinuingFrom = null; };
         return true;
     }
 
@@ -105,6 +108,7 @@ public static class StageSceneLoader
     private static void ResetStatics()
     {
         loading = false;
+        ContinuingFrom = null;
         ResultShowing = false;
     }
 }

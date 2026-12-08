@@ -201,10 +201,10 @@ public class SnowClimbStageController : MonoBehaviour, IStageFlow
     private void OnIntroFinished()
     {
         if (!isActiveAndEnabled || state != StageState.Intro) return;
-        // Single player starts at once. In multiplayer a participant approved during the
-        // intro (or carried over) starts now; otherwise the host presses START or approves.
-        if (IsSinglePlayer || !Multiplayer || gateway.HasAuthority) StartRound();
-        else state = StageState.Ready;
+        // Starts at once, single or multiplayer (multiplayer test 2026-12-09: the host had to press
+        // START LOCAL first). Without a guest in control the host plays; a guest approved during the
+        // intro (or carried over) plays from here.
+        StartRound();
     }
 
     private void Update()
@@ -370,7 +370,7 @@ public class SnowClimbStageController : MonoBehaviour, IStageFlow
         if (retryLabel != null)
             retryLabel.text = Loc.T(IsSinglePlayer
                 ? (state == StageState.Ready ? "START" : "RETRY")
-                : (state == StageState.Ready ? "START LOCAL" : "RETRY LOCAL"));
+                : (state == StageState.Ready ? "START" : "RETRY LOCAL"));
     }
 
     // ---------- status ----------

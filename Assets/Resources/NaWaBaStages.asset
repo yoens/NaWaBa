@@ -73,3 +73,15 @@ MonoBehaviour:
   - sceneName: Stage_CityVault
     title: "\uB3C4\uC2DC 4 \xB7 \uC6C0\uC9C1\uC774\uB294 \uBCF4\uBB3C\uACE0"
     region: 3
+  - sceneName: Stage_Debris
+    title: "\uC6B0\uC8FC 1 \xB7 \uC794\uD574 \uC9C0\uB300 \uB3CC\uD30C"
+    region: 4
+  - sceneName: Stage_Gravity
+    title: "\uC6B0\uC8FC 2 \xB7 \uC911\uB825 \uC804\uD658\uC2E4"
+    region: 4
+  - sceneName: Stage_Spacewalk
+    title: "\uC6B0\uC8FC 3 \xB7 \uC6B0\uC8FC \uC720\uC601"
+    region: 4
+  - sceneName: Stage_Observatory
+    title: "\uC6B0\uC8FC 4 \xB7 \uBCC4\uC790\uB9AC \uAE08\uACE0"
+    region: 4

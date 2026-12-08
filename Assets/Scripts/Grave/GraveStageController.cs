@@ -49,6 +49,13 @@ public class GraveStageController : MonoBehaviour, IStageFlow
     private string nextScene = "";
     private string[] resultLines;
     private string statusLabel = "";
+    // Clear: the camera looks down into the open-topped crypt, the player walks in through its
+    // door and down the dark stairwell inside (the crypt descent starts by coming down those stairs).
+    private CryptStairwell stairwell;
+    private bool walkingIn;
+    private readonly List<Vector3> walkPath = new List<Vector3>();
+    private int walkLeg;
+    private const float WalkInSpeed = 1.7f, WalkDownSpeed = 1.2f;
 
     private bool IsSinglePlayer => GameSession.Mode != GameMode.Multiplayer;   // a game player (MultiplayerClient) plays locally too
     private bool IntroPlaying => arrival != null || (intro != null && intro.IsPlaying);
@@ -89,6 +96,7 @@ public class GraveStageController : MonoBehaviour, IStageFlow
                 stageName = $"{stageName} ({difficulty.WebLabel})";
         }
 
+        stairwell = CryptStairwell.Build(FindInScene<GraveGoal>());
         foreach (GraveCheckpoint checkpoint in FindObjectsByType<GraveCheckpoint>(FindObjectsSortMode.None))
             if (checkpoint.gameObject.scene == gameObject.scene) checkpoints.Add(checkpoint);
         checkpoints.Sort((a, b) => a.Progress.CompareTo(b.Progress));
@@ -168,9 +176,11 @@ public class GraveStageController : MonoBehaviour, IStageFlow
         }
         if (actor != null)
         {
+            if (walkingIn) actor.ScriptedVelocity = null;
             actor.Frozen = false;
             actor.InputLocked = false;
         }
+        walkingIn = false;
         handoff?.Reset();
     }
 
@@ -243,6 +253,7 @@ public class GraveStageController : MonoBehaviour, IStageFlow
                 if (timer <= 0f) Respawn();
                 break;
             case State.Advancing:
+                TickWalkIn(dt);
                 advanceLeft -= dt;
                 SetStatus(advanceLeft > 0f ? Loc.F("CLEAR!\nNEXT STAGE IN {0}", Mathf.CeilToInt(advanceLeft)) : "LOADING...");
                 if (advanceLeft <= 0f && !StageSceneLoader.IsLoading &&
@@ -309,14 +320,64 @@ public class GraveStageController : MonoBehaviour, IStageFlow
         if (StageSceneLoader.CanLoad(nextScene))
         {
             state = State.Advancing;
-            advanceLeft = nextStageDelay;
-            StageChapter.Continue("큰 무덤 문이 열렸다 — 계단 아래로 지하 갈림길이 이어진다", nextStageDelay);
+            advanceLeft = Mathf.Max(nextStageDelay, BeginWalkIn() + 0.4f);
+            StageChapter.Continue("큰 무덤 문이 열렸다 — 계단 아래로 지하 갈림길이 이어진다", advanceLeft);
             if (usesPersistentGateway)
                 gateway.ReportRunEvent("stage_cleared", $"{player.Name}님이 {stageName} 클리어! 다음 스테이지로 이동합니다");
             return;
         }
         StageSceneLoader.CompleteRegion(gameObject.scene.name, nextScene);
         FinishRun(player);
+    }
+
+    // The end shot: the camera looks down into the crypt (it has no roof) while the player walks
+    // in through the door and down the stairwell. Returns how long the walk takes.
+    // (A game player's runner is moved by its own PC: then only the shot.)
+    private float BeginWalkIn()
+    {
+        if (stairwell == null) return 0f;
+        stairwell.Open();
+        ClimbCameraController followCamera = FindInScene<ClimbCameraController>();
+        if (followCamera != null)
+            StageOutroShot.For(followCamera).Play(stairwell.ViewFrom, stairwell.ViewAt, 1.3f, 30f, followCamera, false, false, null);
+        if (actor.Mirrored) return 0f;
+
+        walkPath.Clear();
+        walkPath.AddRange(stairwell.PathFrom(actor.transform.position));
+        walkLeg = 1;
+        walkingIn = walkPath.Count > 1;
+        float time = 0f;
+        for (int i = 1; i < walkPath.Count; i++)
+            time += Vector3.Distance(walkPath[i - 1], walkPath[i]) / (walkPath[i].y < walkPath[i - 1].y - 0.05f ? WalkDownSpeed : WalkInSpeed);
+        return time;
+    }
+
+    private void TickWalkIn(float dt)
+    {
+        if (!walkingIn) return;
+        if (walkLeg >= walkPath.Count)
+        {
+            actor.ScriptedVelocity = Vector3.zero;
+            return;
+        }
+        Vector3 p = actor.transform.position;
+        Vector3 to = walkPath[walkLeg];
+        bool down = to.y < walkPath[walkLeg - 1].y - 0.05f;
+        float step = (down ? WalkDownSpeed : WalkInSpeed) * dt;
+        Vector3 next = Vector3.MoveTowards(p, to, step);
+        if ((next - to).sqrMagnitude < 0.0001f) walkLeg++;
+        Vector3 flat = to - p;
+        flat.y = 0f;
+        Quaternion face = flat.sqrMagnitude > 0.0004f ? Quaternion.LookRotation(flat, Vector3.up) : actor.transform.rotation;
+        face = Quaternion.Slerp(actor.transform.rotation, face, 1f - Mathf.Exp(-10f * dt));
+        actor.transform.SetPositionAndRotation(next, face);
+        if (actor.TryGetComponent(out Rigidbody body))
+        {
+            body.position = next;
+            body.rotation = face;
+        }
+        actor.ScriptedVelocity = dt > 0f ? (next - p) / dt : Vector3.zero;
+        actor.ScriptedGrounded = true;
     }
 
     private void FinishRun(RunRecord.Player player)

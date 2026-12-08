@@ -42,6 +42,12 @@ public class CityElevatorStageController : ForestStageBase, ITrapStage
     [Tooltip("The cabinets' clock runs this much faster while the core is carried.")]
     [SerializeField, Range(1f, 2f)] private float carryBoost = 1.3f;
 
+    [Header("Camera on the cabinet floor (2026-12-08: dodging there and back was awkward)")]
+    [SerializeField, Range(20f, 65f)] private float cabinetViewPitch = 46f;
+    [SerializeField, Min(2f)] private float cabinetViewDistance = 5.5f;
+    [Tooltip("Picking the core up there turns the camera back towards the elevator.")]
+    [SerializeField] private bool turnBackWithCore = true;
+
     private int floor;
     private float boardTime;
     private bool riding;
@@ -51,6 +57,10 @@ public class CityElevatorStageController : ForestStageBase, ITrapStage
     private LandingPress[] presses;
     private System.Random random;
     private bool prepared;
+    private int viewFloor;              // the floor the player is on (changes halfway through a ride)
+    private bool wideView;
+    private float baseViewPitch, baseViewDistance;
+    private float? turnTo;              // camera yaw the view turns to
 
     private const float DoorSeconds = 1f;
     private const float HumSeconds = 2f;
@@ -129,6 +139,34 @@ public class CityElevatorStageController : ForestStageBase, ITrapStage
         }
         NewPresses();
         actor.SetRespawnPoint(Entrance(), actor.transform.rotation);
+        if (followCamera != null)
+        {
+            baseViewPitch = followCamera.DefaultPitch;
+            baseViewDistance = followCamera.Distance;
+        }
+        viewFloor = 0;
+        UpdateView();
+    }
+
+    // The cabinet floor is small and the cabinets are tall: there the camera looks down from
+    // higher, so the way back stays readable. Switched while the elevator doors are shut.
+    private void UpdateView()
+    {
+        if (followCamera == null) return;
+        bool wide = viewFloor < floors.Length && floors[viewFloor] != null && floors[viewFloor].HasMovers;
+        if (wide == wideView) return;
+        wideView = wide;
+        followCamera.DefaultPitch = wide ? cabinetViewPitch : baseViewPitch;
+        followCamera.Pitch = followCamera.DefaultPitch;
+        followCamera.Distance = wide ? cabinetViewDistance : baseViewDistance;
+        turnTo = null;
+    }
+
+    private void TickTurn(float dt)
+    {
+        if (!turnTo.HasValue || followCamera == null) return;
+        followCamera.Yaw = Mathf.MoveTowardsAngle(followCamera.Yaw, turnTo.Value, 300f * dt);
+        if (Mathf.Abs(Mathf.DeltaAngle(followCamera.Yaw, turnTo.Value)) < 0.5f) turnTo = null;
     }
 
     private void NewPresses()
@@ -147,9 +185,10 @@ public class CityElevatorStageController : ForestStageBase, ITrapStage
     protected override List<Vector3> IntroRoute()
     {
         CityElevatorFloor f = floors[0];
+        // Over the office, not to the core: it is found by its beep (and its charger is picked later).
         return new List<Vector3>
         {
-            f.Core.transform.position + Vector3.up * 3f,
+            f.transform.TransformPoint(new Vector3(0f, 2.9f, 12f)),
             f.transform.position + Vector3.up * 6f,
             actor.transform.position,
         };
@@ -177,6 +216,7 @@ public class CityElevatorStageController : ForestStageBase, ITrapStage
             return;
         }
         if (f == null) return;
+        TickTurn(dt);
 
         // The carried core runs down.
         if (carrying)
@@ -197,6 +237,12 @@ public class CityElevatorStageController : ForestStageBase, ITrapStage
             charge = 1f;
             f.Core.Charge = 1f;
             f.Core.SetCarried();
+            if (wideView && turnBackWithCore)
+            {
+                Vector3 back = f.Car.Inside.position - actor.transform.position;
+                back.y = 0f;
+                if (back.sqrMagnitude > 1f) turnTo = Quaternion.LookRotation(back, Vector3.up).eulerAngles.y;
+            }
             NaWaBaAudio.Play(NaWaBaSfx.Grab);
             Show("GOT THE POWER CORE!", 1.8f);
         }
@@ -254,6 +300,13 @@ public class CityElevatorStageController : ForestStageBase, ITrapStage
     private void CoreRanOut(CityElevatorFloor f)
     {
         RunRecord.Player player = RunRecord.NoteFail(gateway);
+        // Back to another charger (2026-12-08, user: the core's place random): search again by the beep.
+        if (f.CoreSpotCount > 1)
+        {
+            int spot;
+            do spot = random.Next(f.CoreSpotCount); while (spot == f.CoreSpot);
+            f.PutCoreAt(spot);
+        }
         f.Core.SetHome();
         charge = 1f;
         NaWaBaAudio.Play(NaWaBaSfx.Release);
@@ -280,6 +333,7 @@ public class CityElevatorStageController : ForestStageBase, ITrapStage
         if (!f.Powered) f.Core.SetHome();
         charge = 1f;
         safeLeft = 1.2f;
+        turnTo = null;
         actor.SetRespawnPoint(Entrance(), f.Car.Inside.rotation);
         actor.Respawn();
         if (followCamera != null) followCamera.ResetBehindTarget();
@@ -352,6 +406,8 @@ public class CityElevatorStageController : ForestStageBase, ITrapStage
         Vector3 offset = from.Inside.InverseTransformPoint(actor.transform.position);
         Quaternion turn = to.Inside.rotation * Quaternion.Inverse(from.Inside.rotation);
         actor.TeleportTo(to.Inside.TransformPoint(offset), turn * actor.transform.rotation);
+        viewFloor = floor + 1;
+        UpdateView();
         if (followCamera != null) followCamera.ResetBehindTarget();
     }
 

@@ -112,6 +112,24 @@ public class NaWaBaDifficulty : ScriptableObject
     [Tooltip("Speed of the shelves, vault doors and vanishing tiles (1 = as built).")]
     [SerializeField, Range(0.3f, 2f)] private float cityVaultSpeed = 1f;
 
+    [Header("우주 1 · 잔해 지대 돌파")]
+    [Tooltip("Hits the craft can take; the last one breaks it (back to the last beacon).")]
+    [SerializeField, Range(1, 10)] private int spaceHull = 4;
+    [Tooltip("Speed of the drifting rocks, satellites and meteors (1 = as built).")]
+    [SerializeField, Range(0.3f, 2f)] private float spaceDebrisSpeed = 1f;
+
+    [Header("우주 3 · 우주 유영")]
+    [Tooltip("Seconds of air between airlock lights (refilled at each).")]
+    [SerializeField, Range(20f, 200f)] private float spaceOxygen = 70f;
+    [Tooltip("The fastest push (m/s) the hands can still catch a handhold at.")]
+    [SerializeField, Range(3f, 12f)] private float spaceCatchSpeed = 7.5f;
+
+    [Header("우주 4 · 별자리 금고")]
+    [Tooltip("Degrees every star may be off its place in the mark (smaller = the telescope must be closer).")]
+    [SerializeField, Range(0.3f, 4f)] private float spaceStarTolerance = 1.1f;
+    [Tooltip("How fast the last mark swings round (1 = as built).")]
+    [SerializeField, Range(0.2f, 2f)] private float spaceOrbitSpeed = 0.85f;
+
     public string DisplayName => displayName;
     public string WebLabel => webLabel;
     public int Order => order;
@@ -142,6 +160,12 @@ public class NaWaBaDifficulty : ScriptableObject
     public float CityCabinetSpeed => cityCabinetSpeed;
     public float CityCoreSeconds => cityCoreSeconds;
     public float CityVaultSpeed => cityVaultSpeed;
+    public int SpaceHull => spaceHull;
+    public float SpaceDebrisSpeed => spaceDebrisSpeed;
+    public float SpaceOxygen => spaceOxygen;
+    public float SpaceCatchSpeed => spaceCatchSpeed;
+    public float SpaceStarTolerance => spaceStarTolerance;
+    public float SpaceOrbitSpeed => spaceOrbitSpeed;
     public int MemoryRounds => memoryRounds;
     public int MemoryStartLength => memoryStartLength;
     public float MemoryShowStep => memoryShowStep;

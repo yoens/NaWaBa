@@ -101,6 +101,12 @@ public sealed class GameClientSession : MonoBehaviour
                 if (world == null || !FromCurrentStage(world) || !Gate.AcceptState("host", "world", world)) return;
                 GameStageClient.Instance.ApplyWorld(world);
                 break;
+            case GameResultState.Type:
+                if (Current != Step.InRoom || GameStageClient.Instance == null) return;
+                GameResultState result = GameProtocol.Parse<GameResultState>(json);
+                if (result == null || !FromCurrentStage(result) || !Gate.AcceptState("host", "result", result)) return;
+                GameStageClient.Instance.OnResult(result);
+                break;
             case GamePong.Type:
                 GameStageClient.Instance?.OnPong(GameProtocol.Parse<GamePong>(json));
                 break;
@@ -263,6 +269,20 @@ public sealed class GameClientSession : MonoBehaviour
     {
         if (Current != Step.InRoom || SceneManager.GetActiveScene().name == MainMenuScene) return;
         NaWaBaGUI.Begin();
+        if (HostPhase == "stage")
+        {
+            // In a stage the top centre is the stage's own line (time, round ...; multiplayer test
+            // 2026-12-09: this covered it): the room code sits just above the turn panel instead
+            // (GameTurnPanel, bottom right; it says WATCHING / PLAYING itself).
+            if (StageSceneLoader.ResultShowing || NaWaBaSettings.IsOpen ||
+                (GameStageClient.Instance != null && GameStageClient.Instance.ResultShowing)) return;
+            float w = NaWaBaGUI.W, h = NaWaBaGUI.H;
+            var pill = new Rect(w - 300f, h - 150f - 48f, 284f, 40f);
+            NaWaBaGUI.Panel(pill, UITone.Inset);
+            NaWaBaGUI.Label(new Rect(pill.x + 12f, pill.y, pill.width - 24f, pill.height - 4f),
+                $"{Loc.T("ROOM")} {RoomCode}", 17, NaWaBaUIArt.Hint);
+            return;
+        }
         string where = HostPhase == "stage" ? Loc.T("WATCHING THE HOST") :
             HostPhase == "map" ? Loc.T("HOST IS CHOOSING A REGION") : Loc.T("WAITING FOR THE HOST");
         // Below the host's stage status pill when there is one.

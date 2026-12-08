@@ -23128,9 +23128,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1163e737dc8445058fe890ccd3c2afb1, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CityBlinkFloor
-  period: 3
-  phase: -0
-  solidShare: 0.62
+  period: 4
+  phase: 0
+  solidShare: 0.72
   warnSeconds: 0.5
 --- !u!1 &493317066
 GameObject:
@@ -25731,9 +25731,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1163e737dc8445058fe890ccd3c2afb1, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CityBlinkFloor
-  period: 3
-  phase: -0.32
-  solidShare: 0.62
+  period: 4
+  phase: 0.44
+  solidShare: 0.72
   warnSeconds: 0.5
 --- !u!1 &540754146
 GameObject:
@@ -62836,9 +62836,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1163e737dc8445058fe890ccd3c2afb1, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CityBlinkFloor
-  period: 3
-  phase: -0.48
-  solidShare: 0.62
+  period: 4
+  phase: 0.16
+  solidShare: 0.72
   warnSeconds: 0.5
 --- !u!1 &1267165611
 GameObject:
@@ -73754,9 +73754,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1163e737dc8445058fe890ccd3c2afb1, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CityBlinkFloor
-  period: 3
-  phase: -0.16
-  solidShare: 0.62
+  period: 4
+  phase: 0.72
+  solidShare: 0.72
   warnSeconds: 0.5
 --- !u!1 &1498081705
 GameObject:
@@ -104653,9 +104653,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 1163e737dc8445058fe890ccd3c2afb1, type: 3}
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::CityBlinkFloor
-  period: 3
-  phase: -0.64
-  solidShare: 0.62
+  period: 4
+  phase: 0.88
+  solidShare: 0.72
   warnSeconds: 0.5
 --- !u!1001 &2131799181
 PrefabInstance:

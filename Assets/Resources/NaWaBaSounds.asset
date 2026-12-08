@@ -373,6 +373,38 @@ MonoBehaviour:
     - {fileID: 8300000, guid: 74ab1ef63854e534380c9b7d2f7a2335, type: 3}
     - {fileID: 8300000, guid: af2c4e9ad52183e488442854fc43cdd3, type: 3}
     volume: 0.22
+  - scene: Stage_CityStreets
+    clips:
+    - {fileID: 8300000, guid: b5770ae396723d34bae14403ad44fd60, type: 3}
+    - {fileID: 8300000, guid: 3f11953983d0a464795eda7cbdeccdd9, type: 3}
+    - {fileID: 8300000, guid: f9ff5a056fba3b84193bd958be1efc89, type: 3}
+    - {fileID: 8300000, guid: bece5a049b4613b43aa7c1b29c1ca135, type: 3}
+    - {fileID: 8300000, guid: 6c08c99e6d14dac4ca9eb957269d665a, type: 3}
+    volume: 0.1
+  - scene: Stage_Elevator
+    clips:
+    - {fileID: 8300000, guid: d0b3ae95cf839554c8fb7482b7968b70, type: 3}
+    - {fileID: 8300000, guid: 4b2ba165e46fed24eb04979e215e14cc, type: 3}
+    - {fileID: 8300000, guid: 4b58091101cf7084baf20dd8c18dc290, type: 3}
+    - {fileID: 8300000, guid: 74ab1ef63854e534380c9b7d2f7a2335, type: 3}
+    - {fileID: 8300000, guid: af2c4e9ad52183e488442854fc43cdd3, type: 3}
+    volume: 0.1
+  - scene: Stage_FalseMirror
+    clips:
+    - {fileID: 8300000, guid: d0b3ae95cf839554c8fb7482b7968b70, type: 3}
+    - {fileID: 8300000, guid: 4b2ba165e46fed24eb04979e215e14cc, type: 3}
+    - {fileID: 8300000, guid: 4b58091101cf7084baf20dd8c18dc290, type: 3}
+    - {fileID: 8300000, guid: 74ab1ef63854e534380c9b7d2f7a2335, type: 3}
+    - {fileID: 8300000, guid: af2c4e9ad52183e488442854fc43cdd3, type: 3}
+    volume: 0.1
+  - scene: Stage_CityVault
+    clips:
+    - {fileID: 8300000, guid: b5770ae396723d34bae14403ad44fd60, type: 3}
+    - {fileID: 8300000, guid: 3f11953983d0a464795eda7cbdeccdd9, type: 3}
+    - {fileID: 8300000, guid: f9ff5a056fba3b84193bd958be1efc89, type: 3}
+    - {fileID: 8300000, guid: bece5a049b4613b43aa7c1b29c1ca135, type: 3}
+    - {fileID: 8300000, guid: 6c08c99e6d14dac4ca9eb957269d665a, type: 3}
+    volume: 0.1
   music: []
   folderMusicVolume: 0.6
   musicFade: 1.2

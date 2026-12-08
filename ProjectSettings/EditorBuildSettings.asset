@@ -62,6 +62,18 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/Stage4/Stage_CityVault.unity
     guid: 5511fb951a9979d49b856f319165e729
+  - enabled: 1
+    path: Assets/Scenes/Stage5/Stage_Debris.unity
+    guid: 8a84c0613cee7ab43a408be670b76243
+  - enabled: 1
+    path: Assets/Scenes/Stage5/Stage_Gravity.unity
+    guid: 85adf8f91e63de94d8004c0290402f3c
+  - enabled: 1
+    path: Assets/Scenes/Stage5/Stage_Spacewalk.unity
+    guid: 2999d24817d8f004f9f31023fc9d07a8
+  - enabled: 1
+    path: Assets/Scenes/Stage5/Stage_Observatory.unity
+    guid: 97ef97410a93145409aef67f01b850b6
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
   m_UseUCBPForAssetBundles: 0

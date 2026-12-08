@@ -282,6 +282,19 @@ public class GameWorldState : GameMessage
     public GameWorldState() { t = Type; }
 }
 
+// The host's region result card (NaWaBaGUI.Result), so game players see it too (multiplayer test
+// 2026-12-09). State on its own stream: sent about twice a second while the card shows; the
+// player's PC drops it a moment after the last one. Lines are the host's (in the host's language).
+[Serializable]
+public class GameResultState : GameMessage
+{
+    public const string Type = "result";
+    public const int MaxLines = 14, MaxLine = 90, MaxTitle = 60;
+    public string title;
+    public string[] lines;
+    public GameResultState() { t = Type; }
+}
+
 // One line of the host's stage HUD drawn with NaWaBaGUI (Status / Hint / Banner), so game players'
 // PCs (stage controllers off) show the same hints and banners. y: Status = GUI units from the top,
 // Hint / Banner = share of the screen height (-1 = the default place).

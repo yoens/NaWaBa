@@ -38,6 +38,18 @@ public class CityElevatorFloor : MonoBehaviour
     private float beepLeft;
     private float fanSpeed;
 
+    private int hasMovers = -1;
+
+    // Moving cabinets on this floor (the stage looks down from higher here).
+    public bool HasMovers
+    {
+        get
+        {
+            if (hasMovers < 0) hasMovers = GetComponentInChildren<CityMover>(true) != null ? 1 : 0;
+            return hasMovers == 1;
+        }
+    }
+
     public CityElevatorCar Car => car;
     public CityCore Core => core;
     public int PedestalCount => pedestals.Length;

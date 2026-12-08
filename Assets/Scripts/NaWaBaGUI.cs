@@ -209,6 +209,43 @@ public static class NaWaBaGUI
     // entry and two buttons. Returns 1 = left button (MAP), 2 = right button (LOBBY), 0 = none.
     public static int Result(string title, IList<string> lines, string left = "MAP", string right = "LOBBY")
     {
+        RecordResult(title, lines);
+        return ResultCard(title, lines, left, right);
+    }
+
+    // A game player's PC: the host's result card, without the host's buttons (the host chooses).
+    public static void ResultView(string title, IList<string> lines) => ResultCard(title, lines, null, null);
+
+    // What the host's result card showed in the last frame, for game players (GameHostTurns).
+    private static string resultTitle;
+    private static string[] resultLines;
+    private static int resultFrame = -10;
+
+    private static void RecordResult(string title, IList<string> lines)
+    {
+        if (!Relaying || Event.current == null || Event.current.type != EventType.Repaint) return;
+        resultFrame = Time.frameCount;
+        if (resultTitle == title && resultLines != null && lines != null && resultLines.Length == lines.Count)
+        {
+            bool same = true;
+            for (int i = 0; i < lines.Count && same; i++) same = resultLines[i] == lines[i];
+            if (same) return;
+        }
+        resultTitle = title;
+        resultLines = new string[lines != null ? lines.Count : 0];
+        for (int i = 0; i < resultLines.Length; i++) resultLines[i] = lines[i];
+    }
+
+    public static bool TakeResult(out string title, out string[] lines)
+    {
+        bool showing = resultFrame >= Time.frameCount - 1;
+        title = showing ? resultTitle : null;
+        lines = showing ? resultLines : null;
+        return showing;
+    }
+
+    private static int ResultCard(string title, IList<string> lines, string left, string right)
+    {
         title = Loc.T(title);
         Fill(new Rect(0f, 0f, W, H), new Color(0.02f, 0.03f, 0.08f, 0.45f));
         int count = lines != null ? lines.Count : 0;
@@ -231,8 +268,13 @@ public static class NaWaBaGUI
             y += 32f;
         }
 
-        float buttonWidth = (width - 34f * 2f - 24f) / 2f;
         float by = card.yMax - 78f;
+        if (left == null)
+        {
+            Label(new Rect(card.x + 34f, by, width - 68f, 54f), Loc.T("THE HOST CHOOSES WHAT COMES NEXT"), 20, NaWaBaUIArt.Hint);
+            return 0;
+        }
+        float buttonWidth = (width - 34f * 2f - 24f) / 2f;
         int pressed = 0;
         if (Button(new Rect(card.x + 34f, by, buttonWidth, 54f), Loc.T(left), UITone.Primary, 22)) pressed = 1;
         if (Button(new Rect(card.x + 34f + buttonWidth + 24f, by, buttonWidth, 54f), Loc.T(right), UITone.Neutral, 22)) pressed = 2;

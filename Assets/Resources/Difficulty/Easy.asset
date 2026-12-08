@@ -45,3 +45,9 @@ MonoBehaviour:
   cityCabinetSpeed: 0.75
   cityCoreSeconds: 45
   cityVaultSpeed: 0.8
+  spaceHull: 5
+  spaceDebrisSpeed: 0.8
+  spaceOxygen: 90
+  spaceCatchSpeed: 8.5
+  spaceStarTolerance: 1.6
+  spaceOrbitSpeed: 0.7

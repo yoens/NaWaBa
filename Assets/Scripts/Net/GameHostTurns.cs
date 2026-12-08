@@ -44,6 +44,8 @@ public sealed class GameHostTurns : MonoBehaviour
     private readonly System.Collections.Generic.List<SnowSlope.BallState> balls =
         new System.Collections.Generic.List<SnowSlope.BallState>();
     private long worldSeq;
+    private long resultSeq;
+    private float nextResultAt;
     private string sentStatus;
     private float sentStatusAt = -10f;
     private string sentHud = "";
@@ -363,7 +365,23 @@ public sealed class GameHostTurns : MonoBehaviour
         world.hasVisual = visual != null;
         world.visual = visual;
         net.Transport.Broadcast(net.Stamp(world).ToJson(), MessageClass.State, "world");
+        TickResult();
     }
+
+    // The region result card, while it shows (its own small message: the world one stays small).
+    private void TickResult()
+    {
+        if (Time.unscaledTime < nextResultAt || !NaWaBaGUI.TakeResult(out string title, out string[] lines)) return;
+        nextResultAt = Time.unscaledTime + 0.5f;
+        int count = Mathf.Min(lines != null ? lines.Length : 0, GameResultState.MaxLines);
+        var sent = new string[count];
+        for (int i = 0; i < count; i++) sent[i] = Clip(lines[i], GameResultState.MaxLine);
+        var result = new GameResultState { title = Clip(title, GameResultState.MaxTitle), lines = sent, seq = ++resultSeq };
+        net.Transport.Broadcast(net.Stamp(result).ToJson(), MessageClass.State, "result");
+    }
+
+    private static string Clip(string text, int max) =>
+        string.IsNullOrEmpty(text) ? "" : text.Length > max ? text.Substring(0, max) : text;
 
     private void Update()
     {

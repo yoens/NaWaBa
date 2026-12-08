@@ -29,6 +29,17 @@ public class MemoryPlate : MonoBehaviour
         Paint(on);
     }
 
+    // The cap is down (the host's press), so a game player's PC presses its copy with the click.
+    public bool ButtonDown => button != null && button.IsDown;
+
+    // A game player's PC (GateVisualSync): the host's button went down / came up.
+    public void ShowPressed(bool down)
+    {
+        if (button == null) return;
+        if (down) button.Press();
+        button.SetHeld(down);
+    }
+
     public int Index => index;
     public Color Color => color;
 

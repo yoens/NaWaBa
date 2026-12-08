@@ -5,7 +5,7 @@ using UnityEngine;
 //   · a guardian tablet drum (3 emblems around it),
 //   · a shadow statue (turns 90°; its shadow on the wall is one of four shapes). A shadow
 //     statue has a match value: turned to it, the shadow fits the outline carved in the wall,
-//     its lamp lights and the hidden emblem shows (and stays found for this try).
+//     its lamp lights and the hidden emblem shows; turned on again, both go out (2026-12-08).
 // The rotor is turned around its local Y by value x (360 / count) degrees.
 public class VaultSelector : MonoBehaviour
 {
@@ -43,12 +43,21 @@ public class VaultSelector : MonoBehaviour
         value = (value + 1) % count;
         NaWaBaAudio.PlayAt(NaWaBaSfx.Rotate, transform.position);
         ShowShadow();
-        if (matchValue >= 0 && value == matchValue && !Discovered)
+        if (matchValue < 0) return;
+        if (value == matchValue && !Discovered)
         {
             Discovered = true;
             NaWaBaAudio.Play(NaWaBaSfx.Discover);
             foreach (VaultReveal r in revealOnMatch) if (r != null) r.Play();
             if (lamp != null) lamp.intensity = lampOn;
+        }
+        else if (value != matchValue && Discovered)
+        {
+            // Turned off the outline again: the lamp goes out and the emblem hides (user request
+            // 2026-12-08, replaces "stays found for this try").
+            Discovered = false;
+            foreach (VaultReveal r in revealOnMatch) if (r != null) r.ResetState();
+            if (lamp != null) lamp.intensity = lampOff;
         }
     }
 

@@ -25,6 +25,8 @@ public class ClimbCameraController : MonoBehaviour
     private float defaultPitch;
 
     private float yaw;
+    private Camera lens;
+    internal GravityRoom ClosedGravityRoom { get; set; }
 
     // The camera's turn: a game player's PC sends its own, the host shows the same direction (so the
     // web guests' picture and the host's camera-relative steering match the runner).
@@ -32,6 +34,26 @@ public class ClimbCameraController : MonoBehaviour
     {
         get => yaw;
         set => yaw = value;
+    }
+
+    // A stage may change the view for one part (the elevator's cabinet floor looks down from higher).
+    public float Distance
+    {
+        get => distance;
+        set => distance = Mathf.Max(0.5f, value);
+    }
+
+    public float Pitch
+    {
+        get => pitch;
+        set => pitch = Mathf.Clamp(value, MinPitch, MaxPitch);
+    }
+
+    // The tilt ResetBehindTarget goes back to.
+    public float DefaultPitch
+    {
+        get => defaultPitch;
+        set => defaultPitch = Mathf.Clamp(value, MinPitch, MaxPitch);
     }
 
     // A game player's PC follows the runner's character drawn there (RunnerView) instead.
@@ -55,6 +77,7 @@ public class ClimbCameraController : MonoBehaviour
             return;
         }
 
+        lens = GetComponent<Camera>();
         yaw = target.eulerAngles.y;
         pitch = Mathf.Clamp(pitch, MinPitch, MaxPitch);
         defaultPitch = pitch;
@@ -183,6 +206,27 @@ public class ClimbCameraController : MonoBehaviour
 
         position = pivot + backward * actualDistance;
         cameraRotation = rotation;
+        if (ClosedGravityRoom != null && lens != null)
+        {
+            // Use the current animated transform, even between physics updates. Keep all four
+            // near-plane corners inside when the carried character is against a wall or ceiling.
+            float near = lens.nearClipPlane;
+            float height = near * Mathf.Tan(lens.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            float radius = Mathf.Sqrt(near * near + height * height * (1f + lens.aspect * lens.aspect));
+            float extent = Mathf.Max(0f, ClosedGravityRoom.Half - radius - 0.05f);
+            Transform room = ClosedGravityRoom.transform;
+            Vector3 start = room.InverseTransformPoint(pivot);
+            start = new Vector3(Mathf.Clamp(start.x, -extent, extent), Mathf.Clamp(start.y, -extent, extent),
+                Mathf.Clamp(start.z, -extent, extent));
+            Vector3 dir = room.InverseTransformDirection(backward);
+            for (int axis = 0; axis < 3; axis++)
+            {
+                if (Mathf.Abs(dir[axis]) < 0.0001f) continue;
+                float wall = dir[axis] > 0f ? extent : -extent;
+                actualDistance = Mathf.Min(actualDistance, (wall - start[axis]) / dir[axis]);
+            }
+            position = room.TransformPoint(start + dir * actualDistance);
+        }
     }
     private void ReleaseCursor()
     {
