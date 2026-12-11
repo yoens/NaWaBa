@@ -14,10 +14,10 @@ using UnityEngine;
 //     (z 84, 104; no corner is out of reach),
 //   beacon 2 (z 122),
 //   3 three wreck walls filling the lane with one hole each, the walls sliding sideways, up and
-//     down, and both (z 138-166),
-//   beacon 3 (z 176) = the docking line: the craft lines up by itself in front of the station,
+//     down, and both (z 138, 168, 198: 30 m apart),
+//   beacon 3 (z 208) = the docking line: the craft lines up by itself in front of the station,
 //   the station (a hub with the docking slot and a ring of modules on four spokes) spinning round
-//   the lane at 40 degrees per (trap-clock) second; the port's face is at z 196.
+//   the lane at 40 degrees per (trap-clock) second; the port's face is at z 228.
 // Rocks, arms and walls carry SpaceHazard (their spheres) and move on the trap clock (SpaceDrifter).
 // The craft is drawn under the shown character (SpaceCraftRide).
 public static class SpaceDebrisBuilder
@@ -26,7 +26,9 @@ public static class SpaceDebrisBuilder
     private const string RootName = "SpaceDebris (built)";
     private const string DialogTitle = "NaWaBa · 우주 잔해 지대";
     private const float HalfW = 9f, HalfH = 6f;
-    private const float DockStart = 176f, Hold = 184f, Port = 196f, DockAt = 194f;
+    // Wreck walls 30 m apart (2026-12-10 user request: one hole, then room before the next; was 14 m).
+    private const float WallFirst = 138f, WallGap = 30f;
+    private const float DockStart = 208f, Hold = 216f, Port = 228f, DockAt = 226f;
     private const float StationSpin = 40f;
 
     private sealed class Mats
@@ -80,9 +82,9 @@ public static class SpaceDebrisBuilder
         BeaconRing(course, "Beacon 2", 122f, m);
 
         // ---- 3 wreck walls with a sliding hole ----
-        Wall(course, 0, 138f, new Vector3(5f, 0f, 0f), 6.5f, 0f, m);
-        Wall(course, 1, 152f, new Vector3(0f, 4f, 0f), 5.5f, 0.3f, m);
-        Wall(course, 2, 166f, new Vector3(4.5f, 3.5f, 0f), 7.5f, 0.6f, m);
+        Wall(course, 0, WallFirst, new Vector3(5f, 0f, 0f), 6.5f, 0f, m);
+        Wall(course, 1, WallFirst + WallGap, new Vector3(0f, 4f, 0f), 5.5f, 0.3f, m);
+        Wall(course, 2, WallFirst + WallGap * 2f, new Vector3(4.5f, 3.5f, 0f), 7.5f, 0.6f, m);
         BeaconRing(course, "Beacon 3 (docking line)", DockStart, m);
 
         // ---- the spinning station ----
@@ -117,7 +119,12 @@ public static class SpaceDebrisBuilder
             "· 난이도: 선체 Space Hull (5/4/3), 잔해·정거장 속도 Space Debris Speed (0.8/1/1.2)", DialogTitle);
     }
 
-    private const string CourierModel = "Assets/Prefabs/space/DebrisCourier.dae";
+    // The craft model (2026-12-10 user request: the Kenney space kit's craft_speederD (C before); was the
+    // hand-made DebrisCourier.dae). Its nose is +Z like the lane. Scaled to CraftWidth across the
+    // wings and centred where the old courier was (CraftCentre, round the hit spheres).
+    private const string CraftModel = "craft_speederD";
+    private const float CraftWidth = 2.6f;
+    private static readonly Vector3 CraftCentre = new Vector3(0f, 0.13f, 0f);
 
     private static void Craft(Transform parent)
     {
@@ -129,28 +136,26 @@ public static class SpaceDebrisBuilder
 
     private static Transform BuildCourier(Transform craft)
     {
-        var source = AssetDatabase.LoadAssetAtPath<GameObject>(CourierModel);
-        var hull = (GameObject)PrefabUtility.InstantiatePrefab(source, craft);
+        GameObject source = ForestBuildKit.Kit(SpaceBuildKit.SpaceFolder, CraftModel);
+        if (source == null) throw new System.InvalidOperationException("Missing craft model: " + SpaceBuildKit.SpaceFolder + "/" + CraftModel);
+        Bounds b = ForestBuildKit.Measure(source);
+        float scale = CraftWidth / Mathf.Max(0.01f, b.size.x);
+        var hull = (GameObject)PrefabUtility.InstantiatePrefab(source, craft.gameObject.scene);
         Undo.RegisterCreatedObjectUndo(hull, ForestBuildKit.UndoName);
-        foreach (MeshRenderer renderer in hull.GetComponentsInChildren<MeshRenderer>())
-        {
-            var slots = renderer.sharedMaterials;
-            for (int i = 0; i < slots.Length; i++)
-            {
-                string path = "Assets/Materials/NaWaBa/" + slots[i].name + ".mat";
-                slots[i] = AssetDatabase.LoadAssetAtPath<Material>(path);
-                if (slots[i] == null) throw new System.InvalidOperationException("Missing courier finish: " + path);
-            }
-            renderer.sharedMaterials = slots;
-            PrefabUtility.RecordPrefabInstancePropertyModifications(renderer);
-        }
+        hull.transform.SetParent(craft, false);
+        hull.transform.localRotation = Quaternion.identity;
+        hull.transform.localScale = hull.transform.localScale * scale;
+        hull.transform.localPosition = CraftCentre - b.center * scale;
+
+        // Twin plumes at the tail, either side of the middle.
+        Vector3 size = b.size * scale;
         Transform exhaust = ForestBuildKit.New("Twin Exhaust", craft).transform;
-        exhaust.localPosition = new Vector3(0f, 0.055f, -1.515f);
+        exhaust.localPosition = new Vector3(0f, CraftCentre.y, CraftCentre.z - size.z * 0.5f);
         var glow = AssetDatabase.LoadAssetAtPath<Material>("Assets/Materials/NaWaBa/SpaceEngineFlame.mat");
-        foreach (float x in new[] { -0.57f, 0.57f })
+        foreach (float x in new[] { -0.22f, 0.22f })
         {
             var plume = ForestBuildKit.Primitive(PrimitiveType.Sphere, "Ion Plume", exhaust,
-                new Vector3(x, 0f, -0.17f), new Vector3(0.22f, 0.15f, 0.40f), Quaternion.identity, glow);
+                new Vector3(x * size.x * 0.5f, 0f, -0.17f), new Vector3(0.22f, 0.15f, 0.40f), Quaternion.identity, glow);
             SpaceBuildKit.NoShadow(plume);
         }
         return exhaust;
@@ -462,7 +467,7 @@ public static class SpaceDebrisBuilder
         {
             int side = i % 2 == 0 ? -1 : 1;
             var at = new Vector3(side * (14f + (float)random.NextDouble() * 30f), (float)random.NextDouble() * 24f - 12f,
-                (float)random.NextDouble() * 190f - 10f);
+                (float)random.NextDouble() * (Port - 6f) - 10f);
             float s = 0.8f + (float)random.NextDouble() * 3.5f;
             Quaternion turn = Quaternion.Euler((float)random.NextDouble() * 360f, (float)random.NextDouble() * 360f, 0f);
             if (SpaceBuildKit.Centred(drift, random.NextDouble() < 0.5 ? "meteor" : "meteor_half", at, s, turn) == null)

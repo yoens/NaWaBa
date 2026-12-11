@@ -35,6 +35,8 @@ public class GravityRoom : MonoBehaviour
     private Quaternion orientation = Quaternion.identity;
     private StationHatch entryHatch, exitHatch;
     private ClimbCameraController follow;
+    private Renderer[] resetLabels;
+    private bool labelsVisible = true;
     private bool started;
     private bool entryOpen = true, exitOpen;
 
@@ -88,6 +90,9 @@ public class GravityRoom : MonoBehaviour
     {
         if (started) return;
         started = true;
+        var labels = GetComponentsInChildren<TMPro.TextMeshPro>(true);
+        var resets = System.Array.FindAll(labels, label => label.text == "RESET");
+        resetLabels = System.Array.ConvertAll(resets, label => label.renderer);
         baseRotation = transform.localRotation;
         follow = FindFirstObjectByType<ClimbCameraController>(FindObjectsInactive.Include);
         if (entryField != null) entryHatch = entryField.GetComponent<StationHatch>();
@@ -150,6 +155,14 @@ public class GravityRoom : MonoBehaviour
 
     private void LateUpdate()
     {
+        Transform visitor = ShownCharacter.Current;
+        bool inside = visitor != null && InsideCube(visitor.position + Vector3.up * 0.5f, -0.05f);
+        if (inside != labelsVisible)
+        {
+            labelsVisible = inside;
+            foreach (Renderer label in resetLabels) label.forceRenderingOff = !inside;
+        }
+
         // Pads: lit when their face points up (only at rest).
         Vector3Int up = -Gravity;
         bool still = Quaternion.Angle(orientation, SnapNear(orientation)) < 1f;

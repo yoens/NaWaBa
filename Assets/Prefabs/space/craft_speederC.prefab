@@ -1,6 +1,6 @@
 %YAML 1.1
 %TAG !u! tag:unity3d.com,2011:
---- !u!1001 &7380867357797997161
+--- !u!1001 &2861922861216319710
 PrefabInstance:
   m_ObjectHideFlags: 0
   serializedVersion: 2
@@ -10,15 +10,15 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: -8679921383154817045, guid: dc3387cd62b079c4c9f073a5dc3de49e, type: 3}
       propertyPath: m_LocalPosition.x
-      value: -2.5
+      value: 11.52994
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: dc3387cd62b079c4c9f073a5dc3de49e, type: 3}
       propertyPath: m_LocalPosition.y
-      value: -0.45345
+      value: 20.47494
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: dc3387cd62b079c4c9f073a5dc3de49e, type: 3}
       propertyPath: m_LocalPosition.z
-      value: 42.11031
+      value: 26.1404
       objectReference: {fileID: 0}
     - target: {fileID: -8679921383154817045, guid: dc3387cd62b079c4c9f073a5dc3de49e, type: 3}
       propertyPath: m_LocalRotation.w

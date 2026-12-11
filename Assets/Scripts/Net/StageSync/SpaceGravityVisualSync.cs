@@ -16,9 +16,9 @@ internal sealed class SpaceGravityVisualSync : StageVisualSnapshot
     private SpaceGravityVisualSync() : base('G')
     {
         var stage = SceneIndex.Get<SpaceGravityStageController>(0);
-        Field(100, () => Mathf.RoundToInt(stage.EvaOpen * 100f), n => stage.ShowEvaDoor(n / 100f));
+        Field(100, () => Mathf.RoundToInt(stage.EvaOpen * 100f), n => stage.ShowEvaDoor(n / 100f, HasPrevious));
         foreach (StationHatch hatch in SceneIndex.All<StationHatch>())
-            Field(100, () => Mathf.RoundToInt(hatch.Fraction * 100f), n => hatch.SetFraction(n / 100f));
+            Field(100, () => Mathf.RoundToInt(hatch.Fraction * 100f), n => hatch.SetFraction(n / 100f, HasPrevious));
         foreach (GravityRoom room in SceneIndex.All<GravityRoom>())
         {
             GravityRoom r = room;

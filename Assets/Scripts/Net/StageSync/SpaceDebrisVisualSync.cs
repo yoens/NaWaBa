@@ -22,6 +22,10 @@ internal sealed class SpaceDebrisVisualSync : StageVisualSnapshot
         var stage = SceneIndex.Get<SpaceDebrisStageController>(0);
         Field(GraveShipArrival.LastFrame, () => stage != null ? stage.ArrivalFrame : 0,
             n => GraveArrivalVisualSync.Show(ref arrival, n));
+        Flag(() => stage.IsDocked, docked =>
+        {
+            if (HasPrevious && docked) NaWaBaAudio.PlaySpaceDoor(true);
+        });
     }
 
     private GraveShipArrival arrival;

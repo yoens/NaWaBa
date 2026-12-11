@@ -32,6 +32,10 @@ public class ClimbCharacterAnimator : MonoBehaviour
         animator.applyRootMotion = false;
     }
 
+    // Every character model passes here: the space walk dresses it in the suit (SpaceSuit).
+    private void OnEnable() => SpaceSuit.Track(this);
+    private void OnDisable() => SpaceSuit.Untrack(this);
+
     private void Start()
     {
         // 게임 시작 시 생성된 비주얼에서 부모 Player를 찾습니다.

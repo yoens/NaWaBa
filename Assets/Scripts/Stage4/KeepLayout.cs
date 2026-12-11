@@ -5,7 +5,7 @@ using UnityEngine;
 //   #  wall (towers appear on corners automatically)
 //   .  floor
 //   S  start (one)            E  exit / goal (one)
-//   C  checkpoint
+//   C  checkpoint             M  northwest cell of the five-by-five partitioned hall
 //   A  swinging axe           W  saw sliding across
 //   P  floor spikes           R  arrows from the wall
 // Every row must have the same length, and the outer border should be walls.
@@ -15,11 +15,11 @@ public class KeepLayout : ScriptableObject
     [TextArea(8, 30)] public string map =
         "#################\n" +
         "#E.A..#....R....#\n" +
-        "####A.#.#######.#\n" +
-        "#..W.##.#.....#.#\n" +
+        "####..#A#######.#\n" +
+        "#..W.##.#M....#.#\n" +
         "#P####..#.....#C#\n" +
-        "#.R.CA..#..W..#.#\n" +
-        "#####.###.....#.#\n" +
+        "#.R.C...#..W..#.#\n" +
+        "#####A###.....#.#\n" +
         "#...#.W.P..W..#.#\n" +
         "#.#.######A####A#\n" +
         "#.#....P..C..#..#\n" +
@@ -34,4 +34,23 @@ public class KeepLayout : ScriptableObject
     public Color trapMarkColor = new Color(0.45f, 0.18f, 0.16f);
 
     public string[] Rows() => map.Replace("\r", "").Trim('\n').Split('\n');
+
+    // Each mark closes the edge east or south of that cell; dots leave it open.
+    public static System.Collections.Generic.IEnumerable<(Vector2Int a, Vector2Int b)> Partitions(string[] rows)
+    {
+        string[] east = { ".....", ".|...", ".|...", "|.||.", "|...." };
+        string[] south = { ".-.--", "----.", "...-.", ".--..", "....." };
+        for (int y = 0; y < rows.Length; y++)
+        for (int x = 0; x < rows[y].Length; x++)
+        {
+            if (rows[y][x] != 'M') continue;
+            for (int j = 0; j < 5; j++)
+            for (int i = 0; i < 5; i++)
+            {
+                Vector2Int a = new(x + i, y + j);
+                if (east[j][i] == '|') yield return (a, a + Vector2Int.right);
+                if (south[j][i] == '-') yield return (a, a + Vector2Int.up);
+            }
+        }
+    }
 }

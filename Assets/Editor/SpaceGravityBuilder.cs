@@ -107,6 +107,7 @@ public static class SpaceGravityBuilder
         float last = FirstRoom + (Rooms.Length - 1) * Spacing + reach;
         Corridor(frame, "Corridor (airlock)", last, last + 7f, m);
         Airlock(frame, last + 7f, m);
+        SpaceObservatoryBuilder.BuildEntranceView(frame, Vector3.forward * (last + 7f));
 
         StationHatch outer = Hatch(frame, "Dock Outer Hatch", new Vector3(0f, 0f, -3f), 3.8f, m, true);
         StationHatch inner = Hatch(frame, "Dock Inner Hatch", new Vector3(0f, 0f, FirstRoom - reach - 1f), 3.8f, m, false);
@@ -272,19 +273,18 @@ public static class SpaceGravityBuilder
                 new Vector3(S * 0.78f, 0.025f, S * 0.78f), Quaternion.identity, m.field);
             GameObject cap = ForestBuildKit.Primitive(PrimitiveType.Cylinder, "Reset Button", pad, Vector3.up * 0.035f,
                 new Vector3(S * 0.7f, 0.025f, S * 0.7f), Quaternion.identity, m.dark);
-            Transform label = ForestBuildKit.New("Reset Label", pad).transform;
-            label.localPosition = Vector3.up * 0.07f;
-            label.localRotation = Quaternion.Euler(90f, 0f, 0f);
-            TextMesh text = Undo.AddComponent<TextMesh>(label.gameObject);
-            text.text = "RESET";
-            text.anchor = TextAnchor.MiddleCenter;
-            text.alignment = TextAlignment.Center;
-            text.fontSize = 48;
-            text.characterSize = 0.065f;
+            ResetLabel(pad);
             pads.Add(new GravityRoom.PadSpec { cell = at - normal, normal = normal, parts = new[] { cap.GetComponent<Renderer>() } });
             return;
         }
         throw new System.InvalidOperationException("No free reset pad cell on face " + normal);
+    }
+
+    internal static void ResetLabel(Transform pad)
+    {
+        var label = ForestBuildKit.Text("Reset Label", pad, "RESET", Vector3.up * 0.08f, 0f, 3.2f, Color.white, 1.24f, 0.4f);
+        label.transform.localRotation = Quaternion.Euler(90f, 0f, 0f);
+        label.isOverlay = false;
     }
 
     private static GameObject Door(Transform room, Vector3Int cell, Vector3Int face, string name, Mats m)
@@ -294,12 +294,32 @@ public static class SpaceGravityBuilder
         StationHatch hatch = Hatch(room, name + " Hatch", bottom + o * (W * 0.5f), S, m, face.z < 0);
         float len = W + Tunnel;
         Vector3 mid = bottom + o * (len * 0.5f);
-        ForestBuildKit.Box(name + " Tunnel Floor", room, mid + Vector3.down * 0.1f, new Vector3(S + 0.4f, 0.2f, len), m.floor);
-        ForestBuildKit.Box(name + " Tunnel Roof", room, mid + Vector3.up * (2f * S + 0.1f), new Vector3(S + 0.4f, 0.2f, len), m.wall);
+        TunnelPanel(o, name + " Tunnel Floor", room, mid + Vector3.down * 0.1f, new Vector3(S + 0.4f, 0.2f, len), m.floor);
+        TunnelPanel(o, name + " Tunnel Roof", room, mid + Vector3.up * (2f * S + 0.1f), new Vector3(S + 0.4f, 0.2f, len), m.wall);
         for (int s = -1; s <= 1; s += 2)
-            ForestBuildKit.Box(name + " Tunnel Side", room, mid + new Vector3(s * (S * 0.5f + 0.1f), S, 0f), new Vector3(0.2f, 2f * S, len), m.wall);
+            TunnelPanel(o, name + " Tunnel Side", room, mid + new Vector3(s * (S * 0.5f + 0.1f), S, 0f), new Vector3(0.2f, 2f * S, len), m.wall);
         SpaceBuildKit.NoShadow(ForestBuildKit.Box(name + " Tunnel Lamp", room, mid + Vector3.up * (2f * S - 0.02f), new Vector3(0.4f, 0.03f, len * 0.7f), m.lamp, false));
         return hatch.gameObject;
+    }
+
+    private static void TunnelPanel(Vector3 outward, string name, Transform room, Vector3 mid, Vector3 size, Material material)
+    {
+        GameObject panel = ForestBuildKit.Box(name, room, mid, size, material);
+        TrimTunnelSkin(panel.transform, outward);
+    }
+
+    // The chamber shell already covers the first wall-thickness of the tunnel.
+    // Keep the original walking and collision surfaces across the threshold.
+    internal static void TrimTunnelSkin(Transform panel, Vector3 outward)
+    {
+        Vector3 size = panel.localScale;
+        float original = size.z;
+        size.z -= W;
+        panel.localScale = size;
+        panel.localPosition += outward * (W * 0.5f);
+        BoxCollider solid = panel.GetComponent<BoxCollider>();
+        solid.size = new Vector3(1f, 1f, original / size.z);
+        solid.center = -outward * (W * 0.5f / size.z);
     }
 
     // ---------- the station corridor ----------
@@ -310,7 +330,7 @@ public static class SpaceGravityBuilder
         housing.localPosition = bottom;
         Transform shutter = CityBuildKit.Solid(housing, "Sliding Bulkhead", Vector3.up * S,
             new Vector3(width, 2f * S, 0.18f)).transform;
-        SpaceBuildKit.Fitted(shutter, "door-double-closed", Vector3.down * S, new Vector3(width, 2f * S, 0.22f));
+        SpaceBuildKit.Fitted(shutter, "door-double-closed", Vector3.down * S, new Vector3(width - 0.04f, 2f * S, 0.22f));
         GameObject light = ForestBuildKit.Box("Pressure Light", housing, new Vector3(0f, 2f * S - 0.09f, -0.16f),
             new Vector3(width * 0.7f, 0.12f, 0.08f), m.buttonOff, false);
         var hatch = Undo.AddComponent<StationHatch>(housing.gameObject);
@@ -333,7 +353,7 @@ public static class SpaceGravityBuilder
             float shoulder = (w - S) * 0.5f;
             foreach (float side in new[] { -1f, 1f })
                 ForestBuildKit.Box("Bulkhead Jamb", c, new Vector3(side * (S + shoulder) * 0.5f, h * 0.5f, end),
-                    new Vector3(shoulder, h, 0.15f), m.dark);
+                    new Vector3(shoulder, h, 0.09f), m.dark);
         }
         for (int side = -1; side <= 1; side += 2)
         {

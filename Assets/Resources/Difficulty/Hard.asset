@@ -47,7 +47,7 @@ MonoBehaviour:
   cityVaultSpeed: 1.2
   spaceHull: 3
   spaceDebrisSpeed: 1.2
-  spaceOxygen: 50
+  spaceOxygen: 45
   spaceCatchSpeed: 6.5
   spaceStarTolerance: 0.8
   spaceOrbitSpeed: 1

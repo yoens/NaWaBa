@@ -2,52 +2,55 @@ using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 
-// Menu: NaWaBa > 우주 별자리 금고 만들기 (Stage_Observatory)
-// Region 5 (우주, code region 4), game 4 - the last space game. First run copies the last city
-// stage to Assets/Scenes/Stage5/Stage_Observatory, swaps the controller for
-// SpaceObservatoryStageController and registers it last among the space games. Every run (re)builds
-// "SpaceObservatory (built)": an observatory room (16 x 14 m) entered from the hatch at the back
-// (the player's spot), the vault in the middle with three marks on its door, a big window ahead
-// (+Z) and a telescope on a rail along it. Outside the window three constellations of glowing
-// stars at 20-65 m: each lines up into its mark only from one point of the telescope's rail and
-// height (made by putting every star on the line from that point through the mark, at a different
-// distance). The third swings round the line of sight.
+// The telescope fixes three bearings on the chart before the exterior airlock opens.
 public static class SpaceObservatoryBuilder
 {
-    private const string StageTitle = "우주 4 · 별자리 금고";
+    private const string StageTitle = "우주 3 · 궤도 관측소";
     private const string RootName = "SpaceObservatory (built)";
-    private const string DialogTitle = "NaWaBa · 우주 별자리 금고";
+    private const string DialogTitle = "NaWaBa · 우주 궤도 관측소";
     private const float RoomHalfX = 8f, RoomDepth = 14f, RoomHeight = 5.5f;
     private const float RailZ = 12.5f, RailHalf = 5f, EyeLow = 1.3f, EyeHigh = 3.3f;
 
     private sealed class Mark
     {
+        public string name;
+        public string[] starNames;
+        public float[] magnitudes;
         public Vector2[] shape;
         public Vector2Int[] strokes;
         public float along, height;      // the telescope point it fits from
         public float yaw, pitch;         // where it is seen from there
-        public bool swings;
     }
 
     private static readonly Mark[] Marks =
     {
-        new Mark   // a kite / arrow
+        // Recognisable figures, individually scaled and oriented to fit the observable field.
+        new Mark
         {
-            shape = new[] { new Vector2(0f, 1f), new Vector2(-0.6f, 0.1f), new Vector2(0.6f, 0.1f), new Vector2(0f, -0.2f), new Vector2(0f, -1f) },
-            strokes = new[] { new Vector2Int(0, 1), new Vector2Int(0, 2), new Vector2Int(1, 3), new Vector2Int(2, 3), new Vector2Int(3, 4) },
-            along = 0.2f, height = 0.25f, yaw = -22f, pitch = 12f,
+            name = "Cassiopeia",
+            starNames = new[] { "Caph", "Schedar", "Gamma Cassiopeiae", "Ruchbah", "Segin" },
+            magnitudes = new[] { 2.3f, 2.2f, 2.5f, 2.7f, 3.4f },
+            shape = new[] { new Vector2(-1f, 0.36f), new Vector2(-0.61f, -0.38f), new Vector2(-0.13f, 0.12f), new Vector2(0.46f, -0.30f), new Vector2(1f, 0.55f) },
+            strokes = new[] { new Vector2Int(0, 1), new Vector2Int(1, 2), new Vector2Int(2, 3), new Vector2Int(3, 4) },
+            along = 0.2f, height = 0.25f, yaw = -29f, pitch = 14f,
         },
-        new Mark   // a crown
+        new Mark
         {
-            shape = new[] { new Vector2(-1f, 0.6f), new Vector2(-0.5f, -0.4f), new Vector2(0f, 0.45f), new Vector2(0.5f, -0.4f), new Vector2(1f, 0.6f), new Vector2(0f, -0.9f) },
-            strokes = new[] { new Vector2Int(0, 1), new Vector2Int(1, 2), new Vector2Int(2, 3), new Vector2Int(3, 4), new Vector2Int(1, 5), new Vector2Int(3, 5) },
-            along = 0.78f, height = 0.7f, yaw = 20f, pitch = 22f,
+            name = "Cygnus",
+            starNames = new[] { "Deneb", "Sadr", "Albireo", "Fawaris", "Aljanah", "Zeta Cygni" },
+            magnitudes = new[] { 1.3f, 2.2f, 3.1f, 2.9f, 2.5f, 3.2f },
+            shape = new[] { new Vector2(-0.16f, 0.83f), new Vector2(0f, 0.31f), new Vector2(0.32f, -1f), new Vector2(-0.85f, 0.01f), new Vector2(0.67f, 0.43f), new Vector2(1f, 0.49f) },
+            strokes = new[] { new Vector2Int(0, 1), new Vector2Int(1, 2), new Vector2Int(3, 1), new Vector2Int(1, 4), new Vector2Int(4, 5) },
+            along = 0.78f, height = 0.7f, yaw = 29f, pitch = 20f,
         },
-        new Mark   // a five-pointed star (swings round)
+        new Mark
         {
-            shape = new[] { new Vector2(0f, 1f), new Vector2(0.95f, 0.31f), new Vector2(0.59f, -0.81f), new Vector2(-0.59f, -0.81f), new Vector2(-0.95f, 0.31f) },
-            strokes = new[] { new Vector2Int(0, 2), new Vector2Int(2, 4), new Vector2Int(4, 1), new Vector2Int(1, 3), new Vector2Int(3, 0) },
-            along = 0.45f, height = 0.45f, yaw = 2f, pitch = 34f, swings = true,
+            name = "Lyra",
+            starNames = new[] { "Vega", "Zeta Lyrae", "Delta Lyrae", "Sulafat", "Sheliak" },
+            magnitudes = new[] { 0.0f, 4.3f, 4.2f, 3.3f, 3.5f },
+            shape = new[] { new Vector2(-0.85f, 0.96f), new Vector2(-0.40f, 0.53f), new Vector2(0.34f, 0.34f), new Vector2(0.87f, -0.96f), new Vector2(0.11f, -0.74f) },
+            strokes = new[] { new Vector2Int(0, 1), new Vector2Int(1, 2), new Vector2Int(2, 3), new Vector2Int(3, 4), new Vector2Int(4, 1) },
+            along = 0.45f, height = 0.45f, yaw = 0f, pitch = 40f,
         },
     };
 
@@ -56,13 +59,37 @@ public static class SpaceObservatoryBuilder
         public Material floor, wall, dark, frame, rail, scope, vault, gold, lampOff, lampOn, starDim, starBright, stroke, seat, screen, stripe;
     }
 
-    [MenuItem("NaWaBa/우주 별자리 금고 만들기 (Stage_Observatory)")]
+    [MenuItem("NaWaBa/우주 궤도 관측소 만들기 (Stage_Observatory)")]
     private static void Build()
     {
         ClimbActorController actor = SpaceBuildKit.Begin<SpaceObservatoryStageController>("Stage_Observatory", StageTitle, RootName, DialogTitle);
         if (actor == null) return;
         SpaceObservatoryStageController stage = Object.FindFirstObjectByType<SpaceObservatoryStageController>();
-        var m = new Mats
+        var m = Materials();
+
+        GameObject root = ForestBuildKit.New(RootName, null);
+        root.transform.SetPositionAndRotation(actor.transform.position - actor.transform.forward * 1.2f,
+            Quaternion.Euler(0f, actor.transform.eulerAngles.y, 0f));
+        Transform t = root.transform;
+
+        Room(t, m);
+        Transform instrument = Telescope(t, m, out Transform railStart, out Transform railEnd);
+        SpaceTelescope telescope = Undo.AddComponent<SpaceTelescope>(instrument.gameObject);
+        var patterns = new StarPattern[Marks.Length];
+        for (int i = 0; i < Marks.Length; i++) patterns[i] = Constellation(t, i, Marks[i], railStart, railEnd, m);
+        Undo.RecordObject(telescope, ForestBuildKit.UndoName);
+        telescope.Configure(railStart, railEnd, telescope.transform.Find("Carriage"), telescope.transform.Find("Carriage/Mast"),
+            telescope.transform.Find("Tube"), EyeLow, EyeHigh, patterns);
+        EditorUtility.SetDirty(telescope);
+        SurveyDeck(t, stage, telescope, m);
+        SpaceBuildKit.SetFallBelow(actor, 10f);
+        SpaceBuildKit.Sky(actor.gameObject.scene, actor.transform.position, 31);
+
+        ForestBuildKit.Finish(root,
+            "궤도 관측소를 저장했습니다. 망원경으로 잡은 방위선 세 개가 성도에서 만나면 외벽 에어록이 열립니다.", DialogTitle);
+    }
+
+    private static Mats Materials() => new Mats
         {
             floor = SpaceBuildKit.Mat("StationFloor", new Color(0.42f, 0.44f, 0.5f)),
             wall = SpaceBuildKit.Mat("StationHull", new Color(0.82f, 0.84f, 0.88f)),
@@ -82,48 +109,85 @@ public static class SpaceObservatoryBuilder
             stripe = SpaceBuildKit.Mat("PowerStripe", new Color(1f, 0.85f, 0.1f)),
         };
 
-        GameObject root = ForestBuildKit.New(RootName, null);
-        root.transform.SetPositionAndRotation(actor.transform.position - actor.transform.forward * 1.2f,
-            Quaternion.Euler(0f, actor.transform.eulerAngles.y, 0f));
-        Transform t = root.transform;
-
-        Room(t, m);
-        SpaceTelescope telescope = Telescope(t, m, out Transform railStart, out Transform railEnd);
-        var patterns = new StarPattern[Marks.Length];
-        for (int i = 0; i < Marks.Length; i++) patterns[i] = Constellation(t, i, Marks[i], railStart, railEnd, m);
-        Undo.RecordObject(telescope, ForestBuildKit.UndoName);
-        telescope.Configure(railStart, railEnd, telescope.transform.Find("Carriage"), telescope.transform.Find("Carriage/Mast"),
-            telescope.transform.Find("Tube"), EyeLow, EyeHigh, patterns);
-        EditorUtility.SetDirty(telescope);
-        RuinDoor door = Vault(t, m, out Renderer[] lamps, out TreasureChestFx treasure);
-
+    private static void SurveyDeck(Transform t, SpaceObservatoryStageController stage, SpaceTelescope telescope, Mats m)
+    {
+        RuinDoor door = Airlock(t, m, out Renderer[] lamps, out Transform exit);
+        Transform table = ChartTable(t, m);
+        Vector3 fix = new Vector3(0.35f, 1.28f, 0.2f);
+        Vector3[] origins = {new Vector3(-1.5f, 1.28f, -1f), new Vector3(1.6f, 1.28f, -0.9f), new Vector3(-1.2f, 1.28f, 1.1f)};
+        var bearings = new GameObject[origins.Length];
+        for (int i = 0; i < origins.Length; i++)
+        {
+            Vector3 ray = fix - origins[i];
+            ForestBuildKit.Primitive(PrimitiveType.Sphere, "Reference Star", table, origins[i], Vector3.one * 0.13f, Quaternion.identity, m.seat);
+            bearings[i] = ForestBuildKit.Box("Bearing " + (i + 1), table, origins[i] + ray * 0.5f,
+                new Vector3(0.045f, 0.045f, ray.magnitude), m.stroke, false);
+            bearings[i].transform.localRotation = Quaternion.LookRotation(ray);
+            bearings[i].SetActive(false);
+        }
+        Transform contact = ForestBuildKit.New("Cargo Signal", t).transform;
+        // The last sight line leads beyond the stars to the same twin lights seen on the walk.
+        StarPattern last = telescope.Patterns[telescope.Patterns.Length - 1];
+        Vector3 direction = (last.Centre - last.ViewPoint).normalized;
+        Transform dome = ForestBuildKit.New("Cargo Dome", contact).transform;
+        dome.position = last.ViewPoint + direction * 85f + t.right * 9f - t.up * 4f;
+        ForestBuildKit.Primitive(PrimitiveType.Sphere, "Remote Hull", dome, Vector3.zero, Vector3.one * 8f, Quaternion.identity, m.frame);
+        SpaceBuildKit.CargoLights(dome, Vector3.up * 3.7f);
+        GameObject pin = ForestBuildKit.Primitive(PrimitiveType.Sphere, "Cargo Fix", contact, Vector3.zero,
+            Vector3.one * 0.24f, Quaternion.identity, m.lampOn);
+        pin.transform.position = table.TransformPoint(fix);
+        // Floor lights lead back from the rail to the now-open hatch.
+        for (int i = 0; i < 7; i++)
+            ForestBuildKit.Box("EVA Guide", contact, Vector3.Lerp(new Vector3(0f, 0.025f, 10.8f), new Vector3(3.7f, 0.025f, 6f), i / 6f),
+                new Vector3(0.28f, 0.035f, 0.16f), m.seat, false);
+        contact.gameObject.SetActive(false);
         var so = new SerializedObject(stage);
         so.FindProperty("telescope").objectReferenceValue = telescope;
         CityBuildKit.SetArray(so.FindProperty("lockLamps"), lamps);
+        CityBuildKit.SetArray(so.FindProperty("bearings"), bearings);
+        so.FindProperty("cargoContact").objectReferenceValue = contact.gameObject;
         so.FindProperty("lampOn").objectReferenceValue = m.lampOn;
         so.FindProperty("vaultDoor").objectReferenceValue = door;
-        so.FindProperty("treasure").objectReferenceValue = treasure;
+        so.FindProperty("exitPoint").objectReferenceValue = exit;
         so.ApplyModifiedProperties();
-        SpaceBuildKit.SetFallBelow(actor, 10f);
-        SpaceBuildKit.Sky(actor.gameObject.scene, actor.transform.position, 31);
-
-        ForestBuildKit.Finish(root,
-            "별자리 금고(관측실)를 만들고 씬을 저장했습니다.\n" + SpaceBuildKit.SceneFolder + "/Stage_Observatory.unity\n\n" +
-            "· 관측실 16×14 m: 가운데 금고(문에 문양 3개), 앞 큰 창, 창 옆 레일 위 망원경(높이 조절)\n" +
-            "· 망원경으로 걸어가면 들여다보기: A/D 레일 이동, W/S 높이, 점프 = 내리기\n" +
-            "· 창밖 별 무리 3개가 각각 한 지점에서만 문양으로 겹침(세 번째는 천천히 돎), 맞추면 문양 등이 켜짐\n" +
-            "· 셋 다 = 금고 문이 내려가고 보물상자 = 우주 지역 클리어\n" +
-            "· 난이도: 허용 각도 Space Star Tolerance (1.6/1.1/0.8°), 세 번째 회전 속도 Space Orbit Speed (0.7/0.85/1)", DialogTitle);
     }
 
     // ---------- the room ----------
 
-    private static void Room(Transform t, Mats m)
+    private static Transform ChartTable(Transform t, Mats m)
+    {
+        Transform table = ForestBuildKit.New("Navigation Chart", t).transform;
+        table.localPosition = new Vector3(-3.3f, 0f, 7.2f);
+        ForestBuildKit.Box("Chart Plinth", table, new Vector3(0f, 0.5f, 0f), new Vector3(2.7f, 1f, 2.1f), m.dark);
+        ForestBuildKit.Box("Chart Glass", table, new Vector3(0f, 1.03f, 0f), new Vector3(3.8f, 0.1f, 3f), m.frame, false);
+        return table;
+    }
+
+    // The closing shot of the gravity stage looks into the same room as the next scene.
+    internal static void BuildEntranceView(Transform frame, Vector3 doorway)
+    {
+        Transform deck = ForestBuildKit.New("Observation Deck Interior", frame).transform;
+        deck.localPosition = doorway;
+        var m = Materials();
+        Room(deck, m, true);
+        ChartTable(deck, m);
+        Transform scope = Telescope(deck, m, out _, out _);
+        scope.Find("Tube").localRotation = Quaternion.Euler(-16f, 0f, 0f);
+        deck.gameObject.SetActive(false);
+    }
+
+    private static void Room(Transform t, Mats m, bool openEntrance = false)
     {
         Transform room = ForestBuildKit.New("Room", t).transform;
         ForestBuildKit.Slab("Floor", room, -RoomHalfX, RoomHalfX, 0f, RoomDepth, -0.4f, 0f, m.floor);
         ForestBuildKit.Slab("Ceiling", room, -RoomHalfX, RoomHalfX, 0f, RoomDepth, RoomHeight, RoomHeight + 0.3f, m.dark, false);
-        ForestBuildKit.Slab("Wall (back)", room, -RoomHalfX, RoomHalfX, -0.3f, 0f, 0f, RoomHeight, m.wall);
+        if (openEntrance)
+        {
+            ForestBuildKit.Slab("Entry Left", room, -RoomHalfX, -1.9f, -0.3f, 0f, 0f, RoomHeight, m.wall);
+            ForestBuildKit.Slab("Entry Right", room, 1.9f, RoomHalfX, -0.3f, 0f, 0f, RoomHeight, m.wall);
+            ForestBuildKit.Slab("Entry Lintel", room, -1.9f, 1.9f, -0.3f, 0f, 3.9f, RoomHeight, m.wall);
+        }
+        else ForestBuildKit.Slab("Wall (back)", room, -RoomHalfX, RoomHalfX, -0.3f, 0f, 0f, RoomHeight, m.wall);
         for (int s = -1; s <= 1; s += 2)
             ForestBuildKit.Slab(s < 0 ? "Wall (left)" : "Wall (right)", room, s * RoomHalfX, s * (RoomHalfX + 0.3f), 0f, RoomDepth, 0f, RoomHeight, m.wall);
         // The window wall: a low sill, a top band and slim mullions; glass is open (stars show), an
@@ -134,8 +198,11 @@ public static class SpaceObservatoryBuilder
             ForestBuildKit.Box("Mullion", room, new Vector3(x, 2.7f, RoomDepth + 0.15f), new Vector3(0.12f, 4.2f, 0.12f), m.frame, false);
         CityBuildKit.Solid(room, "Window (invisible)", new Vector3(0f, 2.7f, RoomDepth + 0.15f), new Vector3(RoomHalfX * 2f, 4.2f, 0.3f));
         // The hatch the player came in by.
-        ForestBuildKit.Box("Hatch", room, new Vector3(0f, 1.1f, 0.02f), new Vector3(1.6f, 2.2f, 0.06f), m.dark, false);
-        SpaceBuildKit.NoShadow(ForestBuildKit.Box("Hatch Rim", room, new Vector3(0f, 2.25f, 0.04f), new Vector3(1.8f, 0.1f, 0.06f), m.stripe, false));
+        if (!openEntrance)
+        {
+            ForestBuildKit.Box("Hatch", room, new Vector3(0f, 1.1f, 0.02f), new Vector3(1.6f, 2.2f, 0.06f), m.dark, false);
+            SpaceBuildKit.NoShadow(ForestBuildKit.Box("Hatch Rim", room, new Vector3(0f, 2.25f, 0.04f), new Vector3(1.8f, 0.1f, 0.06f), m.stripe, false));
+        }
         // Desks with screens along the sides.
         for (int s = -1; s <= 1; s += 2)
             for (int k = 0; k < 2; k++)
@@ -155,7 +222,7 @@ public static class SpaceObservatoryBuilder
 
     // ---------- the telescope ----------
 
-    private static SpaceTelescope Telescope(Transform t, Mats m, out Transform railStart, out Transform railEnd)
+    private static Transform Telescope(Transform t, Mats m, out Transform railStart, out Transform railEnd)
     {
         Transform scope = ForestBuildKit.New("Telescope", t).transform;
         railStart = ForestBuildKit.New("Rail Start", scope).transform;
@@ -183,8 +250,7 @@ public static class SpaceObservatoryBuilder
         ForestBuildKit.Primitive(PrimitiveType.Cylinder, "Tube Ring", tube, new Vector3(0f, 0f, 1.55f), new Vector3(0.4f, 0.06f, 0.4f),
             Quaternion.Euler(90f, 0f, 0f), m.rail);
 
-        SpaceTelescope telescope = Undo.AddComponent<SpaceTelescope>(scope.gameObject);
-        return telescope;
+        return scope;
     }
 
     private static Vector3 EyeAt(Transform railStart, Transform railEnd, Transform t, float along, float height) =>
@@ -196,7 +262,7 @@ public static class SpaceObservatoryBuilder
 
     private static StarPattern Constellation(Transform t, int index, Mark mark, Transform railStart, Transform railEnd, Mats m)
     {
-        Transform group = ForestBuildKit.New("Constellation " + (index + 1), t).transform;
+        Transform group = ForestBuildKit.New(mark.name, t).transform;
         Vector3 eye = EyeAt(railStart, railEnd, t, mark.along, mark.height);
         Transform viewMark = ForestBuildKit.New("View Point", group).transform;
         viewMark.localPosition = eye;
@@ -213,7 +279,7 @@ public static class SpaceObservatoryBuilder
             Vector3 onPlane = forward * Distance + (right * mark.shape[i].x + up * mark.shape[i].y) * Size;
             float depth = Depths[(i + index * 2) % Depths.Length];
             Vector3 at = onPlane * depth;
-            GameObject star = ForestBuildKit.Primitive(PrimitiveType.Sphere, "Star " + (i + 1), pivot, at, Vector3.one * 0.55f * depth,
+            GameObject star = ForestBuildKit.Primitive(PrimitiveType.Sphere, mark.starNames[i], pivot, at, Vector3.one * 0.55f * depth,
                 Quaternion.identity, m.starDim);
             SpaceBuildKit.NoShadow(star);
             stars[i] = star.transform;
@@ -228,24 +294,33 @@ public static class SpaceObservatoryBuilder
                 new Vector3(thick, (b - a).magnitude * 0.5f, thick), Quaternion.FromToRotation(Vector3.up, b - a), m.stroke);
             SpaceBuildKit.NoShadow(line);
         }
-        if (mark.swings)
-        {
-            SpaceDrifter d = Undo.AddComponent<SpaceDrifter>(pivot.gameObject);
-            d.Configure(SpaceDrifter.Mode.Swing, Vector3.zero, forward, 32f, 14f, 0.37f);
-            EditorUtility.SetDirty(d);
-        }
         StarPattern p = Undo.AddComponent<StarPattern>(group.gameObject);
-        p.Configure(viewMark, pivot, stars, renderers, strokes, mark.shape, mark.strokes, m.starDim, m.starBright);
+        p.Configure(viewMark, pivot, stars, renderers, strokes, mark.shape, mark.strokes, mark.magnitudes, m.starDim, m.starBright);
         EditorUtility.SetDirty(p);
         return p;
     }
 
+    private static void DrawPlate(Transform plate, Mark mark, Mats m)
+    {
+        foreach (Vector2Int s in mark.strokes)
+        {
+            Vector3 a = mark.shape[s.x] * 0.28f, b = mark.shape[s.y] * 0.28f;
+            GameObject line = ForestBuildKit.Box("Mark Stroke", plate, (a + b) * 0.5f + new Vector3(0f, 0f, -0.02f),
+                new Vector3(0.02f, (b - a).magnitude, 0.01f), m.gold, false);
+            line.transform.localRotation = Quaternion.FromToRotation(Vector3.up, b - a);
+        }
+        foreach (Vector2 s in mark.shape)
+            ForestBuildKit.Primitive(PrimitiveType.Sphere, "Mark Dot", plate, new Vector3(s.x * 0.28f, s.y * 0.28f, -0.03f),
+                Vector3.one * 0.06f, Quaternion.identity, m.gold);
+    }
+
     // ---------- the vault ----------
 
-    private static RuinDoor Vault(Transform t, Mats m, out Renderer[] lamps, out TreasureChestFx treasure)
+    private static RuinDoor Airlock(Transform t, Mats m, out Renderer[] lamps, out Transform exit)
     {
-        Transform vault = ForestBuildKit.New("Vault", t).transform;
-        vault.localPosition = new Vector3(0f, 0f, 6f);
+        Transform vault = ForestBuildKit.New("EVA Airlock", t).transform;
+        vault.localPosition = new Vector3(5.25f, 0f, 6f);
+        vault.localRotation = Quaternion.Euler(0f, 90f, 0f);
         const float Half = 1.6f, H = 2.8f, T = 0.3f;
         ForestBuildKit.Slab("Vault Back", vault, -Half, Half, Half - T, Half, 0f, H, m.vault);
         for (int s = -1; s <= 1; s += 2)
@@ -265,17 +340,7 @@ public static class SpaceObservatoryBuilder
             Transform plate = ForestBuildKit.New("Mark " + (i + 1), door).transform;
             plate.localPosition = new Vector3(x, 1.25f, -0.16f);
             ForestBuildKit.Box("Mark Plate", plate, Vector3.zero, new Vector3(0.72f, 0.72f, 0.03f), m.dark, false);
-            Mark mark = Marks[i];
-            foreach (Vector2Int s in mark.strokes)
-            {
-                Vector3 a = mark.shape[s.x] * 0.28f, b = mark.shape[s.y] * 0.28f;
-                GameObject line = ForestBuildKit.Box("Mark Stroke", plate, (a + b) * 0.5f + new Vector3(0f, 0f, -0.02f),
-                    new Vector3(0.02f, (b - a).magnitude, 0.01f), m.gold, false);
-                line.transform.localRotation = Quaternion.FromToRotation(Vector3.up, b - a);
-            }
-            foreach (Vector2 s in mark.shape)
-                ForestBuildKit.Primitive(PrimitiveType.Sphere, "Mark Dot", plate, new Vector3(s.x * 0.28f, s.y * 0.28f, -0.03f),
-                    Vector3.one * 0.06f, Quaternion.identity, m.gold);
+            DrawPlate(plate, Marks[i], m);
             GameObject lamp = ForestBuildKit.Primitive(PrimitiveType.Sphere, "Mark Lamp", door, new Vector3(x, 1.85f, -0.17f),
                 Vector3.one * 0.14f, Quaternion.identity, m.lampOff);
             lamps[i] = lamp.GetComponent<Renderer>();
@@ -284,8 +349,10 @@ public static class SpaceObservatoryBuilder
         ruin.Configure(H + 0.1f, 2.2f, false);
         EditorUtility.SetDirty(ruin);
 
-        ForestBuildKit.Box("Treasure Pedestal", vault, new Vector3(0f, 0.12f, 0.3f), new Vector3(1.4f, 0.24f, 1.2f), m.gold);
-        treasure = SpaceBuildKit.Treasure(vault, new Vector3(0f, 0.24f, 0.3f), 180f);
+        exit = ForestBuildKit.New("EVA Threshold", vault).transform;
+        exit.localPosition = new Vector3(0f, 0.35f, 0.4f);
+        ForestBuildKit.Primitive(PrimitiveType.Cylinder, "Hatch Rim", vault, new Vector3(0f, 0.025f, 0.25f),
+            new Vector3(1.7f, 0.02f, 1.7f), Quaternion.identity, m.seat);
         return ruin;
     }
 }

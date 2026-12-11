@@ -58,7 +58,9 @@ public class RuinDoor : MonoBehaviour
         }
         if (t >= 1f || opening) return;
         opening = true;
-        NaWaBaAudio.PlayAt(NaWaBaSfx.DoorStone, transform.position);
+        if (NaWaBaStageList.Instance?.RegionOf(gameObject.scene.name) == 4)
+            NaWaBaAudio.PlaySpaceDoor(true, transform.position);
+        else NaWaBaAudio.PlayAt(NaWaBaSfx.DoorStone, transform.position);
     }
 
     public void Close()

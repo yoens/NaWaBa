@@ -12,6 +12,9 @@ public class TrapSpikes : MonoBehaviour
     [SerializeField] private float peek = 0.1f;           // metres showing during the warning
     [SerializeField] private Transform spikes;
     [SerializeField] private TrapHazard hazard;
+    [SerializeField] private Renderer warningInlays;
+
+    public void SetWarningInlays(Renderer inlays) => warningInlays = inlays;
 
     public void Configure(float startPhase, Transform movingPart, TrapHazard deadlyPart)
     {
@@ -38,5 +41,6 @@ public class TrapSpikes : MonoBehaviour
         }
         if (spikes != null) spikes.localPosition = new Vector3(0f, y, 0f);
         if (hazard != null) hazard.Armed = armed;
+        if (warningInlays != null) warningInlays.enabled = t >= downTime;
     }
 }

@@ -15,7 +15,7 @@ public static class KeepBuilder
     private const string RootName = "Keep (built)";
     private const string LayoutPath = "Assets/Data/KeepLayout_Default.asset";
     private const string Undoing = "Build Keep";
-    private const string Floors = ".SECAWPR";
+    private const string Floors = ".SECAWPRM";
 
     [MenuItem("NaWaBa/성 내부 만들기 (Stage_Keep)")]
     private static void Build()
@@ -146,6 +146,8 @@ public static class KeepBuilder
 
         // One box per cell leaves seams the player's box collider snags on; merge them.
         KeepCollisionMerger.Merge(root.transform);
+        KeepInteriorArt.Apply(root.transform);
+        KeepInteriorArt.AddCorridorDetails(root.transform, rows, start, cell);
 
         Undo.CollapseUndoOperations(group);
         EditorSceneManager.MarkSceneDirty(scene);
@@ -192,7 +194,7 @@ public static class KeepBuilder
         BoxCollider box = blade.AddComponent<BoxCollider>();
         box.size = new Vector3(0.95f, 6f, 0.95f);
         blade.AddComponent<TrapHazard>();
-        Undo.AddComponent<TrapPendulum>(pivot).Configure(55f, 2.6f, phase);
+        Undo.AddComponent<TrapPendulum>(pivot).Configure(KeepInteriorArt.AxeSwing(cell), 2.6f, phase);
     }
 
     private static void Saw(Transform parent, Vector3 p, float yaw, float cell, float phase, Material mark)
@@ -369,6 +371,13 @@ public static class KeepBuilder
             }
         }
         if (starts != 1 || exits != 1) { problem = "S(시작)와 E(출구)가 각각 하나씩 있어야 합니다."; return false; }
+        foreach (var (a, b) in KeepLayout.Partitions(rows))
+        {
+            if (b.y < rows.Length && b.x < rows[0].Length &&
+                rows[a.y][a.x] != '#' && rows[b.y][b.x] != '#') continue;
+            problem = "M에서 동쪽·남쪽으로 이어지는 미로 칸막이는 바닥 안에 있어야 합니다.";
+            return false;
+        }
         return true;
     }
 
@@ -377,6 +386,7 @@ public static class KeepBuilder
     {
         var distance = new Dictionary<Vector2Int, int> { [exit] = 0 };
         var queue = new Queue<Vector2Int>();
+        var partitions = new HashSet<(Vector2Int, Vector2Int)>(KeepLayout.Partitions(rows));
         queue.Enqueue(exit);
         Vector2Int[] steps = { Vector2Int.left, Vector2Int.right, Vector2Int.up, Vector2Int.down };
         while (queue.Count > 0)
@@ -385,6 +395,7 @@ public static class KeepBuilder
             foreach (Vector2Int step in steps)
             {
                 Vector2Int next = at + step;
+                if (partitions.Contains((at, next)) || partitions.Contains((next, at))) continue;
                 if (next.y < 0 || next.y >= rows.Length || next.x < 0 || next.x >= rows[0].Length) continue;
                 if (Floors.IndexOf(rows[next.y][next.x]) < 0 || distance.ContainsKey(next)) continue;
                 distance[next] = distance[at] + 1;

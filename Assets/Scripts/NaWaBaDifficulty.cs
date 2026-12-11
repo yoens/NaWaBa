@@ -118,13 +118,13 @@ public class NaWaBaDifficulty : ScriptableObject
     [Tooltip("Speed of the drifting rocks, satellites and meteors (1 = as built).")]
     [SerializeField, Range(0.3f, 2f)] private float spaceDebrisSpeed = 1f;
 
-    [Header("우주 3 · 우주 유영")]
+    [Header("우주 4 · 우주 유영")]
     [Tooltip("Seconds of air between airlock lights (refilled at each).")]
-    [SerializeField, Range(20f, 200f)] private float spaceOxygen = 70f;
+    [SerializeField, Range(20f, 200f)] private float spaceOxygen = 63f;
     [Tooltip("The fastest push (m/s) the hands can still catch a handhold at.")]
     [SerializeField, Range(3f, 12f)] private float spaceCatchSpeed = 7.5f;
 
-    [Header("우주 4 · 별자리 금고")]
+    [Header("우주 3 · 궤도 관측소")]
     [Tooltip("Degrees every star may be off its place in the mark (smaller = the telescope must be closer).")]
     [SerializeField, Range(0.3f, 4f)] private float spaceStarTolerance = 1.1f;
     [Tooltip("How fast the last mark swings round (1 = as built).")]

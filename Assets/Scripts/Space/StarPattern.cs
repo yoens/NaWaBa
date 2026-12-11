@@ -1,11 +1,6 @@
 using UnityEngine;
 
-// One constellation of the observatory vault (우주 4 별자리 금고): glowing stars outside the window at
-// very different distances that line up into the vault's mark only when seen from one point
-// (viewMark). The stars hang under "pivot" (at viewMark); a swinging pattern turns round the line
-// of sight (SpaceDrifter on the pivot), so even from the right point it only fits for a moment.
-// Error(eye) = the largest angle between where a star is seen from the eye and where it belongs.
-// Lines between the stars (the mark's strokes) show once solved.
+// A surveyed star stays lit; a stroke appears when both endpoints are recorded.
 public class StarPattern : MonoBehaviour
 {
     [SerializeField] private Transform viewMark;
@@ -18,37 +13,77 @@ public class StarPattern : MonoBehaviour
     [SerializeField] private Renderer[] starRenderers = new Renderer[0];
     [SerializeField] private Material dim, bright;
 
-    private Vector3[] restDirs;
-    private bool shown = true, solved;
+    [SerializeField] private float[] magnitudes;
+    public float Magnitude(int index) => magnitudes != null && index < magnitudes.Length ? magnitudes[index] : 2.5f;
 
-    public Vector2[] Shape => shape;
+    private Vector3[] sizes;
+    private float[] foundAt;
+    public int FoundMask { get; private set; }
+    public int FoundCount { get; private set; }
+    public bool Complete => StarCount > 0 && FoundCount == StarCount;
     public Vector2Int[] Strokes => strokes;
-    public bool Solved => solved;
+    public bool Found(int index) => (FoundMask & (1 << index)) != 0;
+    public Vector3 StarPosition(int index) => stars[index].position;
+    public float Flash(int index) => Found(index) ? Mathf.Clamp01(1f - (TrapClock.Time - foundAt[index]) / 0.95f) : 0f;
+    public int StarCount => stars.Length;
     public Vector3 ViewPoint => viewMark != null ? viewMark.position : transform.position;
 
     public void Configure(Transform mark, Transform turn, Transform[] starObjects, Renderer[] renderers, GameObject strokeObjects,
-        Vector2[] picture, Vector2Int[] pictureStrokes, Material dimMat, Material brightMat)
+        Vector2[] picture, Vector2Int[] pictureStrokes, float[] visualMagnitudes, Material dimMat, Material brightMat)
     {
         viewMark = mark;
         pivot = turn;
         stars = starObjects;
         starRenderers = renderers;
         lines = strokeObjects;
+        magnitudes = visualMagnitudes;
         shape = picture;
         strokes = pictureStrokes;
         dim = dimMat;
         bright = brightMat;
     }
 
-    private void Awake() => Rest();
-
-    private void Rest()
+    public void Prepare(Vector3 eye)
     {
-        if (restDirs != null) return;
-        restDirs = new Vector3[stars.Length];
-        Vector3 eye = ViewPoint;
-        for (int i = 0; i < stars.Length; i++) restDirs[i] = (stars[i].position - eye).normalized;
-        if (lines != null) lines.SetActive(false);
+        if (sizes != null) return;
+        // Legacy scenes carry a rotating mount. Survey coordinates are fixed on the sky.
+        var drift = pivot.GetComponent<SpaceDrifter>();
+        if (drift != null) drift.enabled = false;
+        pivot.position = eye;
+        sizes = new Vector3[StarCount];
+        foundAt = new float[StarCount];
+        for (int i = 0; i < StarCount; i++) sizes[i] = stars[i].localScale;
+        lines.SetActive(true);
+        SetMask(0, false);
+    }
+
+    public void SetLensView(bool active)
+    {
+        foreach (Renderer star in starRenderers) star.forceRenderingOff = active;
+    }
+
+    public void SetMask(int mask, bool flash)
+    {
+        int previous = FoundMask;
+        FoundMask = mask;
+        FoundCount = 0;
+        for (int i = 0; i < StarCount; i++)
+        {
+            bool found = Found(i);
+            if (found) FoundCount++;
+            if (found && (previous & (1 << i)) == 0)
+                foundAt[i] = flash ? TrapClock.Time : float.NegativeInfinity;
+            starRenderers[i].sharedMaterial = found ? bright : dim;
+        }
+        for (int i = 0; i < strokes.Length; i++)
+            lines.transform.GetChild(i).gameObject.SetActive(Found(strokes[i].x) && Found(strokes[i].y));
+    }
+
+    private void LateUpdate()
+    {
+        if (sizes == null || FoundMask == 0) return;
+        for (int i = 0; i < StarCount; i++)
+            if (Found(i)) stars[i].localScale = sizes[i] * (1.15f + 0.12f * Mathf.Sin(TrapClock.Time * 4f + i) + 1.4f * Flash(i));
     }
 
     public Vector3 Centre
@@ -62,30 +97,4 @@ public class StarPattern : MonoBehaviour
         }
     }
 
-    public float Error(Vector3 eye)
-    {
-        Rest();
-        float worst = 0f;
-        for (int i = 0; i < stars.Length; i++)
-            worst = Mathf.Max(worst, Vector3.Angle(stars[i].position - eye, restDirs[i]));
-        return worst;
-    }
-
-    // Current (dim, waiting), solved (bright with its strokes) or hidden (not yet).
-    public void Show(bool visible, bool done)
-    {
-        Rest();
-        if (shown != visible)
-        {
-            shown = visible;
-            if (pivot != null) pivot.gameObject.SetActive(visible);
-        }
-        solved = done;
-        if (lines != null && lines.activeSelf != done) lines.SetActive(done);
-        foreach (Renderer r in starRenderers)
-        {
-            Material want = done ? bright : dim;
-            if (r != null && want != null && r.sharedMaterial != want) r.sharedMaterial = want;
-        }
-    }
 }

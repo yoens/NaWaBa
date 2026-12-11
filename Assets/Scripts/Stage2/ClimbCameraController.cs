@@ -7,6 +7,10 @@ public class ClimbCameraController : MonoBehaviour
     [SerializeField] private Transform target;
     [SerializeField] private InputRouter inputRouter;
     [SerializeField] private LayerMask obstacleMask;
+    [Tooltip("Radius of the ball that keeps the camera off obstacles (m). The keep uses a wider one so " +
+             "the lens stays clear of the dressed wall faces, which have no colliders.")]
+    [SerializeField] private float collisionRadius = 0.2f;
+    private static readonly RaycastHit[] obstacleHits = new RaycastHit[16];
 
     [SerializeField] private float targetHeight = 1f;
     [SerializeField] private float distance = 5f;
@@ -27,6 +31,7 @@ public class ClimbCameraController : MonoBehaviour
     private float yaw;
     private Camera lens;
     internal GravityRoom ClosedGravityRoom { get; set; }
+    internal Vector3 FollowPivot => target.position + Vector3.up * targetHeight;
 
     // The camera's turn: a game player's PC sends its own, the host shows the same direction (so the
     // web guests' picture and the host's camera-relative steering match the runner).
@@ -184,24 +189,25 @@ public class ClimbCameraController : MonoBehaviour
     // Where the follow camera wants to be this frame (the intro camera ends here).
     public void GetFollowPose(out Vector3 position, out Quaternion cameraRotation)
     {
-        Vector3 pivot =
-            target.position + Vector3.up * targetHeight;
+        Vector3 pivot = FollowPivot;
 
         Quaternion rotation = Quaternion.Euler(pitch, yaw, 0f);
         Vector3 backward = rotation * Vector3.back;
 
         float actualDistance = distance;
 
-        if (Physics.SphereCast(
-            pivot,
-            0.2f,
-            backward,
-            out RaycastHit hit,
-            distance,
-            obstacleMask,
-            QueryTriggerInteraction.Ignore))
+        // The followed character's own colliders never pull the camera in (the keep's mask also
+        // takes the Default layer, where its walls and the player are). Hits the ball already
+        // overlaps at the start report distance 0 and are skipped, as Physics.SphereCast does.
+        int count = Physics.SphereCastNonAlloc(pivot, collisionRadius, backward, obstacleHits, distance,
+            obstacleMask, QueryTriggerInteraction.Ignore);
+        for (int i = 0; i < count; i++)
         {
-            actualDistance = Mathf.Max(0.05f, hit.distance - 0.05f);
+            RaycastHit hit = obstacleHits[i];
+            if (hit.distance <= 0f) continue;
+            Transform other = hit.collider.transform;
+            if (other == target || other.IsChildOf(target) || target.IsChildOf(other)) continue;
+            actualDistance = Mathf.Min(actualDistance, Mathf.Max(0.05f, hit.distance - 0.05f));
         }
 
         position = pivot + backward * actualDistance;

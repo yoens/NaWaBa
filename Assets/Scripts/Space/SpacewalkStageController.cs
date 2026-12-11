@@ -1,11 +1,9 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Region 5 (우주, code region 4), game 3: the space walk (사용자 기획 2026-12-08, "다음 손잡이까지
-// 건너가기"). The way inside to the observatory is blocked: out of the airlock and along the
-// station's outer wall, from handhold to handhold, to the observatory hatch.
+// The last space game follows the plotted signal from the EVA airlock to the cargo dome.
 // Decided with the user (2026-12-08), kept apart from the vine canyon: no gravity - a push flies in a
-// straight line and can not be steered. Turning the view picks the handhold (the nearest one in that
+// straight line until a single thruster burn. Turning the view picks the handhold (the nearest one in that
 // direction, shown with a line of dots and a ring); jump starts the push (the power swings up and
 // down on the dots), jump again lets go. Too hard and the hands slip off the handhold; a spinning
 // panel or an antenna in the way knocks the walker off. Either way the safety line pulls them back
@@ -13,7 +11,7 @@ using UnityEngine;
 // airlock lights (checkpoints); out of air = back to the last one.
 // The host moves the walker (runner_state free = false); the dots, ring and safety line show on every
 // PC (SpacewalkLook, SpacewalkVisualSync). Control can change hands at any time.
-// Difficulty (proposal): air per stretch (spaceOxygen Easy 90 / Normal 70 / Hard 50 s) and the
+// Difficulty: air per stretch (spaceOxygen Easy 81 / Normal 63 / Hard 45 s) and the
 // fastest catch (spaceCatchSpeed 8.5 / 7.5 / 6.5 m/s).
 [DefaultExecutionOrder(-100)]
 public class SpacewalkStageController : ForestStageBase
@@ -21,6 +19,11 @@ public class SpacewalkStageController : ForestStageBase
     [Header("Map (set by the builder)")]
     [SerializeField] private SpaceHandhold[] holds = new SpaceHandhold[0];
     [SerializeField] private SpacewalkLook look;
+
+    [SerializeField] private TreasureChestFx cargo;
+    private float recoveryLeft = -1f;
+    private string recoveryNote;
+    internal TreasureChestFx Cargo => cargo;
 
     [Header("Push")]
     [SerializeField] private float reach = 13f;
@@ -33,7 +36,7 @@ public class SpacewalkStageController : ForestStageBase
     [SerializeField] private float bodyRadius = 0.45f;
 
     [Header("Rules")]
-    [SerializeField, Range(20f, 200f)] private float oxygen = 70f;
+    [SerializeField, Range(20f, 200f)] private float oxygen = 63f;
     [SerializeField, Range(3f, 12f)] private float catchSpeed = 7.5f;
 
     private enum Mode { Holding, Charging, Flying, Slipping, Reeling }
@@ -41,6 +44,14 @@ public class SpacewalkStageController : ForestStageBase
     private Mode mode = Mode.Holding;
     private int at, target = -1, checkpointHold;
     private float chargeT, speed, air, slipLeft;
+    private enum Burn { Ready, Braking, Diverted }
+    private Burn burn;
+    private float launchSpeed, brakeTime;
+    private int divertTarget = -1;
+    // Timing window width is proportional to the square of the allowed touchdown speed.
+    private float LandingSpeed => 0.92f * Mathf.Min(catchSpeed, launchSpeed * 0.8f);
+    private float BrakeWindowEnd => brakeTime * 0.5f;
+    private float BrakeWindowStart => BrakeWindowEnd * (1f - Mathf.Pow(LandingSpeed / launchSpeed, 2f));
     private Vector3 position, direction;
     private int slips, knocks;
     private Transform launchHatch;
@@ -61,7 +72,7 @@ public class SpacewalkStageController : ForestStageBase
         return launchHatch;
     }
 
-    internal void ShowLaunchHatch(float open)
+    internal void ShowLaunchHatch(float open, bool audible = true)
     {
         if (LaunchHatch() == null) return;
         if (open > 0f && aperture == null)
@@ -73,39 +84,32 @@ public class SpacewalkStageController : ForestStageBase
             shade.SetColor("_BaseColor", new Color(0.018f, 0.024f, 0.035f));
             aperture.GetComponent<Renderer>().SetPropertyBlock(shade);
         }
+        if (audible && HatchOpen == 1f && open < 1f) NaWaBaAudio.PlaySpaceDoor(false, launchHatch.parent.TransformPoint(lidClosed));
         HatchOpen = Mathf.Clamp01(open);
         launchHatch.localPosition = lidClosed + new Vector3(1.8f, 0.12f, 0f) * HatchOpen;
     }
 
     protected override string StageId => "spacewalk";
-    protected override string StageTitle => "우주 3 · 우주 유영";
+    protected override string StageTitle => "우주 4 · 우주 유영";
     protected override string Controls => "move,jump,look";
     protected override string ChapterSubtitle => "정거장 바깥벽";
-    protected override string ChapterStory => "에어록 밖은 끝없이 조용하다. 손잡이들이 관측실 쪽으로 띄엄띄엄 이어져 있다.";
-    protected override string ContinueCaption => "관측실 해치가 열렸다 — 안에서 무언가 빛난다";
-    protected override string Hint => "TURN THE VIEW: PICK A HANDHOLD  ·  JUMP: START THE PUSH  ·  JUMP AGAIN: LET GO";
+    protected override string ChapterStory => "정거장 옆구리의 창마다 푸른빛이 어른거린다. 선체 끝에서 소행성 띠가 휘어지고, 바위 너머로 화물 돔의 쌍등이 빛난다.";
+    protected override string ContinueCaption => "";
+    protected override string RegionClearText => "화물 돔에서 우주의 보물을 회수했다!";
+    protected override string Hint => recoveryLeft >= 0f ? "" : mode == Mode.Flying
+        ? "JUMP: BRAKE  ·  LEFT/RIGHT + JUMP: DIVERT TO MARKED HOLD"
+        : "TURN THE VIEW: PICK A HANDHOLD  ·  JUMP: START THE PUSH  ·  JUMP AGAIN: LET GO";
     protected override bool HoldActor => true;
 
     private float Power => Mathf.PingPong(chargeT / chargeRise, 1f);
     private float PushSpeed => Mathf.Lerp(minPush, maxPush, Power);
 
-    protected override string PlayingStatus
-    {
-        get
-        {
-            if (emerging) return Loc.T("EVA · EXITING THE AIRLOCK");
-            string text = Loc.F("AIR {0}%", Mathf.CeilToInt(100f * air / oxygen));
-            if (mode != Mode.Charging) return text;
-            // The power bar with the fastest safe catch marked ("!").
-            const int Cells = 14;
-            int fill = Mathf.RoundToInt(Power * Cells);
-            int safe = Mathf.Clamp(Mathf.RoundToInt((catchSpeed - minPush) / (maxPush - minPush) * Cells), 0, Cells);
-            var bar = new System.Text.StringBuilder("[");
-            for (int i = 1; i <= Cells; i++) bar.Append(i == safe ? '!' : i <= fill ? '#' : '-');
-            bar.Append(']');
-            return text + "  ·  " + Loc.T("PUSH") + " " + bar;
-        }
-    }
+    protected override string PlayingStatus => recoveryLeft >= 0f ? Loc.T("CARGO RECOVERED") : emerging ? Loc.T("EVA · EXITING THE AIRLOCK")
+        : look != null && look.PodAnchor >= 0 && !look.IsPod(holds[at])
+        ? Loc.F("AIR {0}% · OXYGEN POD ONLINE", Mathf.CeilToInt(100f * air / oxygen))
+        : Loc.F("AIR {0}%", Mathf.CeilToInt(100f * air / oxygen));
+
+    protected override void DrawGameGUI() => look?.DrawPushGauge();
 
     protected override void ApplyDifficulty(NaWaBaDifficulty difficulty)
     {
@@ -115,6 +119,7 @@ public class SpacewalkStageController : ForestStageBase
 
     protected override bool Setup()
     {
+        if (look != null) holds = look.AddRelayRoute(holds);
         if (holds.Length < 2 || System.Array.IndexOf(holds, null) >= 0)
         {
             Debug.LogError("SpacewalkStageController: 손잡이가 없습니다. 'NaWaBa > 우주 유영 만들기 (Stage_Spacewalk)'를 실행하세요.", this);
@@ -126,7 +131,7 @@ public class SpacewalkStageController : ForestStageBase
         at = 0;
         checkpointHold = 0;
         position = holds[0].BodyPoint;
-        emerging = StageSceneLoader.ContinuingFrom == "Stage_Gravity" && LaunchHatch() != null;
+        emerging = StageSceneLoader.ContinuingFrom == "Stage_Observatory" && LaunchHatch() != null;
         arrivalTime = 0f;
         return true;
     }
@@ -180,7 +185,21 @@ public class SpacewalkStageController : ForestStageBase
         look.Origin = at;
         look.Target = mode == Mode.Holding || mode == Mode.Charging ? target : -1;
         look.Charge = mode == Mode.Charging ? Power : -1f;
+        look.SafeLimit = Mathf.InverseLerp(minPush, maxPush, catchSpeed);
+        look.TooFast = mode == Mode.Charging && PushSpeed > catchSpeed;
         look.Flying = mode == Mode.Flying || mode == Mode.Slipping || mode == Mode.Reeling;
+        look.Approach = mode != Mode.Flying ? SpacewalkLook.ApproachMode.None :
+            burn == Burn.Braking ? SpacewalkLook.ApproachMode.Braking :
+            burn == Burn.Diverted ? SpacewalkLook.ApproachMode.Coasting :
+            divertTarget >= 0 ? SpacewalkLook.ApproachMode.Divert : SpacewalkLook.ApproachMode.Ready;
+        if (mode == Mode.Flying)
+        {
+            look.Target = divertTarget >= 0 ? divertTarget : target;
+            look.MetresLeft = Vector3.Distance(position, holds[target].BodyPoint);
+            look.FlightSpeed = speed;
+            look.WindowStart = BrakeWindowStart;
+            look.WindowEnd = BrakeWindowEnd;
+        }
     }
 
     protected override void Tick(float dt)
@@ -192,6 +211,12 @@ public class SpacewalkStageController : ForestStageBase
         }
         TrapClock.Delta = dt;
         TrapClock.Time += dt;
+        if (recoveryLeft >= 0f)
+        {
+            recoveryLeft -= dt;
+            if (recoveryLeft <= 0f) Clear(recoveryNote);
+            return;
+        }
         bool jump = PlayerCanAct && inputRouter.ConsumeJump();
 
         air -= dt;
@@ -204,6 +229,8 @@ public class SpacewalkStageController : ForestStageBase
         switch (mode)
         {
             case Mode.Holding:
+                if (look != null && air <= oxygen * 0.3f && !look.IsPod(holds[at]))
+                    look.ShowPod(at);
                 target = PickTarget();
                 Place(holds[at].BodyPoint, target >= 0 ? FacingTo(holds[target].BodyPoint) : actor.transform.rotation, Vector3.zero);
                 if (jump && target >= 0)
@@ -218,6 +245,12 @@ public class SpacewalkStageController : ForestStageBase
                 if (jump) LetGo();
                 break;
             case Mode.Flying:
+                if (burn == Burn.Ready)
+                {
+                    float steer = PlayerCanAct ? inputRouter.ReadMove().x : 0f;
+                    divertTarget = Mathf.Abs(steer) > 0.5f ? PickDiversion(steer) : -1;
+                    if (jump) FireThruster();
+                }
                 Fly(dt);
                 break;
             case Mode.Slipping:
@@ -244,7 +277,7 @@ public class SpacewalkStageController : ForestStageBase
         float bestScore = aimCone;
         for (int i = 0; i < holds.Length; i++)
         {
-            if (i == at) continue;
+            if (i == at || !holds[i].gameObject.activeInHierarchy) continue;
             Vector3 d = holds[i].BodyPoint - from;
             if (d.magnitude > reach) continue;
             var flat = new Vector3(d.x, 0f, d.z);
@@ -261,23 +294,68 @@ public class SpacewalkStageController : ForestStageBase
 
     private void LetGo()
     {
-        speed = PushSpeed;
+        launchSpeed = speed = PushSpeed;
         position = holds[at].BodyPoint;
-        direction = (holds[target].BodyPoint - position).normalized;
+        Vector3 leg = holds[target].BodyPoint - position;
+        direction = leg.normalized;
+        brakeTime = Mathf.Min(1.65f, 1.5f * leg.magnitude / speed);
+        burn = Burn.Ready;
+        divertTarget = -1;
         mode = Mode.Flying;
         NaWaBaAudio.Play(NaWaBaSfx.Release);
+    }
+
+    private int PickDiversion(float side)
+    {
+        Vector3 heading = Flat(direction);
+        int best = -1;
+        float bestScore = float.PositiveInfinity;
+        for (int i = 0; i < holds.Length; i++)
+        {
+            if (i == at || i == target || !holds[i].gameObject.activeInHierarchy) continue;
+            Vector3 leg = holds[i].BodyPoint - position;
+            float distance = leg.magnitude;
+            if (distance < 1f || distance > reach || Vector3.Angle(direction, leg) > 85f) continue;
+            float angle = Vector3.SignedAngle(heading, Flat(leg), Vector3.up) * Mathf.Sign(side);
+            if (angle < 12f || angle > 85f) continue;
+            float score = angle + distance * 0.4f;
+            if (score < bestScore) { best = i; bestScore = score; }
+        }
+        return best;
+    }
+
+    private void FireThruster()
+    {
+        if (burn != Burn.Ready) return;
+        if (divertTarget >= 0)
+        {
+            target = divertTarget;
+            divertTarget = -1;
+            direction = (holds[target].BodyPoint - position).normalized;
+            speed *= 0.8f;
+            burn = Burn.Diverted;
+        }
+        else burn = Burn.Braking;
+        NaWaBaAudio.Play(NaWaBaSfx.Release, 0.8f);
     }
 
     private void Fly(float dt)
     {
         Vector3 goal = holds[target].BodyPoint;
         float left = Vector3.Distance(position, goal);
-        float step = speed * dt;
-        if (step >= left)
+        float deceleration = burn == Burn.Braking ? launchSpeed / brakeTime : 0f;
+        float nextSpeed = Mathf.Max(0f, speed - deceleration * dt);
+        float step = deceleration > 0f ? (speed + nextSpeed) * 0.5f * Mathf.Min(dt, speed / deceleration) : speed * dt;
+        if (step + 0.0001f >= left)
         {
-            if (speed <= catchSpeed)
+            speed = Mathf.Sqrt(Mathf.Max(0f, speed * speed - 2f * deceleration * left));
+            if ((burn == Burn.Braking && speed <= LandingSpeed + 0.001f) ||
+                (burn == Burn.Diverted && speed <= catchSpeed))
             {
+                bool closeCatch = burn == Burn.Braking && speed > LandingSpeed * 0.9f;
                 Grab(target);
+                if (closeCatch && !holds[at].Checkpoint && !holds[at].Final && (look == null || !look.IsPod(holds[at])))
+                    Show("CLOSE LANDING!", 1.2f);
                 return;
             }
             // Too fast: the hands slip off and the walker drifts on a little.
@@ -286,10 +364,11 @@ public class SpacewalkStageController : ForestStageBase
             mode = Mode.Slipping;
             slipLeft = 0.6f;
             NaWaBaAudio.Play(NaWaBaSfx.Fail, 0.7f);
-            Show("TOO FAST! YOUR HANDS SLIPPED", 2f);
+            Show(burn == Burn.Ready ? "MISSED THE LANDING BURN" : "TOO FAST! YOUR HANDS SLIPPED", 2f);
             return;
         }
         position += direction * step;
+        speed = nextSpeed;
         Place(position, Quaternion.LookRotation(Flat(direction), Vector3.up), direction * speed);
         if (SpaceHazard.Touching(position + Vector3.up * 0.9f, bodyRadius) != null)
         {
@@ -297,6 +376,13 @@ public class SpacewalkStageController : ForestStageBase
             NaWaBaAudio.Play(NaWaBaSfx.Hit);
             Show("KNOCKED OFF! THE SAFETY LINE PULLS YOU BACK", 2f);
             mode = Mode.Reeling;
+        }
+        else if (speed <= 0f)
+        {
+            slips++;
+            mode = Mode.Reeling;
+            Show("BRAKED TOO EARLY", 2f);
+            NaWaBaAudio.Play(NaWaBaSfx.Fail, 0.7f);
         }
     }
 
@@ -319,10 +405,27 @@ public class SpacewalkStageController : ForestStageBase
         mode = Mode.Holding;
         NaWaBaAudio.Play(NaWaBaSfx.Grab);
         Place(position, actor.transform.rotation, Vector3.zero);
+        if (look != null && look.IsPod(holds[hold]))
+        {
+            air = oxygen;
+            NaWaBaAudio.Play(NaWaBaSfx.Checkpoint);
+            Show("AIR REFILLED");
+            return;
+        }
+        if (look != null) look.ShowPod(-1);
         if (holds[hold].Final)
         {
             string note = slips + knocks > 0 ? $" (미끄러짐 {slips}, 부딪힘 {knocks})" : "";
-            Clear(note);
+            if (cargo != null)
+            {
+                cargo.Open();
+                Vector3 chest = cargo.transform.position + Vector3.up * 0.6f;
+                Vector3 eye = chest - cargo.transform.forward * 3.8f + cargo.transform.right * 2f + Vector3.up * 1.4f;
+                StageOutroShot.For(followCamera)?.Play(eye, chest, 0.55f, 2f, followCamera, false, false, null);
+            }
+            recoveryLeft = 2.4f;
+            recoveryNote = note;
+            target = -1;
             return;
         }
         if (holds[hold].Checkpoint && hold != checkpointHold)
@@ -338,6 +441,7 @@ public class SpacewalkStageController : ForestStageBase
 
     private void OutOfAir()
     {
+        if (look != null) look.ShowPod(-1);
         RunRecord.Player player = RunRecord.NoteFail(gateway);
         Report("failed", $"{player.Name} 산소 부족! 마지막 에어록 표지로");
         NaWaBaAudio.Play(NaWaBaSfx.Fail);
@@ -375,7 +479,6 @@ public class SpacewalkStageController : ForestStageBase
         Vector3 point = Vector3.Lerp(opening + Vector3.up * Mathf.Lerp(-1.25f, 0.95f, rise), grip, drift);
         Place(point, FacingTo(holds[1].BodyPoint), (point - position) / Mathf.Max(0.001f, dt));
         position = point;
-        if (arrivalTime - dt < 2.95f && arrivalTime >= 2.95f) NaWaBaAudio.PlayAt(NaWaBaSfx.DoorGate, opening);
         ShowLaunchHatch(1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(2.95f, 3.9f, arrivalTime)));
         if (followCamera != null)
         {

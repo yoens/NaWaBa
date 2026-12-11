@@ -5,7 +5,7 @@ using UnityEngine;
 
 // Shared pieces for the space game builders (우주 = code region 4, 2026-12-08):
 //   SpaceDebrisBuilder (1 잔해 지대 돌파), SpaceGravityBuilder (2 중력 전환실),
-//   SpacewalkBuilder (3 우주 유영), SpaceObservatoryBuilder (4 별자리 금고).
+//   SpaceObservatoryBuilder (3 orbital observatory), SpacewalkBuilder (4 spacewalk).
 // Begin = ForestBuildKit.Begin for a space scene (Assets/Scenes/Stage5, copied from the last city
 // stage), then the space games are put in their order in NaWaBaStages (each builder can run first).
 public static class SpaceBuildKit
@@ -19,7 +19,7 @@ public static class SpaceBuildKit
         "Assets/Scenes/Stage4/Stage_CityVault.unity", "Assets/Scenes/Stage3/Stage_Vault.unity", "Assets/Scenes/Stage1/Stage_Gate.unity",
     };
 
-    public static readonly string[] PlayOrder = { "Stage_Debris", "Stage_Gravity", "Stage_Spacewalk", "Stage_Observatory" };
+    public static readonly string[] PlayOrder = { "Stage_Debris", "Stage_Gravity", "Stage_Observatory", "Stage_Spacewalk" };
 
     public static readonly string[] SpaceRoots =
         { "SpaceDebris (built)", "SpaceGravity (built)", "Spacewalk (built)", "SpaceObservatory (built)", "Space Sky (built)" };
@@ -76,16 +76,22 @@ public static class SpaceBuildKit
                 AssetDatabase.SaveAssets();
             }
         }
-        var scenes = EditorBuildSettings.scenes.ToList();
+        if (OrderScenes(EditorBuildSettings.globalScenes, out var global)) EditorBuildSettings.globalScenes = global;
+        if (OrderScenes(EditorBuildSettings.scenes, out var active)) EditorBuildSettings.scenes = active;
+    }
+
+    private static bool OrderScenes(EditorBuildSettingsScene[] scenes, out EditorBuildSettingsScene[] ordered)
+    {
+        ordered = scenes;
         var bSlots = new List<int>();
-        for (int i = 0; i < scenes.Count; i++)
+        for (int i = 0; i < scenes.Length; i++)
             if (System.Array.IndexOf(PlayOrder, System.IO.Path.GetFileNameWithoutExtension(scenes[i].path)) >= 0) bSlots.Add(i);
         var bSorted = bSlots.Select(i => scenes[i])
             .OrderBy(s => System.Array.IndexOf(PlayOrder, System.IO.Path.GetFileNameWithoutExtension(s.path))).ToList();
         bool bChanged = false;
         for (int k = 0; k < bSlots.Count; k++)
             if (scenes[bSlots[k]].path != bSorted[k].path) { scenes[bSlots[k]] = bSorted[k]; bChanged = true; }
-        if (bChanged) EditorBuildSettings.scenes = scenes.ToArray();
+        return bChanged;
     }
 
     // ---------- materials ----------
@@ -183,6 +189,19 @@ public static class SpaceBuildKit
 
     public static void Point(Transform parent, Vector3 at, Color color, float range, float intensity) =>
         ForestBuildKit.Lamp(parent, at, color, range, intensity);
+
+    public static void CargoLights(Transform parent, Vector3 centre)
+    {
+        Material steel = Mat("SpaceMetal", new Color(0.55f, 0.57f, 0.62f));
+        Material gold = Glow("MarkLampOn", new Color(1f, 0.85f, 0.35f), 4f);
+        foreach (int side in new[] {-1, 1})
+        {
+            Vector3 foot = centre + new Vector3(side * 1.55f, 0f, 0f);
+            ForestBuildKit.Box("Beacon Mast", parent, foot + Vector3.up * 0.7f, new Vector3(0.12f, 2f, 0.12f), steel, false);
+            ForestBuildKit.Primitive(PrimitiveType.Sphere, "Twin Beacon", parent, foot + Vector3.up * 1.75f,
+                Vector3.one * 0.48f, Quaternion.identity, gold);
+        }
+    }
 
     public static TreasureChestFx Treasure(Transform parent, Vector3 at, float yaw)
     {

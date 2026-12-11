@@ -16,7 +16,7 @@ public class SpaceGravityStageController : ForestStageBase
     private float dockTime;
     private bool[] powered;
     private const float DockCycle = 2.8f;
-    private Transform evaDoor;
+    private Transform evaDoor, observationDeck;
     private Vector3 evaClosed, departureStart;
     private float departureTime;
     internal float EvaOpen { get; private set; }
@@ -48,8 +48,8 @@ public class SpaceGravityStageController : ForestStageBase
     protected override string StageId => "spacegravity";
     protected override string StageTitle => "우주 2 · 중력 전환실";
     protected override string ChapterSubtitle => "우주 정거장 · 도킹 구획";
-    protected override string ChapterStory => "도킹 해치가 닫힌다. 중력 전환실의 코어를 소켓에 넣어 다음 격벽에 전원을 공급하자.";
-    protected override string ContinueCaption => "외부 해치 개방 · 정거장 외벽으로";
+    protected override string ChapterStory => "탐사선 뒤로 도킹 해치가 닫힌다. 정면의 어두운 격벽 너머에서 관측창의 푸른빛이 새어 나온다.";
+    protected override string ContinueCaption => "관측 갑판에 전원이 들어왔다 · 내측 격벽 개방";
     protected override string Hint => "ARROW: ROTATE  ·  PUSH CORES INTO SOCKETS  ·  LAND ON RESET TO RESTART THIS ROOM";
     protected override bool HoldActor => mode != Mode.Free || dockTime < DockCycle;
     protected override string PlayingStatus =>
@@ -59,15 +59,19 @@ public class SpaceGravityStageController : ForestStageBase
 
     private GravityRoom Room => rooms[cur];
 
-    internal void ShowEvaDoor(float open)
+    internal void ShowEvaDoor(float open, bool audible = true)
     {
         if (evaDoor == null)
         {
             evaDoor = frame != null ? frame.Find("Airlock") : null;
             if (evaDoor == null) return;
             evaClosed = evaDoor.localPosition;
+            observationDeck = frame.Find("Observation Deck Interior");
         }
+        if (audible && EvaOpen == 0f && open > 0f) NaWaBaAudio.PlaySpaceDoor(true, evaDoor.position);
         EvaOpen = Mathf.Clamp01(open);
+        if (observationDeck != null && observationDeck.gameObject.activeSelf != (EvaOpen > 0f))
+            observationDeck.gameObject.SetActive(EvaOpen > 0f);
         evaDoor.localPosition = evaClosed + Vector3.up * (4.5f * EvaOpen);
     }
 
@@ -78,9 +82,8 @@ public class SpaceGravityStageController : ForestStageBase
         departureTime = 0f;
         departureStart = Feet;
         Vector3 door = frame.TransformPoint(evaClosed);
-        StageOutroShot.For(followCamera)?.Play(door - frame.forward * 4.4f + frame.right * 0.85f + Vector3.up * 1.8f,
-            door + Vector3.up * 1.15f, 0.65f, nextStageDelay, followCamera, false, false, null);
-        NaWaBaAudio.PlayAt(NaWaBaSfx.DoorGate, door);
+        StageOutroShot.For(followCamera)?.Play(door - frame.forward * 2.9f + frame.right * 0.85f + Vector3.up * 1.7f,
+            door + frame.forward * 4f + Vector3.up * 1.3f, 0.65f, nextStageDelay, followCamera, false, false, null);
     }
 
     protected override void TickOutro(float dt)
@@ -89,8 +92,8 @@ public class SpaceGravityStageController : ForestStageBase
         departureTime += dt;
         float t = departureTime / Mathf.Max(0.1f, nextStageDelay);
         ShowEvaDoor(Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.08f, 0.5f, t)));
-        Vector3 threshold = frame.TransformPoint(evaClosed + Vector3.forward * 0.25f);
-        Vector3 point = Vector3.Lerp(departureStart, threshold, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.38f, 0.9f, t)));
+        Vector3 threshold = frame.TransformPoint(evaClosed + Vector3.forward * 1.2f);
+        Vector3 point = Vector3.Lerp(departureStart, threshold, Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.26f, 0.76f, t)));
         actor.ScriptedVelocity = (point - Feet) / Mathf.Max(0.001f, dt);
         actor.transform.rotation = Quaternion.LookRotation(frame.forward, Vector3.up);
         Put(point);
@@ -157,11 +160,8 @@ public class SpaceGravityStageController : ForestStageBase
     {
         if (dockTime < DockCycle)
         {
-            float before = dockTime;
             dockTime = Mathf.Min(DockCycle, dockTime + dt);
             dockOuter.Advance(false, dt);
-            if (before == 0f || (before < 1.9f && dockTime >= 1.9f))
-                NaWaBaAudio.Play(NaWaBaSfx.DoorGate);
             dockInner.Advance(dockTime >= 1.9f, dt);
             return;
         }
@@ -187,7 +187,6 @@ public class SpaceGravityStageController : ForestStageBase
                 if (!r.Home) StartTurn(Quaternion.identity, Mode.Aligning);
             }
             bool exitOpen = powered[i] && r.Home && (i != cur || mode == Mode.Free);
-            if (exitOpen && !r.ExitOpen) NaWaBaAudio.PlayAt(NaWaBaSfx.DoorGate, r.transform.position, 1f);
             r.SetDoors(!entered[i], exitOpen);
             r.AdvanceHatches(dt);
         }

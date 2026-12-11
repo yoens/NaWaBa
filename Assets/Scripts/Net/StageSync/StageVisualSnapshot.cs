@@ -12,6 +12,7 @@ internal abstract class StageVisualSnapshot : IStageVisualSync
     private int length = 1;
     private char[] buffer;
     private string previous;
+    protected bool HasPrevious => previous != null;
 
     protected StageVisualSnapshot(char tag) => this.tag = tag;
 

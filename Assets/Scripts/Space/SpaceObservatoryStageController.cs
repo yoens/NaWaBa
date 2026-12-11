@@ -1,19 +1,7 @@
 using System.Collections.Generic;
 using UnityEngine;
 
-// Region 5 (우주, code region 4), game 4 - the last space game: the constellation vault (사용자 기획
-// 2026-12-08, "흩어진 별이 하나의 문양이 되는 순간"). In the observatory, glowing things float
-// outside the window; the vault in the middle has three marks carved on its door. Seen from one
-// point only, scattered stars line up into a mark.
-// Decided with the user (2026-12-08): the view point is the telescope, not the character (the free
-// follow camera would solve it by turning): walking onto it looks through it, A / D slide it along
-// the rail by the window, W / S raise and lower the eyepiece, jump steps off. Held in line for a
-// moment = that mark lights on the vault. Three marks in turn; the last one slowly swings round the
-// line of sight (it fits only for a moment, wait for it). No fail. All three = the vault sinks open,
-// the treasure chest inside = region clear.
-// Game players' PCs see the scope view and the marks (SpaceObservatoryVisualSync).
-// Difficulty (proposal): how close is close enough (spaceStarTolerance Easy 1.6 / Normal 1.1 /
-// Hard 0.8 degrees) and the last mark's swing speed (spaceOrbitSpeed 0.7 / 0.85 / 1).
+// Three telescope fixes locate the cargo dome and release the exterior airlock.
 [DefaultExecutionOrder(-100)]
 public class SpaceObservatoryStageController : ForestStageBase
 {
@@ -22,36 +10,55 @@ public class SpaceObservatoryStageController : ForestStageBase
     [SerializeField] private Renderer[] lockLamps = new Renderer[0];
     [SerializeField] private Material lampOn;
     [SerializeField] private RuinDoor vaultDoor;
-    [SerializeField] private TreasureChestFx treasure;
+    [SerializeField] private Transform exitPoint;
+    [SerializeField] private GameObject[] bearings;
+    [SerializeField] private GameObject cargoContact;
 
     [Header("Scope")]
     [SerializeField] private float seatReach = 1.1f;
-    [Tooltip("Rail metres per second (A / D).")]
-    [SerializeField] private float slideSpeed = 1.1f;
-    [Tooltip("Eyepiece metres per second (W / S).")]
-    [SerializeField] private float riseSpeed = 0.7f;
-    [SerializeField] private float holdToLock = 0.35f;
+    [SerializeField, Min(1f)] private float slewDegreesPerSecond = 22f;
+    [SerializeField] private float holdToLock = 1f;
 
     [Header("Rules")]
     [SerializeField, Range(0.3f, 4f)] private float tolerance = 1.1f;
-    [SerializeField, Range(0.2f, 2f)] private float orbitSpeed = 0.85f;
-    [SerializeField, Min(0.5f)] private float treasureReach = 1.8f;
-    [SerializeField, Min(0f)] private float treasureDelay = 2.5f;
+    private Transform entryLeaf;
+    private Vector3 entryClosed;
+    private bool arriving;
+    private float entryTime;
+    internal float EntryOpen { get; private set; }
+
+    internal void ShowEntry(float open, bool audible)
+    {
+        if (entryLeaf == null)
+        {
+            entryLeaf = telescope.transform.parent.Find("Room/Hatch");
+            if (entryLeaf == null) return;
+            entryClosed = entryLeaf.localPosition;
+        }
+        if (audible && EntryOpen == 1f && open < 1f)
+            NaWaBaAudio.PlaySpaceDoor(false, entryLeaf.position);
+        EntryOpen = open;
+        entryLeaf.localPosition = entryClosed + Vector3.up * (2.3f * open);
+    }
 
     private bool inScope, mustStepAway;
     private int solved;
-    private float alignedFor, error = 180f, leaveScopeIn = -1f;
-    private bool opening;
-    private float openLeft;
+    private int aimedPattern = -1, aimedStar = -1;
+    private float alignedFor, leaveScopeIn = -1f;
+
+    internal float Exposure
+    {
+        get => Mathf.Clamp01(alignedFor / Mathf.Max(0.01f, holdToLock));
+        set => alignedFor = value * holdToLock;
+    }
 
     protected override string StageId => "spaceobservatory";
-    protected override string StageTitle => "우주 4 · 별자리 금고";
-    protected override string ChapterSubtitle => "정거장 관측실";
-    protected override string ChapterStory => "창밖에 빛나는 것들이 흩어져 떠 있다. 가운데 금고 문에는 별자리 같은 문양 세 개가 새겨져 있다.";
-    protected override string ContinueCaption => "";
-    protected override string RegionClearText => "우주의 보물을 찾았다! 지역 클리어";
-    protected override string Hint => inScope ? "A / D: SLIDE  ·  W / S: UP / DOWN  ·  JUMP: STEP OFF" : "WALK ONTO THE TELESCOPE: LOOK THROUGH IT";
-    protected override bool HoldActor => inScope || opening;
+    protected override string StageTitle => "우주 3 · 궤도 관측소";
+    protected override string ChapterSubtitle => "중력 구획 너머의 관측 갑판";
+    protected override string ChapterStory => "격벽 너머로 긴 관측창이 펼쳐진다. 별빛이 흐르는 유리 아래, 성도에는 아직 빈 좌표 하나가 남아 있다.";
+    protected override string ContinueCaption => "쌍등 신호 포착 · 외벽 에어록 개방";
+    protected override string Hint => solved == Patterns.Length ? "ENTER THE AIRLOCK: GO OUTSIDE" : inScope ? "WASD: AIM  ·  HOLD A STAR IN THE CROSSHAIR: RECORD  ·  JUMP: STEP OFF" : "WALK ONTO THE TELESCOPE: LOOK THROUGH IT";
+    protected override bool HoldActor => inScope || arriving;
 
     private StarPattern[] Patterns => telescope.Patterns;
 
@@ -59,44 +66,62 @@ public class SpaceObservatoryStageController : ForestStageBase
     {
         get
         {
-            if (opening) return "THE TREASURE!";
-            if (solved >= Patterns.Length) return "THE VAULT IS OPEN";
-            string text = Loc.F("MARK {0}/{1}", solved + 1, Patterns.Length);
-            if (!inScope) return text;
-            // How close the stars are (full at the tolerance).
-            const int Cells = 12;
-            int fill = Mathf.Clamp(Mathf.RoundToInt(Cells * (1f - Mathf.Clamp01((error - tolerance) / (tolerance * 9f)))), 0, Cells);
-            return text + "  ·  [" + new string('#', fill) + new string('-', Cells - fill) + "]";
+            if (arriving) return Loc.T("OBSERVATION DECK");
+            if (solved >= Patterns.Length) return "CARGO DOME LOCATED · EVA AIRLOCK OPEN";
+            return Loc.F("CONSTELLATIONS {0}/{1}", solved, Patterns.Length);
         }
     }
 
     protected override void ApplyDifficulty(NaWaBaDifficulty difficulty)
     {
         tolerance = difficulty.SpaceStarTolerance;
-        orbitSpeed = difficulty.SpaceOrbitSpeed;
     }
 
     protected override bool Setup()
     {
-        if (telescope == null || Patterns.Length == 0 || vaultDoor == null || treasure == null)
+        if (telescope == null || Patterns.Length == 0 || vaultDoor == null || exitPoint == null)
         {
-            Debug.LogError("SpaceObservatoryStageController: 관측실이 없습니다. 'NaWaBa > 우주 별자리 금고 만들기 (Stage_Observatory)'를 실행하세요.", this);
+            Debug.LogError("SpaceObservatoryStageController: 관측실이 없습니다. 'NaWaBa > 우주 궤도 관측소 만들기 (Stage_Observatory)'를 실행하세요.", this);
             return false;
         }
         TrapClock.Time = 0f;
         TrapClock.Delta = 0f;
-        ShowPatterns();
+        arriving = StageSceneLoader.ContinuingFrom == "Stage_Gravity";
+        ShowEntry(arriving ? 1f : 0f, false);
+        foreach (StarPattern pattern in Patterns) pattern.Prepare(telescope.Eye);
+        UpdateSurvey();
         return true;
     }
 
-    protected override List<Vector3> IntroRoute() => new List<Vector3>
+    protected override List<Vector3> IntroRoute() => arriving ? null : new List<Vector3>
     {
         Patterns[0].Centre,
         telescope.Eye + Vector3.up * 2f - telescope.transform.forward * 3f,
         actor.transform.position,
     };
 
-    protected override void OnPausedChanged(bool paused) => TrapClock.Delta = 0f;
+    protected override void OnPausedChanged(bool paused)
+    {
+        TrapClock.Delta = 0f;
+        if (vaultDoor != null) vaultDoor.Frozen = paused;
+    }
+
+    protected override void OnIntroDone()
+    {
+        if (arriving && entryLeaf != null && followCamera != null)
+        {
+            Vector3 door = entryLeaf.parent.TransformPoint(entryClosed);
+            Vector3 eye = door + entryLeaf.forward * 3.5f + entryLeaf.right * 1.4f + Vector3.up * 0.8f;
+            StageOutroShot.For(followCamera).Play(eye, door, 0.25f, 0.85f, followCamera, true, false, null);
+        }
+    }
+
+    protected override void OnClearOutro()
+    {
+        Transform exit = exitPoint;
+        Vector3 eye = exit.position - exit.forward * 3.6f + Vector3.up * 1.7f;
+        StageOutroShot.For(followCamera)?.Play(eye, exit.position, 0.5f, nextStageDelay, followCamera, false, false, null);
+    }
 
     protected override void OnStageDisabled()
     {
@@ -112,13 +137,14 @@ public class SpaceObservatoryStageController : ForestStageBase
 
     protected override void Tick(float dt)
     {
-        TrapClock.Delta = dt * orbitSpeed;
+        TrapClock.Delta = dt;
         TrapClock.Time += TrapClock.Delta;
 
-        if (opening)
+        if (arriving)
         {
-            openLeft -= dt;
-            if (openLeft <= 0f) Clear();
+            entryTime += dt;
+            ShowEntry(1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.25f, 1.15f, entryTime)), true);
+            arriving = entryTime < 1.8f;
             return;
         }
         if (inScope) Scope(dt);
@@ -131,24 +157,15 @@ public class SpaceObservatoryStageController : ForestStageBase
             else if (!mustStepAway && actor.IsGrounded) EnterScope();
         }
 
-        if (solved >= Patterns.Length && vaultDoor.IsOpen && !opening)
-        {
-            Vector3 t = treasure.transform.position - actor.transform.position;
-            t.y = 0f;
-            if (t.magnitude < treasureReach)
-            {
-                opening = true;
-                openLeft = treasureDelay;
-                treasure.Open();
-                RunRecord.Player player = RunRecord.Current(gateway);
-                Report("checkpoint", $"{player.Name} 우주의 보물상자를 열었다!");
-            }
-        }
+        if (!inScope && solved == Patterns.Length && vaultDoor.IsOpen &&
+            Vector3.Distance(actor.transform.position, exitPoint.position) < 1.15f)
+            Clear();
     }
 
     private void EnterScope()
     {
         inScope = true;
+        aimedPattern = aimedStar = -1;
         alignedFor = 0f;
         telescope.InUse = true;
         actor.JumpInputTakenByStage = true;
@@ -166,9 +183,9 @@ public class SpaceObservatoryStageController : ForestStageBase
         actor.ScriptedGrounded = true;
         if (followCamera != null)
         {
-            Vector3 toWindow = telescope.Base - actor.transform.position;
-            toWindow.y = 0f;
-            if (toWindow.sqrMagnitude > 0.01f) followCamera.Yaw = Quaternion.LookRotation(toWindow).eulerAngles.y;
+            Vector3 focus = solved == Patterns.Length ? exitPoint.position : telescope.Base;
+            Vector3 facing = Vector3.ProjectOnPlane(focus - actor.transform.position, Vector3.up);
+            if (facing.sqrMagnitude > 0.01f) followCamera.Yaw = Quaternion.LookRotation(facing).eulerAngles.y;
         }
     }
 
@@ -181,49 +198,66 @@ public class SpaceObservatoryStageController : ForestStageBase
             return;
         }
         Vector2 move = PlayerCanAct ? Vector2.ClampMagnitude(inputRouter.ReadMove(), 1f) : Vector2.zero;
-        telescope.Along = Mathf.Clamp01(telescope.Along + move.x * slideSpeed * dt / Mathf.Max(0.1f, telescope.RailLength));
-        telescope.Height = Mathf.Clamp01(telescope.Height + move.y * riseSpeed * dt / Mathf.Max(0.1f, telescope.Rise));
-        PlaceAtSeat();
+        telescope.Along = Mathf.Clamp01(telescope.Along + move.x * slewDegreesPerSecond * dt / (SpaceTelescope.MaxAzimuth - SpaceTelescope.MinAzimuth));
+        telescope.Height = Mathf.Clamp01(telescope.Height + move.y * slewDegreesPerSecond * dt / (SpaceTelescope.MaxElevation - SpaceTelescope.MinElevation));
         if (PlayerCanAct && inputRouter.ConsumeJump())
         {
             ExitScope();
             return;
         }
 
-        error = Patterns[solved].Error(telescope.Eye);
-        if (error > tolerance)
+        int group = -1, star = -1;
+        float nearest = tolerance;
+        Vector3 aim = telescope.Aim * Vector3.forward;
+        for (int i = 0; i < Patterns.Length; i++)
         {
-            alignedFor = 0f;
-            return;
+            StarPattern p = Patterns[i];
+            for (int j = 0; j < p.StarCount; j++)
+            {
+                if (p.Found(j)) continue;
+                float angle = Vector3.Angle(aim, p.StarPosition(j) - telescope.Eye);
+                if (angle > nearest) continue;
+                nearest = angle;
+                group = i;
+                star = j;
+            }
         }
+        if (group != aimedPattern || star != aimedStar) alignedFor = 0f;
+        aimedPattern = group;
+        aimedStar = star;
+        if (group < 0) return;
         alignedFor += dt;
-        if (alignedFor >= holdToLock) Solve();
-    }
-
-    private void Solve()
-    {
-        if (solved < lockLamps.Length && lockLamps[solved] != null && lampOn != null) lockLamps[solved].sharedMaterial = lampOn;
-        solved++;
+        if (alignedFor < holdToLock) return;
         alignedFor = 0f;
+        StarPattern found = Patterns[group];
+        found.SetMask(found.FoundMask | (1 << star), true);
+        NaWaBaAudio.PlayTone(star, 0.7f);
+        if (!found.Complete) return;
+        UpdateSurvey();
         NaWaBaAudio.Play(NaWaBaSfx.Discover);
-        RunRecord.Player player = RunRecord.Current(gateway);
-        Report("checkpoint", $"{player.Name} 별자리 문양 {solved}/{Patterns.Length} 완성");
-        ShowPatterns();
+        Report("checkpoint", $"{RunRecord.Current(gateway).Name} 별자리 {solved}/{Patterns.Length} 관측");
         if (solved < Patterns.Length)
         {
-            Show(Loc.F("MARK {0}/{1} LIT!", solved, Patterns.Length), 2.4f);
+            Show(Loc.F("BEARING {0}/{1} PLOTTED", solved, Patterns.Length), 2f);
             return;
         }
-        Show("ALL THREE MARKS! THE VAULT OPENS", 3f);
+        Show("CARGO DOME LOCATED · EVA AIRLOCK OPEN", 3f);
         vaultDoor.Open();
-        NaWaBaAudio.Play(NaWaBaSfx.DoorStone);
         leaveScopeIn = 1.8f;
     }
 
-    private void ShowPatterns()
+    internal void UpdateSurvey()
     {
-        for (int i = 0; i < Patterns.Length; i++) Patterns[i].Show(i <= solved, i < solved);
-        telescope.Pattern = Mathf.Min(solved, Patterns.Length - 1);
+        int count = 0;
+        for (int i = 0; i < Patterns.Length; i++)
+        {
+            bool complete = Patterns[i].Complete;
+            if (complete) count++;
+            if (i < lockLamps.Length && lockLamps[i] != null && complete) lockLamps[i].sharedMaterial = lampOn;
+            if (bearings != null && i < bearings.Length && bearings[i] != null) bearings[i].SetActive(complete);
+        }
+        solved = count;
+        if (cargoContact != null) cargoContact.SetActive(count >= Patterns.Length);
     }
 
     private void PlaceAtSeat()
@@ -243,50 +277,164 @@ public class SpaceObservatoryStageController : ForestStageBase
         actor.ScriptedGrounded = true;
     }
 
-    // The mark being looked for, drawn small in the corner of the scope view (as on the vault).
-    protected override void DrawGameGUI()
+    protected override void OnGUI()
     {
-        if (!inScope || solved >= Patterns.Length) return;
-        StarPattern p = Patterns[solved];
-        float size = 150f, x = NaWaBaGUI.W - size - 24f, y = 90f;
-        NaWaBaGUI.Panel(new Rect(x - 10f, y - 10f, size + 20f, size + 20f));
-        var c = new Color(1f, 0.82f, 0.35f, 0.9f);
-        foreach (Vector2Int s in p.Strokes)
+        base.OnGUI();
+        if (telescope != null && telescope.InUse) DrawSight();
+    }
+
+    private static readonly Vector3[] ViewCorners = { new Vector3(0,0), new Vector3(1,0), new Vector3(1,1), new Vector3(0,1) };
+
+    private Texture2D starlight;
+
+    private void OnDestroy()
+    {
+        if (starlight != null) Destroy(starlight);
+    }
+
+    private void DrawStars(Camera lens)
+    {
+        if (Event.current.type != EventType.Repaint) return;
+        if (starlight == null)
         {
-            if (s.x < 0 || s.y < 0 || s.x >= p.Shape.Length || s.y >= p.Shape.Length) continue;
-            Vector2 a = Pic(p.Shape[s.x], x, y, size), b = Pic(p.Shape[s.y], x, y, size);
-            for (int k = 0; k <= 12; k++)
+            const int size = 64;
+            starlight = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            starlight.wrapMode = TextureWrapMode.Clamp;
+            var pixels = new Color32[size * size];
+            for (int y = 0; y < size; y++)
+                for (int x = 0; x < size; x++)
+                {
+                    Vector2 d = (new Vector2(x + 0.5f, y + 0.5f) * (2f / size)) - Vector2.one;
+                    float radius = d.magnitude;
+                    float core = Mathf.Exp(-radius * radius * 135f);
+                    float rays = Mathf.Exp(-Mathf.Min(Mathf.Abs(d.x), Mathf.Abs(d.y)) * 42f) *
+                        Mathf.Pow(Mathf.Clamp01(1f - radius), 2f);
+                    float halo = Mathf.Exp(-radius * radius * 8f);
+                    pixels[y * size + x] = new Color(1f, 1f, 1f, Mathf.Clamp01(core + rays + 0.3f * halo));
+                }
+            starlight.SetPixels32(pixels);
+            starlight.Apply(false, true);
+        }
+        Color original = GUI.color;
+        foreach (StarPattern p in Patterns)
+            for (int i = 0; i < p.StarCount; i++)
             {
-                Vector2 q = Vector2.Lerp(a, b, k / 12f);
-                NaWaBaGUI.Fill(new Rect(q.x - 1.5f, q.y - 1.5f, 3f, 3f), new Color(c.r, c.g, c.b, 0.45f));
+                Vector3 v = lens.WorldToViewportPoint(p.StarPosition(i));
+                if (v.z <= lens.nearClipPlane || v.x < -0.03f || v.x > 1.03f || v.y < -0.03f || v.y > 1.03f) continue;
+                bool found = p.Found(i);
+                float flash = p.Flash(i);
+                float luminosity = Mathf.InverseLerp(4.5f, 0f, p.Magnitude(i));
+                float radius = 8.5f + 10f * luminosity + (found ? 3f + 14f * flash : 0f);
+                Vector2 pos = NaWaBaGUI.FromScreen(lens.ViewportToScreenPoint(v));
+                GUI.color = found ? Color.Lerp(new Color(1f, 0.8f, 0.38f), Color.white, flash) : new Color(0.82f, 0.92f, 1f);
+                GUI.DrawTexture(new Rect(pos.x-radius,pos.y-radius,2f*radius,2f*radius), starlight);
+            }
+        GUI.color = original;
+    }
+
+    internal void DrawSight()
+    {
+        if (!telescope.InUse) return;
+        Camera lens = Camera.main;
+        if (lens == null) return;
+        DrawStars(lens);
+        Color cyan = new Color(0.38f, 0.93f, 1f);
+        Color gold = new Color(1f, 0.8f, 0.32f);
+        Color faint = new Color(0.55f, 0.65f, 0.77f);
+        float width = Mathf.Min(250f, NaWaBaGUI.W * 0.33f);
+        Rect card = new Rect(NaWaBaGUI.W - width - 12f, 58f, width, width * 0.57f + 55f);
+        NaWaBaGUI.Panel(card);
+        NaWaBaGUI.Label(new Rect(card.x, card.y + 2f, width, 23f), Loc.T("STAR CHART · CURRENT VIEW"), 14, cyan);
+        Rect map = new Rect(card.x + 12f, card.y + 27f, width - 24f, card.height - 61f);
+        StarPattern field = null;
+        float nearestField = float.MaxValue;
+        Vector3 direction = telescope.Aim * Vector3.forward;
+        foreach (StarPattern p in Patterns)
+        {
+            float angle = Vector3.Angle(direction, p.Centre - telescope.Eye);
+            if (angle < nearestField) { nearestField = angle; field = p; }
+            foreach (Vector2Int edge in p.Strokes)
+            {
+                Vector2 a = MapStar(p, edge.x, map), b = MapStar(p, edge.y, map);
+                bool lit = p.Found(edge.x) && p.Found(edge.y);
+                float gleam = lit ? Mathf.Max(p.Flash(edge.x), p.Flash(edge.y)) : 0f;
+                Line(a, b, lit ? Color.Lerp(gold, Color.white, gleam) : new Color(0.32f, 0.4f, 0.5f), lit ? 2f + gleam : 1f);
+                if (gleam > 0f)
+                {
+                    Vector3 start = lens.WorldToScreenPoint(p.StarPosition(edge.x));
+                    Vector3 end = lens.WorldToScreenPoint(p.StarPosition(edge.y));
+                    if (start.z > 0f && end.z > 0f)
+                        Line(NaWaBaGUI.FromScreen(start), NaWaBaGUI.FromScreen(end), new Color(1f, 0.94f, 0.65f, gleam), 2f);
+                }
+            }
+            for (int i = 0; i < p.StarCount; i++)
+            {
+                Vector2 at = MapStar(p, i, map);
+                float flash = p.Flash(i);
+                float radius = p.Found(i) ? 2.4f + 1.5f * flash : 2f;
+                Color color = p.Found(i) ? Color.Lerp(gold, Color.white, flash) : faint;
+                NaWaBaGUI.Fill(new Rect(at.x-radius, at.y-radius, radius*2f, radius*2f), color);
+                if (flash <= 0f) continue;
+                Vector3 pixel = lens.WorldToScreenPoint(p.StarPosition(i));
+                if (pixel.z > 0f) Cross(NaWaBaGUI.FromScreen(pixel), 3f, 4f + flash * 12f, new Color(1f, 0.88f, 0.42f, flash));
             }
         }
-        foreach (Vector2 s in p.Shape)
+        Vector2 view = MapPoint(telescope.Heading, map);
+        Vector2 first = default, previous = default;
+        for (int i = 0; i < ViewCorners.Length; i++)
         {
-            Vector2 q = Pic(s, x, y, size);
-            NaWaBaGUI.Fill(new Rect(q.x - 5f, q.y - 5f, 10f, 10f), c);
+            Vector2 point = MapPoint(telescope.Coordinates(lens.ViewportPointToRay(ViewCorners[i]).direction), map);
+            if (i == 0) first = point;
+            else Line(previous, point, cyan, 1f);
+            previous = point;
+        }
+        Line(previous, first, cyan, 1f);
+        Cross(view, 1f, 4f, cyan);
+        if (field != null)
+            NaWaBaGUI.Label(new Rect(card.x + 6f, map.yMax + 4f, width - 12f, 23f),
+                $"{Loc.T(field.name)}   {field.FoundCount}/{field.StarCount}", 15, field.Complete ? gold : faint);
+        Vector2 centre = NaWaBaGUI.FromScreen(lens.WorldToScreenPoint(telescope.Eye + direction * 20f));
+        float exposure = Exposure;
+        Cross(centre, 4f, 11f, Color.Lerp(cyan, gold, exposure));
+        if (exposure > 0f)
+        {
+            const int segments = 32;
+            for (int i = 0; i < Mathf.CeilToInt(exposure * segments); i++)
+            {
+                float a = i * (2f * Mathf.PI / segments) - Mathf.PI / 2f;
+                float b = a + 2f * Mathf.PI / segments;
+                Line(centre + new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * 17f,
+                    centre + new Vector2(Mathf.Cos(b), Mathf.Sin(b)) * 17f, gold, 2f);
+            }
         }
     }
 
-    private static Vector2 Pic(Vector2 s, float x, float y, float size) =>
-        new Vector2(x + (s.x * 0.45f + 0.5f) * size, y + (0.5f - s.y * 0.45f) * size);
+    private Vector2 MapStar(StarPattern p, int star, Rect map) =>
+        MapPoint(telescope.Coordinates(p.StarPosition(star) - telescope.Eye), map);
 
-    // ---------- for SpaceObservatoryVisualSync ----------
+    private static Vector2 MapPoint(Vector2 angles, Rect map) => new Vector2(
+        map.x + map.width * Mathf.InverseLerp(SpaceTelescope.MinAzimuth, SpaceTelescope.MaxAzimuth, angles.x),
+        map.yMax - map.height * Mathf.InverseLerp(SpaceTelescope.MinElevation, SpaceTelescope.MaxElevation, angles.y));
 
+    private static void Cross(Vector2 at, float gap, float radius, Color color)
+    {
+        NaWaBaGUI.Fill(new Rect(at.x-radius, at.y-1f, radius-gap, 2f), color);
+        NaWaBaGUI.Fill(new Rect(at.x+gap, at.y-1f, radius-gap, 2f), color);
+        NaWaBaGUI.Fill(new Rect(at.x-1f, at.y-radius, 2f, radius-gap), color);
+        NaWaBaGUI.Fill(new Rect(at.x-1f, at.y+gap, 2f, radius-gap), color);
+    }
+
+    private static void Line(Vector2 a, Vector2 b, Color color, float thickness)
+    {
+        Matrix4x4 saved = GUI.matrix;
+        Vector2 d = b-a;
+        GUIUtility.RotateAroundPivot(Mathf.Atan2(d.y,d.x)*Mathf.Rad2Deg, a);
+        NaWaBaGUI.Fill(new Rect(a.x,a.y-thickness*0.5f,d.magnitude,thickness), color);
+        GUI.matrix = saved;
+    }
+
+    internal RuinDoor VaultDoor => vaultDoor;
     public int SolvedCount => solved;
     public SpaceTelescope Telescope => telescope;
 
-    // A game player's PC: the marks found so far.
-    public static void ShowSolved(SpaceTelescope scope, int count, Renderer[] lamps, Material on)
-    {
-        if (scope == null) return;
-        for (int i = 0; i < scope.Patterns.Length; i++) scope.Patterns[i].Show(i <= count, i < count);
-        scope.Pattern = Mathf.Min(count, scope.Patterns.Length - 1);
-        if (lamps == null || on == null) return;
-        for (int i = 0; i < lamps.Length && i < count; i++)
-            if (lamps[i] != null) lamps[i].sharedMaterial = on;
-    }
-
-    public Renderer[] LockLamps => lockLamps;
-    public Material LampOn => lampOn;
 }

@@ -16,7 +16,7 @@ using UnityEngine;
 // clock (SpaceDrifter).
 public static class SpacewalkBuilder
 {
-    private const string StageTitle = "우주 3 · 우주 유영";
+    private const string StageTitle = "우주 4 · 우주 유영";
     private const string RootName = "Spacewalk (built)";
     private const string DialogTitle = "NaWaBa · 우주 유영";
     private const float Hang = 0.95f;
@@ -108,21 +108,34 @@ public static class SpacewalkBuilder
         GameObject lookGo = ForestBuildKit.New("Spacewalk Look", t);
         SpacewalkLook look = Undo.AddComponent<SpacewalkLook>(lookGo);
         look.Configure(holds.ToArray(), m.dot, m.lit, m.line, m.ring);
+        look.BakeRoute();
         EditorUtility.SetDirty(look);
 
         var so = new SerializedObject(stage);
-        CityBuildKit.SetArray(so.FindProperty("holds"), holds.ToArray());
+        CityBuildKit.SetArray(so.FindProperty("holds"), look.Holds);
         so.FindProperty("look").objectReferenceValue = look;
         so.ApplyModifiedProperties();
+        AddCargo(stage, holds[holds.Count - 1]);
         SpaceBuildKit.SetFallBelow(actor, 40f);
         SpaceBuildKit.Sky(actor.gameObject.scene, actor.transform.position, 23);
 
         ForestBuildKit.Finish(root,
             "우주 유영을 만들고 씬을 저장했습니다.\n" + SpaceBuildKit.SceneFolder + "/Stage_Spacewalk.unity\n\n" +
-            "· 에어록 → 모듈 A(손잡이 5) → 도는 태양광 바퀴 → 연결 노드(에어록 표지 2) → 흔들리는 안테나 → 모듈 B(떠다니는 바위) → 에어록 표지 3 → 관측실 돔 꼭대기 해치(손잡이 14개, 약 85 m)\n" +
+            "· 에어록 → 모듈 A(손잡이 5) → 도는 태양광 바퀴 → 연결 노드(에어록 표지 2) → 흔들리는 안테나 → 모듈 B(떠다니는 바위) → 에어록 표지 3 → 쌍등 화물 돔의 보물상자(외벽과 위성 경로)\n" +
             "· 시점 = 손잡이 고르기, 점프 = 힘 모으기, 다시 점프 = 출발(직선 비행, 방향 못 바꿈)\n" +
             "· 너무 세면 손이 미끄러지고 부딪히면 생명줄이 원래 손잡이로 당김, 산소가 다 떨어지면 마지막 표지로\n" +
-            "· 난이도: 산소 Space Oxygen (90/70/50초), 잡을 수 있는 최고 속도 Space Catch Speed (8.5/7.5/6.5)", DialogTitle);
+            "· 난이도: 산소 Space Oxygen (81/63/45초), 잡을 수 있는 최고 속도 Space Catch Speed (8.5/7.5/6.5)", DialogTitle);
+    }
+
+    internal static void AddCargo(SpacewalkStageController stage, SpaceHandhold final)
+    {
+        Transform grip = final.transform;
+        Vector3 deck = new Vector3(0f, -2.1f, 1.3f);
+        SpaceBuildKit.CargoLights(grip, deck);
+        TreasureChestFx chest = SpaceBuildKit.Treasure(grip, deck, 180f);
+        var so = new SerializedObject(stage);
+        so.FindProperty("cargo").objectReferenceValue = chest;
+        so.ApplyModifiedProperties();
     }
 
     // ---------- handholds ----------

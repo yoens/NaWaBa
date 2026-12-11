@@ -95,6 +95,43 @@ public class NaWaBaAudio : MonoBehaviour
         if (a != null) a.PlayEffect(id, volume, pitch, position, range);
     }
 
+    private AudioClip spaceDoorOpen, spaceDoorClose;
+
+    public static void PlaySpaceDoor(bool opening, Vector3? position = null)
+    {
+        var audio = Ensure();
+        if (audio == null) return;
+        AudioClip clip = opening
+            ? (audio.spaceDoorOpen ??= Resources.Load<AudioClip>("NaWaBaSFX/SpaceDoor_Open"))
+            : (audio.spaceDoorClose ??= Resources.Load<AudioClip>("NaWaBaSFX/SpaceDoor_Close"));
+        audio.PlayClip(clip, 0.8f * audio.EffectGain, 1f, position, 45f);
+    }
+
+    private AudioClip shipEngineStart, shipEngineStop;
+    private AudioSource shipEngineVoice;
+
+    // The debris craft's engine (Resources/NaWaBaSFX/ShipEngine_Start / _Stop). A new start / stop
+    // cuts the one still playing, so quick SPACE presses do not stack.
+    public static void PlayShipEngine(bool starting)
+    {
+        var audio = Ensure();
+        if (audio == null) return;
+        AudioClip clip = starting
+            ? (audio.shipEngineStart ??= Resources.Load<AudioClip>("NaWaBaSFX/ShipEngine_Start"))
+            : (audio.shipEngineStop ??= Resources.Load<AudioClip>("NaWaBaSFX/ShipEngine_Stop"));
+        AudioSource last = audio.shipEngineVoice;
+        if (last != null && last.isPlaying && (last.clip == audio.shipEngineStart || last.clip == audio.shipEngineStop))
+            last.Stop();
+        AudioSource voice = audio.PlayClip(clip, 0.8f * audio.EffectGain, 1f, null, 0f);
+        // The start clip hums quietly for 0.9 s before the engine catches (felt slow, 2026-12-10):
+        // skip to just before it, keeping a short wind-up.
+        if (voice != null && starting && clip.length > ShipEngineStartSkip)
+            voice.time = Mathf.Max(voice.time, ShipEngineStartSkip);
+        audio.shipEngineVoice = voice;
+    }
+
+    private const float ShipEngineStartSkip = 0.75f;
+
     // Memory puzzle: one note per colour slot.
     public static void PlayTone(int index, float volume = 1f)
     {
@@ -108,7 +145,9 @@ public class NaWaBaAudio : MonoBehaviour
     {
         NaWaBaAudio a = Ensure();
         if (a == null || a.bank == null) return;
-        NaWaBaSoundBank.Footsteps set = a.bank.FootstepsFor(SceneManager.GetActiveScene().name);
+        string scene = SceneManager.GetActiveScene().name;
+        if (NaWaBaStageList.Instance?.RegionOf(scene) == 4) return;
+        NaWaBaSoundBank.Footsteps set = a.bank.FootstepsFor(scene);
         if (set == null)
         {
             a.PlayEffect(NaWaBaSfx.Footstep, volume, pitch, null, 0f);
@@ -247,9 +286,9 @@ public class NaWaBaAudio : MonoBehaviour
         PlayClip(clip, Mathf.Clamp01(e.volume * volume) * EffectGain, p, position, range);
     }
 
-    private void PlayClip(AudioClip clip, float gain, float pitch, Vector3? position, float range)
+    private AudioSource PlayClip(AudioClip clip, float gain, float pitch, Vector3? position, float range)
     {
-        if (clip == null || gain <= 0f) return;
+        if (clip == null || gain <= 0f) return null;
         AudioSource source;
         if (position.HasValue)
         {
@@ -272,6 +311,7 @@ public class NaWaBaAudio : MonoBehaviour
         // makes steps and hits feel late).
         source.time = SoundStart(clip);
         source.Play();
+        return source;
     }
 
     private readonly Dictionary<AudioClip, float> soundStart = new Dictionary<AudioClip, float>();

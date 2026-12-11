@@ -1,9 +1,6 @@
 using UnityEngine;
 
-// The observatory telescope (우주 4): a carriage on a rail along the window with an eyepiece that
-// goes up and down. Walking onto it looks through it (the host's stage decides; game players' PCs
-// get it from SpaceObservatoryVisualSync): the camera sits at the eyepiece and looks at the
-// constellation being solved, narrower. A / D slide it (Along 0..1), W / S raise it (Height 0..1).
+// A fixed eyepiece pans in azimuth and elevation. Both the chart and the camera use this frame.
 [DefaultExecutionOrder(300)]
 public class SpaceTelescope : MonoBehaviour
 {
@@ -14,15 +11,53 @@ public class SpaceTelescope : MonoBehaviour
     [SerializeField] private StarPattern[] patterns = new StarPattern[0];
 
     private Camera cam;
-    private float normalFov = -1f;
+    private float normalFov, normalNear;
+    private bool usingLens;
+
+    private void OnDisable() => RestoreLens();
+
+    private void RestoreLens()
+    {
+        if (usingLens && cam != null)
+        {
+            cam.fieldOfView = normalFov;
+            cam.nearClipPlane = normalNear;
+        }
+        if (usingLens)
+        {
+            foreach (var body in foregroundBodies) if (body != null) body.forceRenderingOff = false;
+            foreach (var pattern in patterns) if (pattern != null) pattern.SetLensView(false);
+        }
+        usingLens = false;
+    }
 
     public float Along { get; set; } = 0.5f;
     public float Height { get; set; } = 0.3f;
     public bool InUse { get; set; }
-    public int Pattern { get; set; }
+    public const float MinAzimuth = -56f, MaxAzimuth = 56f, MinElevation = -6f, MaxElevation = 58f;
+    public Vector2 Heading => new Vector2(Mathf.Lerp(MinAzimuth, MaxAzimuth, Along), Mathf.Lerp(MinElevation, MaxElevation, Height));
+    public Quaternion Aim => transform.rotation * Quaternion.Euler(-Heading.y, Heading.x, 0f);
+    public Vector2 Coordinates(Vector3 worldDirection)
+    {
+        Vector3 d = transform.InverseTransformDirection(worldDirection.normalized);
+        return new Vector2(Mathf.Atan2(d.x, d.z), Mathf.Asin(Mathf.Clamp(d.y, -1f, 1f))) * Mathf.Rad2Deg;
+    }
 
-    public float RailLength => railStart != null && railEnd != null ? Vector3.Distance(railStart.position, railEnd.position) : 1f;
-    public float Rise => eyeHigh - eyeLow;
+    private Renderer[] foregroundBodies;
+    private void Awake()
+    {
+        var bodies = new System.Collections.Generic.List<Renderer>();
+        foreach (var root in gameObject.scene.GetRootGameObjects())
+        {
+            var field = root.GetComponentInChildren<SpaceStarfield>(true);
+            if (field == null) continue;
+            foreach (Transform body in field.transform.parent)
+                if (body != field.transform && body.TryGetComponent(out Renderer r) && !r.forceRenderingOff) bodies.Add(r);
+        }
+        foregroundBodies = bodies.ToArray();
+        foreach (var pattern in patterns) pattern.Prepare(Eye);
+    }
+
     public StarPattern[] Patterns => patterns;
 
     public void Configure(Transform start, Transform end, Transform carriageModel, Transform mastModel, Transform tubeModel,
@@ -38,17 +73,11 @@ public class SpaceTelescope : MonoBehaviour
         patterns = constellations;
     }
 
-    public Vector3 Base => Vector3.Lerp(railStart.position, railEnd.position, Mathf.Clamp01(Along));
-    public Vector3 Eye => Base + Vector3.up * Mathf.Lerp(eyeLow, eyeHigh, Mathf.Clamp01(Height));
+    public Vector3 Base => Vector3.Lerp(railStart.position, railEnd.position, 0.5f);
+    public Vector3 Eye => Base + Vector3.up * Mathf.Lerp(eyeLow, eyeHigh, 0.5f);
 
     // Where the character stands at it (behind the eyepiece, on the room side).
     public Vector3 Seat => Base - railStart.forward * 0.9f;
-
-    // The eye for a rail position (the builder puts each constellation's view point on the rail).
-    public Vector3 EyeAt(float along, float height) =>
-        Vector3.Lerp(railStart.position, railEnd.position, along) + Vector3.up * Mathf.Lerp(eyeLow, eyeHigh, height);
-
-    private StarPattern Current => patterns.Length == 0 ? null : patterns[Mathf.Clamp(Pattern, 0, patterns.Length - 1)];
 
     private void LateUpdate()
     {
@@ -56,26 +85,34 @@ public class SpaceTelescope : MonoBehaviour
         if (carriage != null) carriage.position = Base;
         if (mast != null)
         {
-            float h = Mathf.Lerp(eyeLow, eyeHigh, Mathf.Clamp01(Height));
+            float h = Mathf.Lerp(eyeLow, eyeHigh, 0.5f);
             mast.position = Base + Vector3.up * (h * 0.5f);
             mast.localScale = new Vector3(mast.localScale.x, h, mast.localScale.z);
         }
-        StarPattern p = Current;
         if (tube != null)
         {
             tube.position = Eye;
-            if (p != null) tube.rotation = Quaternion.LookRotation(p.Centre - Eye, Vector3.up);
+            tube.rotation = Aim;
         }
 
         if (cam == null) cam = Camera.main;
         if (cam == null) return;
-        if (normalFov < 0f) normalFov = cam.fieldOfView;
-        if (!InUse || p == null || StageSceneLoader.ResultShowing)
+        if (!InUse || StageSceneLoader.ResultShowing)
         {
-            if (cam.fieldOfView != normalFov) cam.fieldOfView = normalFov;
+            RestoreLens();
             return;
         }
-        cam.fieldOfView = fieldOfView;
-        cam.transform.SetPositionAndRotation(Eye, Quaternion.LookRotation(p.Centre - Eye, Vector3.up));
+        if (!usingLens)
+        {
+            normalFov = cam.fieldOfView;
+            normalNear = cam.nearClipPlane;
+            foreach (var body in foregroundBodies) body.forceRenderingOff = true;
+            foreach (var pattern in patterns) pattern.SetLensView(true);
+            usingLens = true;
+        }
+        // Keep the calibrated eye position while looking past the tube and window frame.
+        cam.nearClipPlane = Mathf.Max(normalNear, 4f);
+        cam.fieldOfView = fieldOfView * 0.55f;
+        cam.transform.SetPositionAndRotation(Eye, Aim);
     }
 }

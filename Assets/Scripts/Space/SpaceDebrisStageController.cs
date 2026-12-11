@@ -33,12 +33,12 @@ public class SpaceDebrisStageController : ForestStageBase
     [SerializeField] private SpaceViewLock viewLock;
     [SerializeField] private float halfWidth = 9f;
     [SerializeField] private float halfHeight = 6f;
-    [SerializeField] private float[] beacons = { 68f, 122f, 176f };
+    [SerializeField] private float[] beacons = { 68f, 122f, 208f };
     [Tooltip("Past this the craft lines up for docking by itself.")]
-    [SerializeField] private float dockStart = 176f;
-    [SerializeField] private float holdZ = 184f;
+    [SerializeField] private float dockStart = 208f;
+    [SerializeField] private float holdZ = 216f;
     [Tooltip("Where the craft's character is when the craft's nose meets the port.")]
-    [SerializeField] private float dockZ = 194f;
+    [SerializeField] private float dockZ = 226f;
     [SerializeField] private SpaceDockPort port;
     [SerializeField] private SpaceDrifter stationSpin;
 
@@ -81,7 +81,7 @@ public class SpaceDebrisStageController : ForestStageBase
     protected override string Controls => "move,jump";
     protected override string ChapterSubtitle => "부서진 위성들의 바다";
     protected override string ChapterStory => "도시의 로켓이 멈춘 곳. 작은 탐사선 앞으로 잔해와 운석이 떠다니고, 그 너머에서 커다란 정거장이 천천히 돈다.";
-    protected override string ContinueCaption => "정거장에 도킹했다 — 안쪽 통로는 부서져 있다";
+    protected override string ContinueCaption => "정거장 도킹 완료 · 중력 구획의 기압이 오른다";
     protected override string Hint => flight == Flight.Flying
         ? "W / S: UP / DOWN  ·  A / D: LEFT / RIGHT  ·  SPACE: ENGINE ON / OFF"
         : "A / D: ROLL  ·  SPACE: PUSH IN / HOLD";
@@ -217,7 +217,7 @@ public class SpaceDebrisStageController : ForestStageBase
         if (jump)
         {
             engine = !engine;
-            NaWaBaAudio.Play(engine ? NaWaBaSfx.Push : NaWaBaSfx.Release);
+            NaWaBaAudio.PlayShipEngine(engine);
         }
         vel.z = engine ? Mathf.MoveTowards(vel.z, maxSpeed, thrust * dt) : Mathf.MoveTowards(vel.z, 0f, brake * dt);
         vel.x = Side(vel.x, move.x, dt);
@@ -278,14 +278,14 @@ public class SpaceDebrisStageController : ForestStageBase
                 {
                     flight = Flight.Pushing;
                     offLine = 0f;
-                    NaWaBaAudio.Play(NaWaBaSfx.Push);
+                    NaWaBaAudio.PlayShipEngine(true);
                 }
                 break;
             case Flight.Pushing:
                 if (jump)
                 {
                     flight = Flight.Holding;
-                    NaWaBaAudio.Play(NaWaBaSfx.Release);
+                    NaWaBaAudio.PlayShipEngine(false);
                     break;
                 }
                 pos.z += pushSpeed * dt;
@@ -317,12 +317,14 @@ public class SpaceDebrisStageController : ForestStageBase
         flight = Flight.Lining;
     }
 
+    internal bool IsDocked => flight == Flight.Docked;
+
     private void DockNow()
     {
         flight = Flight.Docked;
         rollRate = SpinRate;
         roll = SlotAngle;
-        NaWaBaAudio.Play(NaWaBaSfx.DoorGate);
+        NaWaBaAudio.PlaySpaceDoor(true);
         Clear(breaks > 0 ? $" (탐사선 {breaks}번 고장)" : bumps > 0 ? $" (도킹 충돌 {bumps}번)" : "");
     }
 
