@@ -9,6 +9,8 @@ using UnityEngine;
 // Time limit (user request 2026-11-30, by difficulty: keepTimeLimit): the clock runs while
 // playing (also while knocked down), stops for the intro, handoffs and the treasure. Running out
 // = back to the entrance with the whole time again, checkpoints reset.
+// The end of the region (2026-12-11 user request): after the treasure, TreasureReturnShot carries
+// the chest back to the lobby sky ship, then the result screen.
 [DefaultExecutionOrder(-100)]
 public class KeepStageController : MonoBehaviour, IStageFlow, ITrapStage
 {
@@ -41,7 +43,7 @@ public class KeepStageController : MonoBehaviour, IStageFlow, ITrapStage
 
     private const string StageControls = "move,jump,look";
 
-    private enum State { Intro, Playing, Hit, TimeOver, Treasure, Finished, Advancing }
+    private enum State { Intro, Playing, Hit, TimeOver, Treasure, Returning, Finished, Advancing }
 
     private State state = State.Intro;
     private StageHandoff handoff;
@@ -54,6 +56,12 @@ public class KeepStageController : MonoBehaviour, IStageFlow, ITrapStage
     private string nextScene = "";
     private string[] resultLines;
     private string statusLabel = "";
+    private TreasureReturnShot returnShot;
+    private RunRecord.Player returnPlayer;
+
+    // Game players' PCs replay the treasure and the trip to the ship (KeepVisualSync).
+    internal int ReturnFrame => returnShot != null ? returnShot.Frame : 0;
+    private bool Done => state == State.Finished || state == State.Advancing || state == State.Returning;
 
     private bool IsSinglePlayer => GameSession.Mode != GameMode.Multiplayer;   // a game player (MultiplayerClient) plays locally too
     private bool IntroPlaying => intro != null && intro.IsPlaying;
@@ -216,7 +224,7 @@ public class KeepStageController : MonoBehaviour, IStageFlow, ITrapStage
         float dt = Time.deltaTime;
         handoff.Tick(dt);
 
-        bool done = state == State.Finished || state == State.Advancing;
+        bool done = Done;
         if (usesPersistentGateway)
             gateway.AllowRemoteApproval = gateway.isActiveAndEnabled && !done && inputRouter.isActiveAndEnabled;
 
@@ -273,6 +281,10 @@ public class KeepStageController : MonoBehaviour, IStageFlow, ITrapStage
                 if (advanceLeft <= 0f && !StageSceneLoader.IsLoading &&
                     !StageSceneLoader.Load(nextScene, this, this, carryControl: true))
                     FinishRun(RunRecord.Current(gateway));
+                break;
+            case State.Returning:
+                SetStatus(returnShot.Frame > 4 ? "(SPACE: SKIP)" : "");
+                if (returnShot.Advance(dt)) FinishAfterReturn();
                 break;
             case State.Finished:
                 SetStatus("ALL CLEAR!");
@@ -383,7 +395,31 @@ public class KeepStageController : MonoBehaviour, IStageFlow, ITrapStage
             return;
         }
         StageSceneLoader.CompleteRegion(gameObject.scene.name, nextScene);
+        if (BeginReturn(player)) return;
         FinishRun(player);
+    }
+
+    // The opened chest goes back to the lobby ship with the character before the result screen.
+    private bool BeginReturn(RunRecord.Player player)
+    {
+        TreasureChestFx treasure = FindInScene<TreasureChestFx>();
+        if (treasure == null || !treasure.IsOpen) return false;
+        returnShot = TreasureReturnShot.Begin(FindInScene<ClimbCameraController>(), actor, treasure, true);
+        if (returnShot == null) return false;
+        returnPlayer = player;
+        state = State.Returning;
+        if (usesPersistentGateway)
+            gateway.ReportRunEvent("stage_cleared", $"{player.Name}님이 보물을 배로 가져갑니다!");
+        return true;
+    }
+
+    private void FinishAfterReturn()
+    {
+        FinishRun(returnPlayer);
+        // The follow camera is off for the last shot and does not free the mouse: do it here so
+        // the result buttons can be clicked.
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
     }
 
     private void FinishRun(RunRecord.Player player)
@@ -410,7 +446,7 @@ public class KeepStageController : MonoBehaviour, IStageFlow, ITrapStage
 
     private void OnRemotePreparing()
     {
-        if (state == State.Finished || state == State.Advancing)
+        if (Done)
         {
             gateway.ReclaimControl();
             return;
@@ -431,7 +467,7 @@ public class KeepStageController : MonoBehaviour, IStageFlow, ITrapStage
 
     private void OnRemoteEnded()
     {
-        if (state == State.Finished || state == State.Advancing) handoff.Reset();
+        if (Done) handoff.Reset();
         else handoff.OnEnded();
         inputRouter.UseLocalInput();
     }

@@ -72,7 +72,6 @@ public class SpaceDebrisStageController : ForestStageBase
     private bool engine;
     private Flight flight;
     private float roll, rollRate, offLine;
-    private bool wasMatched;
     private int hullLeft, beaconReached = -1, breaks, bumps;
     private float safeLeft;
 
@@ -256,9 +255,6 @@ public class SpaceDebrisStageController : ForestStageBase
         rollRate += (-move.x * rollPush + (flight == Flight.Lining ? 0f : wander)) * dt;
         rollRate = Mathf.Clamp(rollRate, -120f, 120f);
         roll = Mathf.Repeat(roll + rollRate * dt + 180f, 360f) - 180f;
-        bool lined = flight != Flight.Lining && Matched;
-        if (lined && !wasMatched) NaWaBaAudio.Play(NaWaBaSfx.Correct);
-        wasMatched = lined;
 
         // The craft keeps on the station's axis by itself.
         float ease = 1f - Mathf.Exp(-2.2f * dt);
@@ -325,7 +321,7 @@ public class SpaceDebrisStageController : ForestStageBase
         rollRate = SpinRate;
         roll = SlotAngle;
         NaWaBaAudio.PlaySpaceDoor(true);
-        Clear(breaks > 0 ? $" (탐사선 {breaks}번 고장)" : bumps > 0 ? $" (도킹 충돌 {bumps}번)" : "");
+        Clear(breaks > 0 ? $" (탐사선 {breaks}번 고장)" : bumps > 0 ? $" (도킹 충돌 {bumps}번)" : "", playChapterSound: false);
     }
 
     private void Hit(SpaceHazard hazard, Vector3 centre)

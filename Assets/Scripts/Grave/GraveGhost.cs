@@ -54,8 +54,11 @@ public class GraveGhost : MonoBehaviour
         }
     }
 
+    private SceneSound wind;
+
     private void Update()
     {
+        if (GraveClock.Delta > 0f) SceneSound.Sustain(ref wind, transform, "Ghost_Wind_Loop", .26f, range: 13f);
         Place(GraveClock.Time);
     }
 

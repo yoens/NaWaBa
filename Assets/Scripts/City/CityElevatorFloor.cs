@@ -54,6 +54,28 @@ public class CityElevatorFloor : MonoBehaviour
     public CityCore Core => core;
     public int PedestalCount => pedestals.Length;
     public Transform Pedestal(int i) => pedestals[i];
+    private PressButton[] socketButtons;
+    public PressButton SocketButton(int i) => socketButtons[i];
+
+    private void Awake()
+    {
+        socketButtons = new PressButton[pedestals.Length];
+        for (int i = 0; i < pedestals.Length; i++)
+        {
+            Transform stand = pedestals[i];
+            if (stand == null) continue;
+            foreach (Transform sibling in stand.parent)
+            {
+                if (sibling.name != "Socket") continue;
+                Vector3 offset = stand.InverseTransformPoint(sibling.position);
+                if (new Vector2(offset.x, offset.z).sqrMagnitude > 0.01f) continue;
+                sibling.SetParent(stand, true);
+                break;
+            }
+            socketButtons[i] = stand.gameObject.AddComponent<PressButton>();
+            socketButtons[i].Configure(stand, 0.08f);
+        }
+    }
     public bool HasWires => powerBox != null && wireStarts.Length > 0 && wireStarts.Length == pedestalOfStart.Length;
     public int WireCount => wireStarts.Length;
     public int BoxAt { get; private set; } = -1;
@@ -115,6 +137,12 @@ public class CityElevatorFloor : MonoBehaviour
             foreach (Transform fan in fans)
                 if (fan != null) fan.Rotate(0f, 360f * fanSpeed * dt, 0f, Space.Self);
         if (beeper) Beep(dt);
+    }
+
+    private void LateUpdate()
+    {
+        if (core != null && core.State == CityCore.Where.Placed)
+            core.transform.position = SocketTop(core.PlacedOn);
     }
 
     // The lamps one after another from the door, each with a short fluorescent flicker.

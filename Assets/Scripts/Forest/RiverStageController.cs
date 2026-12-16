@@ -6,7 +6,8 @@ using UnityEngine;
 // player steers left/right and speeds up / slows down (forward / back). In bends the current
 // pushes the boat to the outside, waterfalls speed it up. Rocks and logs damage the hull; the
 // run fails when the hull breaks or the time runs out, and restarts from the top.
-// The river forks twice (RiverCourse lanes): each time one way is safer, the other faster.
+// The river forks twice (RiverCourse lanes): one current everywhere; the short way is narrow and
+// crowded, the long way wide and simple (map v2, 2026-12-16).
 // Difficulty: time limit and hull points (riverTimeLimit / riverHull).
 // Handoff rule (user decision 2026-12-01, replaces "one player per try", like the crypt):
 // approvals at any time during play, also mid-run - everything pauses for the handoff and the
@@ -56,12 +57,10 @@ public class RiverStageController : MonoBehaviour, IStageFlow
     [Tooltip("How much of the steering turns the boat's nose (the rest is drift).")]
     [SerializeField, Range(0f, 1f)] private float steerYaw = 0.75f;
     [Tooltip("How much the camera turns with the boat's nose (0 = follows the river only).")]
-    [SerializeField, Range(0f, 0.5f)] private float cameraFollowsNose = 0.12f;
+    [SerializeField, Range(0f, 1f)] private float cameraFollowsNose = 0.45f;
     [Tooltip("Bends push the boat to the outside: speed^2 x curvature x this (m/s sideways).")]
     [SerializeField, Range(0f, 1.5f)] private float bendPush = 0.4f;
     [SerializeField, Min(0f)] private float maxBendPush = 4.5f;
-    [Tooltip("Extra speed going down a waterfall: x (1 + steepness x this).")]
-    [SerializeField, Range(0f, 4f)] private float fallBoost = 1.5f;
     [Tooltip("Forward held: current x (1 + this).")]
     [SerializeField, Range(0f, 1f)] private float throttleGain = 0.45f;
     [Tooltip("Back held: current x (1 - this). The boat never stops.")]
@@ -80,11 +79,11 @@ public class RiverStageController : MonoBehaviour, IStageFlow
     [SerializeField] private float seatHeight = 0.25f;
 
     [Header("Camera")]
-    [SerializeField] private float cameraBack = 8.5f;
-    [SerializeField] private float cameraUp = 4.5f;
-    [SerializeField] private float cameraLookAhead = 9f;
-    [SerializeField] private float cameraSmooth = 0.15f;
-    [SerializeField] private float fovFast = 72f;
+    [SerializeField] private float cameraBack = 5.2f;
+    [SerializeField] private float cameraUp = 2.6f;
+    [SerializeField] private float cameraLookAhead = 7f;
+    [SerializeField] private float cameraSmooth = 0.08f;
+    [SerializeField] private float fovFast = 66f;
 
     [Header("After the run")]
     [SerializeField] private string newGameSceneName = "Stage_Dodge";
@@ -338,6 +337,8 @@ public class RiverStageController : MonoBehaviour, IStageFlow
         SnapCamera();
     }
 
+    private SceneSound waterSound;
+
     private void Update()
     {
         if (!initialized) return;
@@ -355,8 +356,16 @@ public class RiverStageController : MonoBehaviour, IStageFlow
             actor.ScriptedGrounded = true;
         }
         bool paused = handoff.Paused && !Done;
+        if (!paused && state == State.Running && boat != null)
+            SceneSound.Sustain(ref waterSound, boat, "Boat_Water_Loop", .38f);
         foreach (RiverObstacle o in obstacles) if (o != null) o.Paused = paused;
-        foreach (RiverFloater f in floaters) if (f != null) f.Paused = paused;
+        foreach (RiverFloater f in floaters)
+        {
+            if (f == null) continue;
+            f.Paused = paused;
+            if (!paused && state == State.Running && boat != null)
+                f.CheckBoatContact(boat, boatRadius, boatHalfLength);
+        }
         foreach (RiverWaterFlow w in flows) if (w != null) w.Paused = paused;
         if (paused)
         {
@@ -390,7 +399,7 @@ public class RiverStageController : MonoBehaviour, IStageFlow
                     countdownShown = -1;
                     NaWaBaAudio.Play(NaWaBaSfx.CountdownGo);
                     state = State.Running;
-                    speed = course.Get(lane).current;
+                    speed = RiverCourse.CurrentSpeed;
                     invulnerable = startGrace;
                 }
                 break;
@@ -403,7 +412,9 @@ public class RiverStageController : MonoBehaviour, IStageFlow
                     failedOnTime = true;
                     Fail();
                 }
-                if (state == State.Running) SetStatus(Loc.F("{0:0.0}s  HULL {1}/{2}", TimeLeft, hullLeft, hull));
+                // Time, hull and speed in the top line (2026-12-16 user request, no side panel).
+                if (state == State.Running)
+                    SetStatus(Loc.F("TIME {0:0.0}s  ·  HULL {1}/{2}  ·  SPEED {3:0} km/h", TimeLeft, hullLeft, hull, speed * 3.6f));
                 break;
             case State.Failed:
                 timer -= dt;
@@ -442,8 +453,7 @@ public class RiverStageController : MonoBehaviour, IStageFlow
         float throttle = Mathf.Clamp(move.y, -1f, 1f);
         float factor = throttle >= 0f ? 1f + throttle * throttleGain : 1f + throttle * brakeGain;
         slowFactor = Mathf.MoveTowards(slowFactor, 1f, dt / slowRecover);
-        float drop = Mathf.Max(0f, -course.Slope(lane, s));
-        float wanted = course.Get(lane).current * factor * slowFactor * (scraping ? 0.8f : 1f) * (1f + drop * fallBoost);
+        float wanted = RiverCourse.CurrentSpeed * factor * slowFactor * (scraping ? 0.8f : 1f);
         speed = Mathf.MoveTowards(speed, wanted, dt * 9f);
         if (invulnerable > 0f) invulnerable = Mathf.Max(0f, invulnerable - dt);
 
@@ -451,6 +461,8 @@ public class RiverStageController : MonoBehaviour, IStageFlow
         if (state != State.Running) return;
         PlaceBoat(dt, false);
         CheckObstacles();
+        // Never stuck: whatever it rubs against, the current keeps the boat going.
+        if (state == State.Running) speed = Mathf.Max(speed, RiverCourse.CurrentSpeed * 0.35f);
     }
 
     // Downstream by the speed, sideways by the steering (and the bend's push); changes lane at the ends.
@@ -463,9 +475,11 @@ public class RiverStageController : MonoBehaviour, IStageFlow
         lateralVelocity = Mathf.Lerp(lateralVelocity, target, 1f - Mathf.Exp(-rate * dt));
         float push = Mathf.Clamp(-course.Curvature(lane, s) * speed * speed * bendPush, -maxBendPush, maxBendPush);
         bendPushNow = Mathf.Lerp(bendPushNow, push, 1f - Mathf.Exp(-bendPushEase * dt));
-        push = bendPushNow;
+        push = bendPushNow + course.ForkCrossCurrent(lane, s, steer, speed, bankMargin);
+        float before = lateral;
         lateral += (lateralVelocity + push) * dt;
-        s += speed * dt;
+        // The inside of a bend is really shorter (same current everywhere, map v3).
+        s += speed * dt * course.Progress(lane, s, before);
 
         while (s >= course.Get(lane).Length)
         {
@@ -479,11 +493,21 @@ public class RiverStageController : MonoBehaviour, IStageFlow
                 break;
             }
             float over = s - current.Length;
-            lane = current.IsFork ? (lateral < 0f ? current.next[0] : current.next[1]) : current.next[0];
-            if (current.IsFork) Debug.Log($"[River] fork: {(lateral < 0f ? "left" : "right")} -> {course.Get(lane).name}", this);
             s = over;
+            if (current.IsFork)
+            {
+                course.Sample(lane, current.Length, out Vector3 incoming, out _);
+                Vector3 displacement = incoming * over + RiverCourse.Right(incoming) * lateral;
+                bool goLeft = lateral < 0f || (lateral == 0f && steer < 0f);
+                lane = current.next[goLeft ? 0 : 1];
+                course.Sample(lane, 0f, out Vector3 outgoing, out _);
+                s = Mathf.Max(0f, Vector3.Dot(displacement, outgoing));
+                lateral = Vector3.Dot(displacement, RiverCourse.Right(outgoing));
+            }
+            else lane = current.next[0];
         }
 
+        course.FollowFork(ref lane, ref s, ref lateral, bankMargin);
         course.Sample(lane, s, out _, out float halfWidth);
         float limit = Mathf.Max(0f, halfWidth - bankMargin);
         scraping = false;
@@ -492,6 +516,13 @@ public class RiverStageController : MonoBehaviour, IStageFlow
             scraping = Mathf.Sign(lateralVelocity + push) == Mathf.Sign(lateral);
             lateral = Mathf.Clamp(lateral, -limit, limit);
             if (Mathf.Sign(lateralVelocity) == Mathf.Sign(lateral)) lateralVelocity = 0f;
+        }
+        // The island in a bend: slides the boat along its side, never slows it (the side it came
+        // from is kept, so nothing picks a way for the player).
+        if (course.KeepOffIsland(lane, s, ref lateral, before, bankMargin))
+        {
+            course.IslandAt(lane, s, out _, out _, out float center);
+            if ((lateral < center) == (lateralVelocity > 0f)) lateralVelocity = 0f;
         }
     }
 
@@ -560,7 +591,7 @@ public class RiverStageController : MonoBehaviour, IStageFlow
         shake = 0.7f;
         hitFlash = 1f;
         o.Flash();
-        NaWaBaAudio.Play(NaWaBaSfx.Hit);
+        o.PlayImpact();
         Debug.Log($"[River] hit {o.name}, hull {hullLeft}/{hull}", this);
         if (hullLeft <= 0) Fail();
     }
@@ -735,7 +766,7 @@ public class RiverStageController : MonoBehaviour, IStageFlow
         along = along.sqrMagnitude > 0.0001f ? along.normalized : Vector3.forward;
         Vector3 at = boat != null ? boat.position : actor.transform.position;
         position = at - along * cameraBack + Vector3.up * cameraUp;
-        Vector3 look = at + along * cameraLookAhead + Vector3.up * 0.5f;
+        Vector3 look = at + along * cameraLookAhead + Vector3.up * 0.8f;
         rotation = Quaternion.LookRotation(look - position, Vector3.up);
     }
 
@@ -951,6 +982,9 @@ public class RiverStageController : MonoBehaviour, IStageFlow
         if (!initialized || !lookKnown) return;
         halfTrip = Mathf.Clamp(halfRoundTrip, 0f, 0.5f);
         bool running = look.state == State.Running && !look.paused;
+        if (running && boat != null)
+            foreach (RiverFloater floater in floaters)
+                if (floater != null) floater.CheckBoatContact(boat, boatRadius, boatHalfLength);
         if (runnerSim && (!myTurn || !running || look.tryNumber != simTry)) StopRunnerSim();
         if (!runnerSim && myTurn && running && look.tryNumber != parkedTry) StartRunnerSim();
 
@@ -1033,7 +1067,7 @@ public class RiverStageController : MonoBehaviour, IStageFlow
         shake = 0.7f;
         hitFlash = 1f;
         o.Flash();
-        NaWaBaAudio.Play(NaWaBaSfx.Hit);
+        o.PlayImpact();
         RunnerContact.Report("river", o);
     }
 
@@ -1062,7 +1096,6 @@ public class RiverStageController : MonoBehaviour, IStageFlow
         if (!initialized || !lookKnown) return;
         float w = NaWaBaGUI.W, h = NaWaBaGUI.H;
         if (hitFlash > 0f) NaWaBaGUI.Fill(new Rect(0, 0, w, h), new Color(0.8f, 0f, 0f, 0.28f * hitFlash));
-        if (look.state != State.Finished && look.state != State.Intro) DrawGauges();
         if (!look.paused && look.state == State.Ready) DrawReady();
     }
 
@@ -1084,10 +1117,8 @@ public class RiverStageController : MonoBehaviour, IStageFlow
 
         float w = NaWaBaGUI.W, h = NaWaBaGUI.H;
         if (hitFlash > 0f) NaWaBaGUI.Fill(new Rect(0, 0, w, h), new Color(0.8f, 0f, 0f, 0.28f * hitFlash));
-        if (state != State.Finished && state != State.Intro) DrawGauges();
         bool paused = handoff.Paused && !Done;
         if (!paused && state == State.Ready) DrawReady();
-        if (state == State.Running && course.Get(lane).IsFork && course.Get(lane).Length - s < 60f) DrawForkHint();
         if (state == State.Failed)
             NaWaBaGUI.Banner(Loc.T(failedOnTime ? "TIME OVER!" : "BOAT BROKE!") + "  ·  " + Loc.T("BACK TO THE START"), UITone.Danger, h * 0.42f);
         if (state == State.Finished && resultLines != null)
@@ -1100,44 +1131,15 @@ public class RiverStageController : MonoBehaviour, IStageFlow
         }
     }
 
-    // Time, hull and speed in the top-left corner.
-    private void DrawGauges()
-    {
-        var panel = new Rect(16f, 90f, 270f, 140f);
-        NaWaBaGUI.Panel(panel);
-        bool low = TimeLeft < 10f && state == State.Running;
-        NaWaBaGUI.Label(new Rect(panel.x + 18f, panel.y + 10f, panel.width - 36f, 44f), Loc.F("TIME {0:0.0}", TimeLeft), 32,
-            low ? NaWaBaUIArt.Bad : NaWaBaUIArt.Text, TextAnchor.MiddleLeft);
-
-        NaWaBaGUI.Label(new Rect(panel.x + 18f, panel.y + 56f, 70f, 26f), Loc.T("HULL"), 17, NaWaBaUIArt.SubText, TextAnchor.MiddleLeft);
-        for (int i = 0; i < hull; i++)
-        {
-            var cell = new Rect(panel.x + 82f + i * 28f, panel.y + 58f, 22f, 22f);
-            bool blink = i == hullLeft && invulnerable > 0f && Mathf.Repeat(Time.time * 8f, 1f) > 0.5f;
-            NaWaBaGUI.Fill(cell, i < hullLeft || blink ? NaWaBaUIArt.Gold : new Color(0.3f, 0.32f, 0.38f, 0.9f));
-        }
-        string route = RouteName;
-        NaWaBaGUI.Label(new Rect(panel.x + 18f, panel.y + 92f, panel.width - 36f, 26f),
-            Loc.F("SPEED {0:0} km/h", speed * 3.6f) + (route.Length > 0 ? "   " + Loc.T(route) : ""), 17, NaWaBaUIArt.Text, TextAnchor.MiddleLeft);
-    }
-
     private void DrawReady()
     {
         float w = NaWaBaGUI.W;
         // Below the chapter card (which may still be fading out after a skipped intro).
         float cw = Mathf.Min(720f, w - 40f);
-        var card = new Rect((w - cw) / 2f, NaWaBaGUI.H * 0.44f, cw, 170f);
+        var card = new Rect((w - cw) / 2f, NaWaBaGUI.H * 0.44f, cw, 135f);
         NaWaBaGUI.Panel(card);
         NaWaBaGUI.Label(new Rect(card.x, card.y + 10f, card.width, 72f), timer > 0f ? Mathf.CeilToInt(timer).ToString() : Loc.T("GO!"), 56, NaWaBaUIArt.Gold);
         NaWaBaGUI.Label(new Rect(card.x, card.y + 86f, card.width, 30f), Loc.T("LEFT / RIGHT = steer   ·   UP = faster   ·   DOWN = slower"), 18, NaWaBaUIArt.Text);
-        NaWaBaGUI.Label(new Rect(card.x, card.y + 118f, card.width, 30f), Loc.T("갈림길 2번 · 굽이에서는 물살이 바깥으로 밀어요"), 18, NaWaBaUIArt.SubText);
-    }
-
-    private void DrawForkHint()
-    {
-        RiverCourse.Lane here = course.Get(lane);
-        string left = course.Get(here.next[0]).label, right = course.Get(here.next[1]).label;
-        NaWaBaGUI.Banner($"<  {Loc.T(left)}          {Loc.T(right)}  >", UITone.Primary, NaWaBaGUI.H * 0.2f, 62f, 28);
     }
 
     private T FindInScene<T>() where T : Component

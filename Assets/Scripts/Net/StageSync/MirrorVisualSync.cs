@@ -36,8 +36,21 @@ internal sealed class MirrorVisualSync : StageVisualSnapshot, IClientHud
             Field(511, () => Mathf.RoundToInt(room.DoorProgress * 255f) * 2 + (room.Solved ? 1 : 0),
                 n => room.ShowRoom((n & 1) != 0, (n / 2) / 255f), refresh: true);
         }
+        foreach (MirrorResetPlate plate in SceneIndex.All<MirrorResetPlate>())
+            Flag(() => plate.Pressed, plate.ShowPressed);
         // "LIGHT HERE" over the crystal of the room being played (drawn with this PC's camera).
         if (stage != null) Flag(() => stage.TargetMarkerShown, shown => stage.ClientTargetMarker = shown);
+        var treasure = SceneIndex.Get<MirrorTreasure>(0);
+        TreasureReturnShot shot = null;
+        Flag(() => treasure != null && treasure.IsOpen, open => { if (open && treasure != null) treasure.Open(); });
+        Field(TreasureReturnShot.LastFrame, () => stage.ReturnFrame, frame =>
+        {
+            if (frame == 0 || treasure == null) return;
+            if (shot == null)
+                shot = TreasureReturnShot.Begin(SceneIndex.Get<ClimbCameraController>(0),
+                    SceneIndex.Get<ClimbActorController>(0), treasure.GetComponent<TreasureChestFx>(), false, leaveCave: true);
+            if (shot != null) shot.ShowFrame(frame);
+        });
     }
 
     public void DrawClientHud()

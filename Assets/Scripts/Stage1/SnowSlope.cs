@@ -99,6 +99,8 @@ public class SnowSlope : MonoBehaviour
     {
         public Transform transform;
         public Rigidbody body;
+        public SceneSound roll;
+        public bool passed;
         public float radius, travelled, spin, x;
         public int id;
     }
@@ -465,6 +467,16 @@ public class SnowSlope : MonoBehaviour
         Vector3 position = ball.travelled < 0f
             ? top + new Vector3(0f, r, -ball.travelled)          // rolling across the summit
             : top + down * ball.travelled + normal * r;          // rolling down the slope
+        if (dt > 0f && (Running || RemoteBalls))
+        {
+            SceneSound.Sustain(ref ball.roll, ball.transform, "Snowball_Roll_Loop", .35f);
+            if (!ball.passed && Target != null && ball.body.position.z >= Target.position.z && position.z < Target.position.z)
+            {
+                ball.passed = true;
+                if (Mathf.Abs(Target.position.x - position.x) <= 6f)
+                    NaWaBaAudio.Cue("Snowball_PassBy", position);
+            }
+        }
         ball.spin += snowballSpeed / Mathf.Max(0.1f, r) * Mathf.Rad2Deg * dt;
         Quaternion rotation = Quaternion.AngleAxis(-ball.spin, Vector3.right);
         if (dt > 0f) { ball.body.MovePosition(position); ball.body.MoveRotation(rotation); }

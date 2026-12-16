@@ -38,6 +38,7 @@ public class SpaceGravityStageController : ForestStageBase
     private Quaternion turnFrom, turnTo;
     private float turnT;
     private Vector3 carryLocal;
+    private Transform carryFrame;
     private Vector3Int carryCell;
     private Vector3 playerTarget;
     private int turnsMade, pushesMade;
@@ -166,7 +167,7 @@ public class SpaceGravityStageController : ForestStageBase
             return;
         }
         for (int i = cur; i < rooms.Length; i++)
-            if (!entered[i] && rooms[i].InsideCube(Body, 0.65f))
+            if (!entered[i] && rooms[i].InsideCube(Body, 0.65f, 0f))
             {
                 entered[i] = true;
                 if (i != cur)
@@ -236,28 +237,31 @@ public class SpaceGravityStageController : ForestStageBase
                 presses[cur][p].Exit();
                 continue;
             }
-            if (presses[cur][p].Stay(actor))
+            PressButton button = r.FloorSwitch(p);
+            if (presses[cur][p].Stay(actor, button))
             {
+                if (button != null) button.Pulse();
                 if (pad.IsReset)
                 {
                     NaWaBaAudio.Play(NaWaBaSfx.Reset);
                     Show("ROOM RESET");
-                    StartTurn(Quaternion.identity, Mode.Resetting);
+                    StartTurn(Quaternion.identity, Mode.Resetting, button);
                 }
-                else StartTurn(GravityCube.Tip(r.Orientation, pad.arrow), Mode.Turning);
+                else StartTurn(GravityCube.Tip(r.Orientation, pad.arrow), Mode.Turning, button);
                 return;
             }
         }
     }
 
-    private void StartTurn(Quaternion to, Mode how)
+    private void StartTurn(Quaternion to, Mode how, PressButton button = null)
     {
         mode = how;
         turnFrom = Room.Orientation;
         turnTo = to;
         turnT = 0f;
         pushCrate = -1;
-        carryLocal = Room.transform.InverseTransformPoint(Feet);
+        carryFrame = button != null ? button.Cap : Room.transform;
+        carryLocal = carryFrame.InverseTransformPoint(Feet);
         carryCell = Room.CellAt(Body);
         if (how == Mode.Turning) turnsMade++;
         NaWaBaAudio.PlayAt(NaWaBaSfx.Rotate, Room.transform.position, 1f, 0.7f);
@@ -271,7 +275,7 @@ public class SpaceGravityStageController : ForestStageBase
         GravityRoom r = Room;
         turnT = Mathf.Min(1f, turnT + dt / turnTime);
         r.SetOrientation(Quaternion.Slerp(turnFrom, turnTo, Mathf.SmoothStep(0f, 1f, turnT)));
-        Put(r.transform.TransformPoint(carryLocal));
+        Put(carryFrame.TransformPoint(carryLocal));
         if (turnT < 1f) return;
 
         r.SetOrientation(turnTo);
@@ -303,7 +307,7 @@ public class SpaceGravityStageController : ForestStageBase
         Put(at);
         actor.ScriptedVelocity = Vector3.down * fallSpeed;
         if ((at - playerTarget).sqrMagnitude > 0.0001f || moving) return;
-        NaWaBaAudio.PlayAt(NaWaBaSfx.Land, at, 0.8f);
+        if (crateThudFrame != Time.frameCount) NaWaBaAudio.PlayAt(NaWaBaSfx.Land, at, 0.8f);   // the thud covers it
         actor.ScriptedVelocity = null;
         actor.ScriptedGrounded = true;
         mode = Mode.Free;
@@ -354,11 +358,15 @@ public class SpaceGravityStageController : ForestStageBase
         }
     }
 
+    private int crateThudFrame = -1;
+
     // Moves the shown crates towards their cells; true while any is moving.
     private bool MoveCrates(int i, float dt)
     {
         GravityRoom r = rooms[i];
         bool moving = false;
+        int landed = 0;
+        Vector3 landedAt = Vector3.zero;
         for (int c = 0; c < crateCells[i].Length; c++)
         {
             Vector3 target = r.LocalCentre(crateCells[i][c]);
@@ -366,11 +374,20 @@ public class SpaceGravityStageController : ForestStageBase
             if (shown != crateShown[i][c])
             {
                 moving = true;
-                if ((shown - target).sqrMagnitude < 0.0001f)
-                    NaWaBaAudio.PlayAt(NaWaBaSfx.Push, r.transform.TransformPoint(target), 0.7f, 0.8f);
+                if ((shown - target).sqrMagnitude < 0.0001f && !(c == pushCrate && i == cur))
+                {
+                    landed++;
+                    landedAt += r.transform.TransformPoint(target);
+                }
             }
             crateShown[i][c] = shown;
             r.PlaceCrate(c, shown);
+        }
+        // Crates landing in the same frame make one, slightly louder thud.
+        if (landed > 0)
+        {
+            NaWaBaAudio.Cue("Crate_Land_Heavy", landedAt / landed, Mathf.Min(1f, .72f + .1f * (landed - 1)));
+            crateThudFrame = Time.frameCount;
         }
         return moving;
     }

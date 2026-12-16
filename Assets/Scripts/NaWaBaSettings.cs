@@ -83,7 +83,10 @@ public class NaWaBaSettings : MonoBehaviour
     {
         if (open == value) return;
         open = value;
-        NaWaBaAudio.Play(value ? NaWaBaSfx.UiClick : NaWaBaSfx.UiBack);
+        if (!value && NaWaBaAudio.SceneClip("Settings_Close", optional: true) != null)
+            NaWaBaAudio.Cue("Settings_Close");
+        else
+            NaWaBaAudio.Play(value ? NaWaBaSfx.UiClick : NaWaBaSfx.UiBack);
         // The scene's uGUI buttons under the window must not take the clicks.
         if (value)
         {

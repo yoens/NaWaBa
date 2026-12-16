@@ -14,10 +14,16 @@ public class TreasureChestFx : MonoBehaviour
     [SerializeField] private float coinSpin = 240f;
 
     private Vector3 chestScale;
-    private Vector3[] coinHome;
+    private Vector3[] coinHome, coinScale, coinFrom;
     private float t = -1f;
+    private float collectAt = -1f;
+    private const float GatherTime = 0.6f;
 
     public bool IsOpen => t >= 0f;
+    public Transform Chest => chest;
+    // The coins have gone back into the chest and the chest is no longer animated here: someone
+    // carries it (TreasureReturnShot).
+    public bool Collected => collectAt >= 0f;
 
     public void Configure(Transform chestModel, Transform[] coinModels, Light light)
     {
@@ -30,10 +36,12 @@ public class TreasureChestFx : MonoBehaviour
     {
         if (chest != null) chestScale = chest.localScale;
         coinHome = new Vector3[coins.Length];
+        coinScale = new Vector3[coins.Length];
         for (int i = 0; i < coins.Length; i++)
         {
             if (coins[i] == null) continue;
             coinHome[i] = coins[i].localPosition;
+            coinScale[i] = coins[i].localScale;
             coins[i].gameObject.SetActive(false);
         }
         if (glow != null)
@@ -53,6 +61,19 @@ public class TreasureChestFx : MonoBehaviour
         Place(0f);
     }
 
+    // The coins fly back into the chest and vanish, the light fades; the chest itself is left
+    // to whoever carries it (its scale is no longer touched here).
+    public void Collect()
+    {
+        if (!IsOpen) Open();
+        if (Collected) return;
+        collectAt = t;
+        if (chest != null) chest.localScale = chestScale;
+        coinFrom = new Vector3[coins.Length];
+        for (int i = 0; i < coins.Length; i++)
+            if (coins[i] != null) coinFrom[i] = coins[i].localPosition;
+    }
+
     private void Update()
     {
         if (t < 0f) return;
@@ -62,6 +83,11 @@ public class TreasureChestFx : MonoBehaviour
 
     private void Place(float time)
     {
+        if (collectAt >= 0f)
+        {
+            Gather(time - collectAt);
+            return;
+        }
         float k = Mathf.Clamp01(time / burstTime);
         // The chest hops twice and settles.
         if (chest != null)
@@ -84,6 +110,26 @@ public class TreasureChestFx : MonoBehaviour
             if (c >= 1f) p = home + Vector3.up * (Mathf.Sin(time * 2.2f + i) * 0.15f);
             coins[i].localPosition = p;
             coins[i].Rotate(0f, coinSpin * Time.deltaTime, 0f, Space.World);
+        }
+    }
+
+    private void Gather(float time)
+    {
+        float k = Mathf.Clamp01(time / GatherTime);
+        float e = k * k;
+        Vector3 lid = Vector3.up * 0.8f;
+        for (int i = 0; i < coins.Length; i++)
+        {
+            if (coins[i] == null || !coins[i].gameObject.activeSelf) continue;
+            coins[i].localPosition = Vector3.Lerp(coinFrom[i], lid, e);
+            coins[i].localScale = coinScale[i] * (1f - 0.8f * e);
+            coins[i].Rotate(0f, coinSpin * 2f * Time.deltaTime, 0f, Space.World);
+            if (k >= 1f) coins[i].gameObject.SetActive(false);
+        }
+        if (glow != null)
+        {
+            glow.intensity = glowIntensity * (1f - k);
+            if (k >= 1f) glow.enabled = false;
         }
     }
 }

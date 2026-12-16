@@ -328,13 +328,18 @@ public class ClimbActorController : MonoBehaviour
     private bool landingGrounded = true;
     private float airborneSince;
     public float LandedAt { get; private set; } = -10f;
+    public Vector3 LandingPosition { get; private set; }
 
     private void TrackLanding()
     {
         if (frozen) return;
         bool grounded = IsGrounded;
         if (!grounded && landingGrounded) airborneSince = Time.time;
-        else if (grounded && !landingGrounded && Time.time - airborneSince >= MinAirForLanding) LandedAt = Time.time;
+        else if (grounded && !landingGrounded && Time.time - airborneSince >= MinAirForLanding)
+        {
+            LandedAt = Time.time;
+            LandingPosition = mirrored ? mirrorPosition : body.position;
+        }
         landingGrounded = grounded;
     }
 
@@ -603,7 +608,7 @@ public class ClimbActorController : MonoBehaviour
                     stepClock = Mathf.Min(stepClock - interval, interval * 0.5f);
                     leftFoot = !leftFoot;
                     float loud = Mathf.Lerp(0.75f, 1f, Mathf.InverseLerp(1f, moveSpeed, soundSpeed));
-                    NaWaBaAudio.Footstep(loud, leftFoot ? 0.95f : 1.05f);
+                    PlayGroundFootstep(loud, leftFoot ? 0.95f : 1.05f);
                 }
             }
             else
@@ -635,6 +640,16 @@ public class ClimbActorController : MonoBehaviour
         if (landPending && !(frozen && !ScriptedVelocity.HasValue)) PlayLand(landPendingAir);
     }
 
+    private void PlayGroundFootstep(float volume, float pitch)
+    {
+        foreach (Collider surface in groundContacts.Keys)
+        {
+            if (surface != null && surface.transform.parent != null && surface.transform.parent.name == "Skybridge")
+                return;
+        }
+        NaWaBaAudio.Footstep(volume, pitch);
+    }
+
     // A foot of the run animation touches the ground (ClimbCharacterAnimator.OnFootstep).
     public void AnimationFootstep(int foot)
     {
@@ -643,7 +658,7 @@ public class ClimbActorController : MonoBehaviour
         if (!grounded || !walking || jumpAwaitingLanding || landPending || (frozen && !ScriptedVelocity.HasValue)) return;
         if (Time.time - landedAt < 0.15f) return;   // the landing thud is this step
         float loud = Mathf.Lerp(0.75f, 1f, Mathf.InverseLerp(1f, moveSpeed, soundSpeed));
-        NaWaBaAudio.Footstep(loud, foot == 0 ? 0.95f : 1.05f);
+        PlayGroundFootstep(loud, foot == 0 ? 0.95f : 1.05f);
     }
 
     private void OnDisable()

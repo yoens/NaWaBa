@@ -657,6 +657,24 @@ test("input reaches the host only while the grant is active", async env => {
     assert.equal(input.grantId, guest.grant.grantId);
 });
 
+test("temple actions and puzzle events reach the current room", async env => {
+    const host = await env.host();
+    host.send("approval_state", { allowed: true });
+    const guest = await env.guest(host);
+    await env.watch(host, guest);
+    await env.play(host, guest);
+    guest.keepInput(false);
+    guest.send("input", { ...guest.grant, sequence: ++guest.sequence, x: 0, y: 0, interact: true, journal: false });
+    let input = await host.next("input");
+    while (input.interact === undefined) input = await host.next("input");
+    assert.equal(input.interact, true);
+    assert.equal(input.journal, false);
+    host.send("run_event", { kind: "puzzle_solved", text: "수호신의 방 해결!" });
+    assert.equal((await guest.next("run_event")).kind, "puzzle_solved");
+    guest.send("input", { ...guest.grant, sequence: ++guest.sequence, x: 0, y: 0, interact: "yes" });
+    assert.equal((await host.next("control_revoked")).reason, "invalid_input");
+});
+
 test("guest release returns control (controller_stopped)", async env => {
     const host = await env.host();
     host.send("approval_state", { allowed: true });

@@ -29,14 +29,14 @@ public class MemoryPlate : MonoBehaviour
         Paint(on);
     }
 
-    // The cap is down (the host's press), so a game player's PC presses its copy with the click.
+    // The cap is down (the host's press), so a game player's PC presses its copy.
     public bool ButtonDown => button != null && button.IsDown;
 
     // A game player's PC (GateVisualSync): the host's button went down / came up.
     public void ShowPressed(bool down)
     {
         if (button == null) return;
-        if (down) button.Press();
+        if (down) button.Pulse();
         button.SetHeld(down);
     }
 
@@ -109,9 +109,9 @@ public class MemoryPlate : MonoBehaviour
         if (GameSession.IsGamePlayer) return;   // a game player's PC: the host confirms this
         ClimbActorController actor = other.GetComponentInParent<ClimbActorController>();
         if (actor == null || stage == null) return;
-        if (landing.Stay(actor))
+        if (landing.Stay(actor, button))
         {
-            if (button != null) button.Press();
+            if (button != null) button.Pulse();
             stage.OnPlatePressed(this);
         }
         if (button != null) button.SetHeld(landing.Held);

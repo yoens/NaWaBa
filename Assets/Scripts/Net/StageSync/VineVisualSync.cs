@@ -15,7 +15,16 @@ internal sealed class VineVisualSync : StageVisualSnapshot
     {
         foreach (VineRope rope in SceneIndex.All<VineRope>())
         {
-            Flag(() => rope.Held, held => rope.Held = held);
+            Flag(() => rope.Held, held =>
+            {
+                // The host's runner caught / let go of this vine: the same sound here.
+                if (held != rope.Held)
+                {
+                    if (held) VineStageController.PlayGrabSound();
+                    else VineStageController.PlayReleaseSound();
+                }
+                rope.Held = held;
+            });
             // Angle in 1/8 degree from -90 (0..1440), hands in 5 cm steps along the rope.
             // Shown with a short glide (the steps would shake the rope).
             Field(1440, () => Mathf.Clamp(Mathf.RoundToInt((rope.Angle * Mathf.Rad2Deg + 90f) * 8f), 0, 1440),

@@ -569,7 +569,7 @@ function createApplication(options = {}) {
                 }
                 if (message.type === "run_event") {
                     // Display-only game events (fail, clear, final result) for every participant.
-                    const kinds = ["failed", "fell", "checkpoint", "stage_cleared", "run_result"];
+                    const kinds = ["failed", "fell", "checkpoint", "puzzle_solved", "stage_cleared", "run_result"];
                     const text = typeof message.text === "string" ? message.text : "";
                     const lines = Array.isArray(message.lines) ? message.lines : [];
                     if (!kinds.includes(message.kind) || text.length > 100 || lines.length > 16 ||
@@ -851,6 +851,8 @@ function createApplication(options = {}) {
                     !Number.isFinite(message.x) || !Number.isFinite(message.y) ||
                     Math.abs(message.x) > 1 || Math.abs(message.y) > 1 ||
                     !Number.isSafeInteger(jump) || jump < 0 || jump > 1000000 ||
+                    (message.interact !== undefined && typeof message.interact !== "boolean") ||
+                    (message.journal !== undefined && typeof message.journal !== "boolean") ||
                     !Number.isFinite(look) || Math.abs(look) > 1 ||
                     !Number.isFinite(lookY) || Math.abs(lookY) > 1) {
                     revoke(room, "invalid_input");
@@ -861,7 +863,9 @@ function createApplication(options = {}) {
                 room.grant.lastSequence = message.sequence;
                 room.grant.lastInputAt = now;
                 if (!send(room, room.host, { type: "input", ...ids(room.grant),
-                    sequence: message.sequence, x: message.x, y: message.y, jump, look, lookY })) revoke(room, "host_disconnected");
+                    sequence: message.sequence, x: message.x, y: message.y, jump, look, lookY,
+                    ...(message.interact === undefined ? {} : { interact: message.interact }),
+                    ...(message.journal === undefined ? {} : { journal: message.journal }) })) revoke(room, "host_disconnected");
             });
             socket.on("close", () => {
                 if (room.closed || room.participants.get(controllerId) !== socket) return;

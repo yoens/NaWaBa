@@ -117,6 +117,8 @@
         <button data-key="KeyE" data-control="look" disabled hidden aria-label="카메라 오른쪽 회전">E ⟳</button>
         <button data-key="KeyR" data-control="look" disabled hidden aria-label="카메라 위로">R ⤒</button>
         <button data-key="KeyF" data-control="look" disabled hidden aria-label="카메라 아래로">F ⤓</button>
+        <button data-key="KeyG" data-control="interact" disabled hidden>상호작용 G</button>
+        <button data-key="KeyJ" data-control="journal" disabled hidden>일지 J</button>
     </div>
     <p id="input">x=0, y=0</p>
     <p id="controlsHint" class="hint">WASD 또는 방향키로 이동합니다.</p>
@@ -182,6 +184,8 @@
         function handledKey(code) {
             return moveKeys.has(code) ||
                 (code === "Space" && stageControls.has("jump")) ||
+                (code === "KeyG" && stageControls.has("interact")) ||
+                (code === "KeyJ" && stageControls.has("journal")) ||
                 (lookKeys.has(code) && stageControls.has("look"));
         }
         function applyStage(message) {
@@ -192,6 +196,8 @@
                 stageId === "loading" ? "다음 화면으로 이동 중…" :
                 `현재 스테이지: ${name || stageId}`;
             const parts = ["WASD 또는 방향키로 이동"];
+            if (stageControls.has("interact")) parts.push("G 상호작용");
+            if (stageControls.has("journal")) parts.push("J 일지");
             if (stageControls.has("jump")) parts.push("Space 점프");
             if (stageControls.has("look")) parts.push("Q/E 카메라 좌우 · R/F 위아래");
             controlsHint.textContent = parts.join(" · ") + "합니다.";
@@ -462,7 +468,10 @@
             const look = stageControls.has("look") ? Number(down("KeyE")) - Number(down("KeyQ")) : 0;
             const lookY = stageControls.has("look") ? Number(down("KeyR")) - Number(down("KeyF")) : 0;
             // Jump is a cumulative press count: a dropped packet cannot lose or repeat a jump.
-            if (send("input", { ...identity(), sequence: ++sequence, x, y, jump: jumpCount, look, lookY })) {
+            const actions = {};
+            if (stageControls.has("interact")) actions.interact = down("KeyG");
+            if (stageControls.has("journal")) actions.journal = down("KeyJ");
+            if (send("input", { ...identity(), sequence: ++sequence, x, y, jump: jumpCount, look, lookY, ...actions })) {
                 inputText.textContent = `x=${x}, y=${y}, 점프=${jumpCount}, 시점=${look}/${lookY} / 전송 번호: ${sequence}`;
             }
         }

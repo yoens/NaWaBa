@@ -15,6 +15,7 @@ public static class RunRecord
         public string Id;
         public string Name;
         public float ControlSeconds;
+        public int TempleDevices, TempleRoomsWithoutHint, TempleHints, TempleTricks;
         public int Turns;      // times this player took control
         public int Fails;      // stage 1 hits
         public int Falls;      // stage 2 falls off the map
@@ -36,12 +37,14 @@ public static class RunRecord
     }
     public static IReadOnlyList<Player> Players => players;
 
+    public static int RunSeed { get; private set; }
     private static bool begun;
 
     // The world map calls this when a region is picked.
     public static void BeginRun()
     {
         begun = true;
+        RunSeed = System.Guid.NewGuid().GetHashCode();
         players.Clear();
         stageClears.Clear();
         displayVersion = -1;
@@ -152,6 +155,15 @@ public static class RunRecord
         foreach ((string stage, string who) in stageClears)
             lines.Add(localized ? Loc.F("{0} cleared: {1}", Loc.StageName(stage), Loc.Player(who)) : $"{stage} 클리어: {who}");
         lines.Add(localized ? Loc.F("Total {0} · {1} handoffs", Duration, TotalHandoffs) : $"총 {Duration} · 교대 {TotalHandoffs}회");
+        var keeper = players.OrderByDescending(p => p.TempleDevices).FirstOrDefault();
+        if (keeper != null && keeper.TempleDevices > 0)
+        {
+            lines.Add($"신전 장치지기 · {keeper.Name} ({keeper.TempleDevices}회 해결)");
+            var unaided = players.Where(p => p.TempleRoomsWithoutHint > 0).Select(p => p.Name);
+            if (unaided.Any()) lines.Add("단서 사냥꾼 · " + string.Join(", ", unaided));
+            var trick = players.FirstOrDefault(p => p.TempleTricks > 0);
+            if (trick != null) lines.Add("원숭이의 맞수 · " + trick.Name);
+        }
         foreach (Player p in players.OrderByDescending(p => p.ControlSeconds).Take(8))
         {
             string name = p.Name.Length > 20 ? p.Name.Substring(0, 20) : p.Name;

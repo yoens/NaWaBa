@@ -221,8 +221,10 @@ public class CityElevatorStageController : ForestStageBase, ITrapStage
         // The carried core runs down.
         if (carrying)
         {
+            float before = charge;
             charge = Mathf.Max(0f, charge - dt / Mathf.Max(5f, coreSeconds));
             f.Core.Charge = charge;
+            if (before >= CityCore.LowCharge && charge < CityCore.LowCharge) NaWaBaAudio.Cue("Core_Battery_Low");
             if (charge <= 0f)
             {
                 CoreRanOut(f);
@@ -255,8 +257,17 @@ public class CityElevatorStageController : ForestStageBase, ITrapStage
             Vector3 a = actor.transform.position;
             bool on = c != null && a.x > c.bounds.min.x - 0.1f && a.x < c.bounds.max.x + 0.1f &&
                       a.z > c.bounds.min.z - 0.1f && a.z < c.bounds.max.z + 0.1f && a.y > c.bounds.max.y - 0.3f;
-            if (!on) { presses[i].Exit(); continue; }
-            if (!presses[i].Stay(actor) || f.Core.State != CityCore.Where.Carried) continue;
+            PressButton button = f.SocketButton(i);
+            if (!on)
+            {
+                presses[i].Exit();
+                if (button != null) button.SetHeld(false);
+                continue;
+            }
+            bool pressed = presses[i].Stay(actor, button);
+            if (button != null) button.SetHeld(presses[i].Held);
+            if (!pressed) continue;
+            if (f.Core.State != CityCore.Where.Carried) continue;
             PutCore(f, i);
             break;
         }
@@ -280,7 +291,7 @@ public class CityElevatorStageController : ForestStageBase, ITrapStage
         {
             f.Core.SetPlaced(pedestal, f.SocketTop(pedestal));
             f.SetPowered(true);
-            NaWaBaAudio.Play(NaWaBaSfx.Checkpoint);
+            NaWaBaAudio.Cue("Core_Socket_Lock");
             Show("THE POWER IS BACK!", 2.6f);
             Report("checkpoint", $"{player.Name} {floor + 1}층 전원 복구!");
             return;

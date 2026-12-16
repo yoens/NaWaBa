@@ -43,6 +43,7 @@ public class VaultStageController : ForestStageBase
     protected override string ChapterSubtitle => "석문 안쪽의 신전";
     protected override string ChapterStory => "벽마다 오래된 그림이 새겨진 신전. 어딘가에 숲의 보물이 있다.";
     protected override string ContinueCaption => "";
+    protected override TreasureChestFx ReturnTreasure => treasure != null ? treasure.GetComponent<TreasureChestFx>() : null;
     protected override string RegionClearText => "유적의 보물을 찾았다! 숲 지역 클리어";
     protected override string Hint => lever != null
         ? "JUMP NEXT TO THE LEVER: ANSWER"
@@ -223,5 +224,6 @@ public class VaultStageController : ForestStageBase
         if (phase != Phase.Playing || handoff.Paused || HoldActor || Current != null) return;
         treasureLeft = treasureDelay;
         chest.Open();
+        if (treasureLeft <= 0f) Clear();
     }
 }

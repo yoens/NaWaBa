@@ -15,25 +15,8 @@ public class SpacewalkLook : MonoBehaviour
     private Renderer[] aimRenderers;
     private Transform ring;
     private bool built;
-    private bool routeReady;
+    [SerializeField, HideInInspector] private bool routeReady;
     [SerializeField, HideInInspector] private SpaceHandhold oxygenPod;
-    internal int PodAnchor { get; private set; } = -1;
-    internal bool IsPod(SpaceHandhold grip) => oxygenPod != null && grip == oxygenPod;
-
-    internal void ShowPod(int anchor)
-    {
-        if (oxygenPod == null || anchor == PodAnchor) return;
-        PodAnchor = anchor;
-        bool visible = anchor >= 0 && anchor < holds.Length;
-        if (visible)
-        {
-            Transform grip = holds[anchor].transform;
-            float side = grip.localPosition.x >= 0f ? 1f : -1f;
-            oxygenPod.transform.position = grip.position + grip.parent.TransformVector(new Vector3(side * 5f, 2f, 2f));
-        }
-        oxygenPod.gameObject.SetActive(visible);
-    }
-
     public SpaceHandhold[] Holds => holds;
     public int Origin { get; set; }
     public int Target { get; set; } = -1;
@@ -103,7 +86,15 @@ public class SpacewalkLook : MonoBehaviour
     // Both peers extend the saved course before the first target is selected.
     internal SpaceHandhold[] AddRelayRoute(SpaceHandhold[] original)
     {
-        if (routeReady || oxygenPod != null) return holds;
+        // Earlier scenes have the emergency pod baked into both handhold arrays.
+        if (oxygenPod != null)
+        {
+            oxygenPod.gameObject.SetActive(false);
+            holds = System.Array.FindAll(holds, grip => grip != oxygenPod);
+            oxygenPod = null;
+            routeReady = true;
+        }
+        if (routeReady) return holds;
         if (original == null || original.Length < 11 || original[5] == null || original[10] == null ||
             original[6] == null || !original[5].Checkpoint || !original[10].Checkpoint) return original;
         routeReady = true;
@@ -130,16 +121,6 @@ public class SpacewalkLook : MonoBehaviour
         }
         if (original.Length == 14 && original[13].Final)
             ExtendDomeApproach(route, original);
-        oxygenPod = Instantiate(original[6], parent);
-        oxygenPod.name = "Emergency Oxygen Pod";
-        for (int side = -1; side <= 1; side += 2)
-            Part(oxygenPod.transform, "Oxygen Tank", PrimitiveType.Capsule, new Vector3(side * 0.48f, -1.65f, 0f),
-                new Vector3(0.8f, 1.05f, 0.8f), new Color(0.2f, 0.88f, 0.62f));
-        Transform beacon = Part(oxygenPod.transform, "Supply Beacon", PrimitiveType.Sphere, new Vector3(0f, 0.6f, 0f),
-            Vector3.one * 0.48f, Color.white);
-        if (ringMaterial != null) beacon.GetComponent<Renderer>().sharedMaterial = ringMaterial;
-        oxygenPod.gameObject.SetActive(false);
-        route.Insert(route.Count - 1, oxygenPod);
         holds = route.ToArray();
         Transform planet = Part(parent, "Ringed Planet", PrimitiveType.Sphere, end + new Vector3(-68f, 21f, 99f),
             Vector3.one * 35f, new Color(0.81f, 0.55f, 0.37f));

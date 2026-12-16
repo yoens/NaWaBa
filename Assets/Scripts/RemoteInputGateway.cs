@@ -233,9 +233,10 @@ public class RemoteInputGateway : MonoBehaviour
     public string TurnPlayerId => IsPlayerTurn ? authority.controllerId : "";
 
     // The runner player's keys (GameHostNet, ~30 Hz). Ignored unless that player holds the turn.
-    public void ApplyPlayerInput(string playerId, Vector2 move, float look, float lookY, long jump)
+    public void ApplyPlayerInput(string playerId, Vector2 move, float look, float lookY, long jump, bool interact, bool journal)
     {
         if (!controlling || !IsPlayerTurn || authority.controllerId != playerId || remoteInputSource == null) return;
+        remoteInputSource.SetActions(interact, journal);
         remoteInputSource.SetInput(move, look, lookY, jump, 0);
         lastInputAt = ClockNow();
     }
@@ -447,6 +448,7 @@ public class RemoteInputGateway : MonoBehaviour
         public float x;
         public float y;
         public long jump;      // cumulative jump presses in this grant
+        public bool interact, journal;
         public float look;     // camera yaw input, -1..1
         public float lookY;    // camera pitch input, -1..1 (+ = look up); 0 when not sent
         public string stageId;
@@ -1095,6 +1097,7 @@ public class RemoteInputGateway : MonoBehaviour
                 if (message.sequence <= lastSequence) continue;
                 lastSequence = message.sequence;
                 lastInputAt = packet.receivedAt;
+                remoteInputSource?.SetActions(message.interact, message.journal, ClockNow() - packet.receivedAt);
                 latest = message;
                 receivedAt = packet.receivedAt;
             }

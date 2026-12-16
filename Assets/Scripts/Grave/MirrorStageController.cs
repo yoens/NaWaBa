@@ -45,7 +45,7 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
 
     private const string StageControls = "move,jump,look";
 
-    private enum State { Intro, Playing, Treasure, Advancing, Finished }
+    private enum State { Intro, Playing, Treasure, Returning, Advancing, Finished }
 
     private State state = State.Intro;
     private StageHandoff handoff;
@@ -59,6 +59,10 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
     private string message = "";
     private string[] resultLines;
     private string statusLabel = "";
+    private TreasureReturnShot returnShot;
+    private RunRecord.Player returnPlayer;
+    internal int ReturnFrame => returnShot != null ? returnShot.Frame : 0;
+    private bool Done => state == State.Returning || state == State.Finished || state == State.Advancing;
 
     private bool IsSinglePlayer => GameSession.Mode != GameMode.Multiplayer;   // a game player (MultiplayerClient) plays locally too
     private bool IntroPlaying => intro != null && intro.IsPlaying;
@@ -236,12 +240,11 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
         float dt = Time.deltaTime;
         handoff.Tick(dt);
 
-        bool done = state == State.Finished || state == State.Advancing;
         if (usesPersistentGateway)
-            gateway.AllowRemoteApproval = gateway.isActiveAndEnabled && !done && inputRouter.isActiveAndEnabled;
+            gateway.AllowRemoteApproval = gateway.isActiveAndEnabled && !Done && inputRouter.isActiveAndEnabled;
 
-        bool paused = handoff.Paused && !done;
-        actor.Frozen = paused || IntroPlaying || done || state == State.Treasure;
+        bool paused = handoff.Paused && !Done;
+        actor.Frozen = paused || IntroPlaying || Done || state == State.Treasure;
         foreach (MirrorRoom room in rooms) if (room != null) room.Frozen = paused;
 
         if (paused)
@@ -250,7 +253,7 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
             SetStatus(handoff.Label);
             return;
         }
-        if (!IntroPlaying && !done) RunRecord.AddControlTime(gateway, dt);
+        if (!IntroPlaying && !Done) RunRecord.AddControlTime(gateway, dt);
         if (messageLeft > 0f) messageLeft -= dt;
 
         switch (state)
@@ -268,6 +271,15 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
                 timer -= dt;
                 SetStatus("TREASURE!");
                 if (timer <= 0f) Clear();
+                break;
+            case State.Returning:
+                SetStatus("(SPACE: SKIP)");
+                if (returnShot.Advance(dt))
+                {
+                    FinishRun(returnPlayer);
+                    Cursor.lockState = CursorLockMode.None;
+                    Cursor.visible = true;
+                }
                 break;
             case State.Advancing:
                 advanceLeft -= dt;
@@ -400,6 +412,14 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
             return;
         }
         StageSceneLoader.CompleteRegion(gameObject.scene.name, nextScene);
+        returnShot = TreasureReturnShot.Begin(followCamera, actor, treasure.GetComponent<TreasureChestFx>(),
+            true, leaveCave: true);
+        if (returnShot != null)
+        {
+            returnPlayer = player;
+            state = State.Returning;
+            return;
+        }
         FinishRun(player);
     }
 
@@ -427,7 +447,7 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
 
     private void OnRemotePreparing()
     {
-        if (state == State.Finished || state == State.Advancing)
+        if (Done)
         {
             gateway.ReclaimControl();
             return;
@@ -448,7 +468,7 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
 
     private void OnRemoteEnded()
     {
-        if (state == State.Finished || state == State.Advancing) handoff.Reset();
+        if (Done) handoff.Reset();
         else handoff.OnEnded();
         inputRouter.UseLocalInput();
     }

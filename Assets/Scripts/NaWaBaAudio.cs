@@ -95,6 +95,46 @@ public class NaWaBaAudio : MonoBehaviour
         if (a != null) a.PlayEffect(id, volume, pitch, position, range);
     }
 
+    private readonly Dictionary<string, AudioClip> sceneEffects = new Dictionary<string, AudioClip>();
+
+    internal static AudioClip SceneClip(string cue, bool optional = false)
+    {
+        var audio = Ensure();
+        if (audio == null) return null;
+        if (!audio.sceneEffects.TryGetValue(cue, out AudioClip clip))
+        {
+            clip = Resources.Load<AudioClip>("NaWaBaSFX/NaWaBa_SFX_" + cue);
+            audio.sceneEffects[cue] = clip;
+            if (clip == null && !optional) Debug.LogWarning("Missing NaWaBa effect: " + cue);
+        }
+        return clip;
+    }
+
+    public static void Cue(string cue, Vector3? position = null, float volume = .72f, float range = 40f)
+    {
+        var audio = Ensure();
+        if (audio == null) return;
+        if (position.HasValue && Camera.main != null &&
+            (Camera.main.transform.position - position.Value).sqrMagnitude > range * range) return;
+        audio.PlayClip(SceneClip(cue), volume * audio.EffectGain, 1f, position, range);
+    }
+
+    // A sound file in Resources/NaWaBaSFX by its own name (no "NaWaBa_SFX_" prefix), e.g.
+    // "Vine_Grab_03". Loaded once.
+    public static void PlayFile(string fileName, Vector3? position = null, float volume = .8f, float range = 40f)
+    {
+        var audio = Ensure();
+        if (audio == null) return;
+        string key = "file:" + fileName;
+        if (!audio.sceneEffects.TryGetValue(key, out AudioClip clip))
+        {
+            clip = Resources.Load<AudioClip>("NaWaBaSFX/" + fileName);
+            audio.sceneEffects[key] = clip;
+            if (clip == null) Debug.LogWarning("Missing NaWaBa sound file: " + fileName);
+        }
+        audio.PlayClip(clip, volume * audio.EffectGain, 1f, position, range);
+    }
+
     private AudioClip spaceDoorOpen, spaceDoorClose;
 
     public static void PlaySpaceDoor(bool opening, Vector3? position = null)
@@ -345,6 +385,11 @@ public class NaWaBaAudio : MonoBehaviour
 
     // ---------- music ----------
 
+    internal static void SetTempleEscapeTempo(bool escaping)
+    {
+        if (instance != null && instance.musicA != null) instance.musicA.pitch = escaping ? 1.14f : 1f;
+    }
+
     private void RefreshMusic()
     {
         string scene = SceneManager.GetActiveScene().name;
@@ -353,6 +398,7 @@ public class NaWaBaAudio : MonoBehaviour
         keys.Add(scene);
         NaWaBaStageList list = NaWaBaStageList.Instance;
         int region = list != null ? list.RegionOf(scene) : -1;
+        if (JungleTempleStage.IsPrototype(scene)) region = 2;
         if (region >= 0) keys.Add("Region" + region);
         if (scene == "MainMenu" || scene == "Lobby" || scene == "WorldMap") keys.Add("Menu");
         keys.Add("Default");

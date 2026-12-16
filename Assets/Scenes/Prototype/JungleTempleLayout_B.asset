@@ -1,0 +1,204 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: f2bb2eb8d88b45db904c2ee2942d282e, type: 3}
+  m_Name: JungleTempleLayout_B
+  m_EditorClassIdentifier: Assembly-CSharp::JungleTempleLayout
+  rooms:
+  - name: Vine gate
+    center: {x: 0, y: 6}
+    size: {x: 14, y: 12}
+  - name: Guardian chamber
+    center: {x: -22, y: 24}
+    size: {x: 20, y: 16}
+  - name: Water chamber
+    center: {x: 22, y: 24}
+    size: {x: 20, y: 16}
+  - name: Light chamber
+    center: {x: -4, y: 44}
+    size: {x: 16, y: 16}
+  - name: Watchtower hub
+    center: {x: 0, y: 24}
+    size: {x: 24, y: 24}
+  - name: Escape gallery
+    center: {x: 8, y: 92}
+    size: {x: 6, y: 112}
+  devices:
+  - kind: 0
+    index: 0
+    room: 0
+    position: {x: -3, y: 0, z: 4}
+    size: 1
+  - kind: 1
+    index: 0
+    room: 0
+    position: {x: -4, y: 0, z: 10}
+    size: 1
+  - kind: 1
+    index: 1
+    room: 0
+    position: {x: 4, y: 0, z: 10}
+    size: 1
+  - kind: 2
+    index: 0
+    room: 1
+    position: {x: -26, y: 0, z: 20}
+    size: 1.2
+  - kind: 2
+    index: 1
+    room: 1
+    position: {x: -26, y: 0, z: 28}
+    size: 1.2
+  - kind: 2
+    index: 2
+    room: 1
+    position: {x: -18, y: 0, z: 20}
+    size: 1.2
+  - kind: 2
+    index: 3
+    room: 1
+    position: {x: -18, y: 0, z: 28}
+    size: 1.2
+  - kind: 3
+    index: 0
+    room: 2
+    position: {x: 13.6, y: 0, z: 22.4}
+    size: 1
+  - kind: 3
+    index: 1
+    room: 2
+    position: {x: 17.4, y: 0, z: 23.2}
+    size: 1
+  - kind: 3
+    index: 2
+    room: 2
+    position: {x: 21.8, y: 0, z: 23.2}
+    size: 1
+  - kind: 4
+    index: 0
+    room: 3
+    position: {x: -4, y: 0, z: 44}
+    size: 1
+  - kind: 4
+    index: 1
+    room: 3
+    position: {x: 0.8000002, y: 0, z: 39.2}
+    size: 1
+  - kind: 4
+    index: 2
+    room: 3
+    position: {x: -1.5999999, y: 0, z: 44}
+    size: 1
+  - kind: 4
+    index: 3
+    room: 3
+    position: {x: 0.8000002, y: 0, z: 46.4}
+    size: 1
+  - kind: 4
+    index: 4
+    room: 3
+    position: {x: -1.5999999, y: 0, z: 39.2}
+    size: 1
+  - kind: 4
+    index: 5
+    room: 3
+    position: {x: -6.4, y: 0, z: 46.4}
+    size: 1
+  - kind: 5
+    index: 0
+    room: 1
+    position: {x: -22, y: 0, z: 24}
+    size: 1
+  - kind: 5
+    index: 1
+    room: 2
+    position: {x: 30.4, y: 0, z: 24}
+    size: 1
+  - kind: 5
+    index: 2
+    room: 3
+    position: {x: 2.8, y: 0, z: 50.8}
+    size: 1
+  - kind: 6
+    index: 0
+    room: 4
+    position: {x: -7.2, y: 0, z: 24}
+    size: 1
+  - kind: 6
+    index: 1
+    room: 4
+    position: {x: 7.2, y: 0, z: 24}
+    size: 1
+  - kind: 6
+    index: 2
+    room: 4
+    position: {x: -4, y: 0, z: 31.5}
+    size: 1
+  - kind: 7
+    index: 0
+    room: 4
+    position: {x: 5.6, y: 0, z: 34.2}
+    size: 1
+  - kind: 7
+    index: 1
+    room: 4
+    position: {x: 8, y: 0, z: 34.2}
+    size: 1
+  - kind: 7
+    index: 2
+    room: 4
+    position: {x: 10.4, y: 0, z: 34.2}
+    size: 1
+  - kind: 8
+    index: 0
+    room: 4
+    position: {x: -2.2, y: 11.6, z: 24}
+    size: 1
+  - kind: 8
+    index: 1
+    room: 4
+    position: {x: 2.2, y: 11.6, z: 24}
+    size: 1
+  - kind: 8
+    index: 2
+    room: 4
+    position: {x: 0, y: 11.6, z: 26.2}
+    size: 1
+  - kind: 8
+    index: 3
+    room: 4
+    position: {x: 0, y: 11.6, z: 23.2}
+    size: 1
+  - kind: 9
+    index: 0
+    room: 0
+    position: {x: 3.5, y: 0, z: 4}
+    size: 1
+  - kind: 9
+    index: 1
+    room: 1
+    position: {x: -30, y: 0, z: 17.5}
+    size: 1
+  - kind: 9
+    index: 2
+    room: 2
+    position: {x: 13, y: 0, z: 31.2}
+    size: 1
+  - kind: 9
+    index: 3
+    room: 3
+    position: {x: -10.5, y: 0, z: 38}
+    size: 1
+  - kind: 9
+    index: 4
+    room: 4
+    position: {x: -10, y: 0, z: 14}
+    size: 1

@@ -25,7 +25,9 @@ public class ClimbCameraController : MonoBehaviour
     // 원격 조작자가 R/F로 카메라를 위아래로 기울이는 속도(도/초)
     [SerializeField] private float remotePitchSpeed = 70f;
 
-    private const float MinPitch = -20f, MaxPitch = 65f;
+    [SerializeField] private float minPitch = -20f;
+    private float MinPitch => minPitch;
+    private const float MaxPitch = 65f;
     private float defaultPitch;
 
     private float yaw;

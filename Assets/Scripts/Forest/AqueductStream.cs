@@ -21,7 +21,9 @@ public class AqueductStream : MonoBehaviour
     private Transform[] drops;
     private Vector3[] dropVelocity;
     private RiverWaterFlow flow;
-    private float clock, spawn;
+    private LineRenderer wakeCrest;
+    private float clock, front, impact;
+    internal bool AtPaddles => front >= -0.5f;
 
     private bool paused;
     public bool Paused
@@ -42,11 +44,11 @@ public class AqueductStream : MonoBehaviour
         go.AddComponent<MeshFilter>();
         go.AddComponent<MeshRenderer>().sharedMaterial = water;
         var stream = go.AddComponent<AqueductStream>();
-        stream.Build(water);
+        stream.Build();
         return stream;
     }
 
-    private void Build(Material water)
+    private void Build()
     {
         int columns = Across + 1;
         rest = new Vector3[(Along + 1) * columns];
@@ -83,7 +85,18 @@ public class AqueductStream : MonoBehaviour
 
         var meshRenderer = GetComponent<MeshRenderer>();
         meshRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        var tint = new MaterialPropertyBlock();
+        tint.SetColor("_BaseColor", new Color(0.32f, 0.72f, 0.76f));
+        meshRenderer.SetPropertyBlock(tint, 0);
         flow = gameObject.AddComponent<RiverWaterFlow>();   // the river's moving streaks
+        Material foam = RuntimeMaterials.Lit(new Color(0.76f, 0.94f, 0.93f));
+        wakeCrest = new GameObject("Paddle foam").AddComponent<LineRenderer>();
+        wakeCrest.transform.SetParent(transform, false);
+        wakeCrest.useWorldSpace = false;
+        wakeCrest.positionCount = 9;
+        wakeCrest.sharedMaterial = foam;
+        wakeCrest.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        wakeCrest.enabled = false;
 
         drops = new Transform[DropCount];
         dropVelocity = new Vector3[DropCount];
@@ -92,7 +105,7 @@ public class AqueductStream : MonoBehaviour
             GameObject drop = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             Destroy(drop.GetComponent<Collider>());
             drop.name = "Drop";
-            drop.GetComponent<Renderer>().sharedMaterial = water;   // the asset, not the built-in default
+            drop.GetComponent<Renderer>().sharedMaterial = foam;
             drop.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             drop.transform.SetParent(transform, false);
             drop.SetActive(false);
@@ -105,11 +118,30 @@ public class AqueductStream : MonoBehaviour
         if (mesh != null) Destroy(mesh);
     }
 
+    private void OnEnable()
+    {
+        front = Start;
+        impact = 0f;
+        if (wakeCrest != null) wakeCrest.enabled = false;
+        if (drops != null)
+            foreach (Transform drop in drops) drop.gameObject.SetActive(false);
+        if (mesh != null)
+        {
+            for (int i = 0; i < moved.Length; i++)
+                moved[i] = new Vector3(rest[i].x, Level, Start);
+            mesh.vertices = moved;
+        }
+    }
+
     private void Update()
     {
         if (paused || mesh == null) return;
         float dt = Time.deltaTime;
         clock += dt;
+        bool wasAtPaddles = AtPaddles;
+        front = Mathf.Min(End, front + dt * 4.5f);
+        if (!wasAtPaddles && AtPaddles) PaddleStrike();
+        impact = Mathf.MoveTowards(impact, 0f, dt * 1.8f);
 
         // Ripples running downstream, rougher where the paddles stir the water.
         int columns = Across + 1;
@@ -117,27 +149,32 @@ public class AqueductStream : MonoBehaviour
         for (int j = 0; j <= Across; j++)
         {
             Vector3 p = rest[i * columns + j];
+            p.z = Mathf.Min(front, p.z);
             float near = Mathf.Exp(-Sq((p.z - WheelZ) / 0.5f));
+            p.y = Level + Hump * Mathf.Exp(-Sq((p.z - WheelZ) / 0.35f));
             float wave = Mathf.Sin(p.z * 9f - clock * Speed * 4f + p.x * 6f) * 0.012f +
                          Mathf.Sin(p.z * 23f - clock * 11f + j * 1.7f) * 0.018f * near;
             bool edge = j == 0 || j == Across;
-            moved[i * columns + j] = new Vector3(p.x, p.y + wave * (edge ? 0.4f : 1f), p.z);
+            float wake = impact * 0.045f * near * Mathf.Cos(p.z * 17f + impact * 8f);
+            moved[i * columns + j] = new Vector3(p.x, p.y + (wave + wake) * (edge ? 0.4f : 1f), p.z);
         }
         mesh.vertices = moved;
         mesh.RecalculateNormals();
 
-        // Drops kicked up and downstream by the paddles.
-        spawn += dt * 16f;
-        for (int k = 0; k < DropCount && spawn >= 1f; k++)
+        wakeCrest.enabled = impact > 0.03f;
+        if (wakeCrest.enabled)
         {
-            if (drops[k].gameObject.activeSelf) continue;
-            spawn -= 1f;
-            drops[k].localPosition = new Vector3(Random.Range(-0.2f, 0.2f), Level + 0.06f, WheelZ + Random.Range(0.05f, 0.35f));
-            drops[k].localScale = Vector3.one * Random.Range(0.05f, 0.11f);
-            dropVelocity[k] = new Vector3(Random.Range(-0.35f, 0.35f), Random.Range(0.9f, 1.7f), Random.Range(0.4f, 1.1f));
-            drops[k].gameObject.SetActive(true);
+            float age = 1f - impact;
+            wakeCrest.widthMultiplier = 0.035f * impact;
+            for (int i = 0; i < wakeCrest.positionCount; i++)
+            {
+                float across = (i - 4) / 4f;
+                float z = Mathf.Min(front, -0.48f + age * 1.35f - across * across * 0.13f);
+                float y = Level + Hump * Mathf.Exp(-Sq(z / 0.35f)) + 0.035f;
+                wakeCrest.SetPosition(i, new Vector3(across * (0.12f + age * 0.12f), y, z));
+            }
         }
-        spawn = Mathf.Min(spawn, 1f);
+
         for (int k = 0; k < DropCount; k++)
         {
             if (!drops[k].gameObject.activeSelf) continue;
@@ -145,6 +182,22 @@ public class AqueductStream : MonoBehaviour
             Vector3 p = drops[k].localPosition + dropVelocity[k] * dt;
             drops[k].localPosition = p;
             if (p.y < Level || p.z > End) drops[k].gameObject.SetActive(false);
+        }
+    }
+
+    internal void PaddleStrike()
+    {
+        impact = 1f;
+        int emitted = 0;
+        for (int k = 0; k < DropCount && emitted < 5; k++)
+        {
+            if (drops[k].gameObject.activeSelf) continue;
+            float x = Random.Range(-0.22f, 0.22f);
+            drops[k].localPosition = new Vector3(x, Level + 0.06f, -0.48f);
+            drops[k].localScale = new Vector3(0.045f, 0.075f, 0.045f) * Random.Range(0.7f, 1.4f);
+            dropVelocity[k] = new Vector3(x * 2f, Random.Range(1.0f, 1.7f), Random.Range(0.7f, 1.4f));
+            drops[k].gameObject.SetActive(true);
+            emitted++;
         }
     }
 

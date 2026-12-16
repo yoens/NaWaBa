@@ -9,6 +9,7 @@ public class TrapPendulum : MonoBehaviour
     [SerializeField, Range(0f, 1f)] private float phase;
 
     private Quaternion rest;
+    private float previousAngle;
 
     public void Configure(float degrees, float seconds, float startPhase)
     {
@@ -22,6 +23,8 @@ public class TrapPendulum : MonoBehaviour
     private void Update()
     {
         float angle = amplitude * Mathf.Sin((TrapClock.Time / period + phase) * Mathf.PI * 2f);
+        if (angle * previousAngle < 0f) NaWaBaAudio.Cue("Pendulum_Whoosh", transform.position, .2f, 14f);
+        previousAngle = angle == 0f ? previousAngle : angle;
         transform.localRotation = rest * Quaternion.Euler(0f, 0f, angle);
     }
 }

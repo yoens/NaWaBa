@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.InputSystem.Utilities;
 
 public class InputRouter : MonoBehaviour
 {
@@ -8,6 +9,42 @@ public class InputRouter : MonoBehaviour
     private bool useRemoteInput;
 
     public bool IsRemoteControl => useRemoteInput;
+
+    public bool ConsumeInteract() => useRemoteInput
+        ? remoteInputSource != null && remoteInputSource.ConsumeInteract()
+        : TakeLocalInteract();
+    public bool ConsumeJournal() => useRemoteInput
+        ? remoteInputSource != null && remoteInputSource.ConsumeJournal()
+        : TakeLocalJournal();
+
+    // Local E / Tab presses, caught from the input events rather than the per-frame key state:
+    // with a Korean IME on, a letter key's press and release can arrive in the same frame, and
+    // wasPressedThisFrame then never sees the E (Tab and held WASD still work).
+    private const float PressLifetime = 0.35f;
+    private static float interactAt = float.NegativeInfinity, journalAt = float.NegativeInfinity;
+    private static System.IDisposable pressListener;
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ListenForPresses()
+    {
+        pressListener?.Dispose();
+        interactAt = journalAt = float.NegativeInfinity;
+        pressListener = UnityEngine.InputSystem.InputSystem.onAnyButtonPress.Call(control =>
+        {
+            if (!(control is UnityEngine.InputSystem.Controls.KeyControl key)) return;
+            if (key.keyCode == UnityEngine.InputSystem.Key.E) interactAt = Time.realtimeSinceStartup;
+            else if (key.keyCode == UnityEngine.InputSystem.Key.Tab) journalAt = Time.realtimeSinceStartup;
+        });
+    }
+
+    public static bool TakeLocalInteract() => Take(ref interactAt, UnityEngine.InputSystem.Keyboard.current?.eKey);
+    public static bool TakeLocalJournal() => Take(ref journalAt, UnityEngine.InputSystem.Keyboard.current?.tabKey);
+    private static bool Take(ref float at, UnityEngine.InputSystem.Controls.KeyControl key)
+    {
+        bool pressed = Time.realtimeSinceStartup - at < PressLifetime || key != null && key.wasPressedThisFrame;
+        at = float.NegativeInfinity;
+        return pressed && Application.isFocused;
+    }
 
     public Vector2 ReadMove()
     {

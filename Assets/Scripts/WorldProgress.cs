@@ -9,6 +9,9 @@ public static class WorldProgress
     // Number of regions cleared in order (0 = none).
     public static int ClearedCount => Mathf.Max(0, PlayerPrefs.GetInt(ClearedKey, 0));
 
+    private const string TreasuresKey = "NaWaBa.Treasures";
+    public static int TreasureMask => PlayerPrefs.GetInt(TreasuresKey, (1 << Mathf.Min(ClearedCount, 5)) - 1) & 31;
+
     public static bool IsCleared(int region) => region >= 0 && region < ClearedCount;
     public static bool IsUnlocked(int region) => region >= 0 && region <= ClearedCount;
 
@@ -22,7 +25,14 @@ public static class WorldProgress
     {
         if (region < 0) return;
         LastRegion = region;
-        if (region + 1 <= ClearedCount) return;
+        int previous = TreasureMask;
+        bool collected = region < 5 && (previous & (1 << region)) == 0;
+        if (collected) PlayerPrefs.SetInt(TreasuresKey, previous | (1 << region));
+        if (region + 1 <= ClearedCount)
+        {
+            if (collected) PlayerPrefs.Save();
+            return;
+        }
         PlayerPrefs.SetInt(ClearedKey, region + 1);
         PlayerPrefs.Save();
         JustUnlocked = region + 1;
@@ -37,6 +47,7 @@ public static class WorldProgress
 
     public static void ResetAll()
     {
+        PlayerPrefs.DeleteKey(TreasuresKey);
         PlayerPrefs.DeleteKey(ClearedKey);
         PlayerPrefs.Save();
         JustUnlocked = -1;

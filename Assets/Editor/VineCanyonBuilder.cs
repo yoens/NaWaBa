@@ -142,7 +142,7 @@ public static class VineCanyonBuilder
         revealHolder.transform.localRotation = Quaternion.Euler(0f, ledgeYaw, 0f);
         ForestBuildKit.Trigger("Trigger", revealHolder.transform, new Vector3(0f, 0.5f, 0f), new Vector3(6f, 3f, 9f), out GameObject reveal);
         var view = ForestBuildKit.New("Reveal View", shell.root);
-        view.transform.localPosition = new Vector3(9f, 9f, 44f);
+        view.transform.localPosition = new Vector3(9f, 12f, 44f);   // above the 7 m cross walls (RuinMasonry)
         reveal.AddComponent<VineTrigger>().Configure(VineTrigger.Kind.Reveal, shell.greatDoorCenter, view.transform);
         ForestBuildKit.Trigger("Goal (ruin courtyard)", shell.root, new Vector3(0f, 1f, 4f), new Vector3(10f, 2.5f, 5f), out GameObject goal);
         goal.AddComponent<VineTrigger>().Configure(VineTrigger.Kind.Goal, null, null);
@@ -187,8 +187,8 @@ public static class VineCanyonBuilder
         {
             Bounds b = ForestBuildKit.Measure(boat);
             bool alongX = b.size.x > b.size.z;
-            float scale = 3.6f / Mathf.Max(0.01f, alongX ? b.size.x : b.size.z);
-            ForestBuildKit.Place(deco, boat, new Vector3(2.9f, -1.6f, -4f), alongX ? 90f : 0f, scale).name = "Moored Boat (from the rapids)";
+            float scale = 1.8f / Mathf.Max(0.01f, alongX ? b.size.x : b.size.z);   // = RiverRapidsBuilder.BoatLength
+            ForestBuildKit.Place(deco, boat, new Vector3(2.4f, -1.6f, -4f), alongX ? 90f : 0f, scale).name = "Moored Boat (from the rapids)";
         }
         ForestBuildKit.Nature(deco, "sign", new Vector3(-1.2f, 0f, 2.5f), 1.4f, 180f);
         ForestBuildKit.Nature(deco, "tent_smallOpen", new Vector3(-5f, 0f, 9f), 2.2f, 120f);

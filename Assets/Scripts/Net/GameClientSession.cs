@@ -21,6 +21,7 @@ public sealed class GameClientSession : MonoBehaviour
     public Step Current { get; private set; } = Step.Connecting;
     public string RoomCode { get; private set; } = "";
     public string Nickname { get; private set; } = "";
+    public int TreasureMask { get; private set; }
     public string HostPhase { get; private set; } = "";      // lobby / map / stage
     public GameMessageGate Gate { get; } = new GameMessageGate();
 
@@ -129,6 +130,7 @@ public sealed class GameClientSession : MonoBehaviour
                 if (Current != Step.InRoom || LobbyPresence.Instance == null) return;
                 GameLobbyRoster roster = GameProtocol.Parse<GameLobbyRoster>(json);
                 if (roster == null || roster.seq < 0) return;
+                TreasureMask = roster.treasureMask & 31;
                 LobbyPresence.Instance.ApplyRoster(roster.avatars);
                 break;
         }
@@ -159,6 +161,7 @@ public sealed class GameClientSession : MonoBehaviour
         Gate.SetRun(load.runId);
         Gate.SetStageEpoch(load.stageEpoch);
         Gate.SetAuthorityEpoch(load.authorityEpoch);
+        TreasureMask = load.treasureMask & 31;
         HostPhase = load.phase ?? "";
         ApplyDifficulty(load.difficulty);
         if (!Application.CanStreamedLevelBeLoaded(load.scene))

@@ -6,6 +6,9 @@ using UnityEngine;
 // piece to turn it 90°; the water runs at once as far as the pieces connect. The first section
 // teaches it with one water wheel; the last one must split the water to both wheels beside the
 // door, which then sinks. Wrong connections never fail; the blue plate resets a section.
+// 3D channels (2026-12-12, user choice of the terrace + layers mock-ups): the pieces stand on
+// terraces and on a deck over ground channels; water only runs level or downhill and falls onto
+// the wheels from chutes (AqueductGrid). A jump turns the nearest piece about the player's level.
 // Control can change hands at any time (everything stops meanwhile).
 // Difficulty (2026-11-30, user choice): every section is played on every difficulty; fewer of
 // the turnable pieces start wrong on the easier ones (aqueductTurnShare Easy 0.35 / Normal 0.65 /
@@ -30,7 +33,7 @@ public class AqueductStageController : ForestStageBase
     protected override string StageTitle => "숲 3 · 유적 수로";
     protected override string ChapterSubtitle => "물이 끊긴 유적";
     protected override string ChapterStory => "유적 마당의 멈춘 물레와 굳게 닫힌 석문. 마른 수로가 사방으로 뻗어 있다.";
-    protected override string ContinueCaption => "석문이 열렸다 — 안쪽은 여러 방으로 이어진 봉인 통로";
+    protected override string ContinueCaption => "석문 너머, 두 줄기 물길이 금빛 아치 아래로 흐른다.";
     protected override string Hint => "JUMP NEXT TO A CHANNEL: TURN IT  ·  JUMP ON THE BLUE PLATE: RESET";
 
     protected override string PlayingStatus
@@ -122,6 +125,8 @@ public class AqueductStageController : ForestStageBase
         }
     }
 
+    private const float ReachBelow = 1.3f, ReachAbove = 1.6f;
+
     private AqueductPipe Nearest()
     {
         AqueductPipe best = null;
@@ -134,6 +139,9 @@ public class AqueductStageController : ForestStageBase
             {
                 if (!pipe.Rotatable) continue;
                 Vector3 d = pipe.transform.position - p;
+                // 3D channels: only pieces about the player's level (a terrace step up or down;
+                // not the deck overhead nor the ground under it).
+                if (d.y < -ReachBelow || d.y > ReachAbove) continue;
                 d.y = 0f;
                 if (d.sqrMagnitude < bestSq) { bestSq = d.sqrMagnitude; best = pipe; }
             }

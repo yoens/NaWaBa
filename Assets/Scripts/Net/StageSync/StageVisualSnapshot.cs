@@ -53,6 +53,22 @@ internal abstract class StageVisualSnapshot : IStageVisualSync
             Flag(() => door.IsOpen, door.ShowOpen);
     }
 
+    protected void AddTreasureReturn(ForestStageBase stage)
+    {
+        TreasureChestFx chest = stage.ReturnChest;
+        if (chest == null) return;
+        TreasureReturnShot shot = null;
+        Flag(() => chest.IsOpen, open => { if (open) chest.Open(); });
+        Field(TreasureReturnShot.LastFrame, () => stage.ReturnFrame, frame =>
+        {
+            if (frame == 0) return;
+            if (shot == null)
+                shot = TreasureReturnShot.Begin(SceneIndex.Get<ClimbCameraController>(0),
+                    SceneIndex.Get<ClimbActorController>(0), chest, false);
+            if (shot != null) shot.ShowFrame(frame);
+        });
+    }
+
     public string Capture()
     {
         buffer ??= new char[length];

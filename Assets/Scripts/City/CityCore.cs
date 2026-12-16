@@ -88,11 +88,16 @@ public class CityCore : MonoBehaviour
             ? target : Vector3.Lerp(transform.position, target, 1f - Mathf.Exp(-20f * dt));
     }
 
-    // Dimmer and redder as it runs down; under a quarter it blinks and beeps.
+    // Below this charge the core blinks and beeps. The stage plays one power-drop cue as it crosses,
+    // and the first beep waits for that cue to finish, so the warning is one sequence.
+    public const float LowCharge = 0.2f;
+    private const float FirstBeepDelay = 0.6f;
+
+    // Dimmer and redder as it runs down; under LowCharge it blinks and beeps.
     private void ShowCharge(float dt)
     {
         float c = State == Where.Carried ? Mathf.Clamp01(Charge) : 1f;
-        bool low = State == Where.Carried && c < 0.25f;
+        bool low = State == Where.Carried && c < LowCharge;
         bool blinkOff = low && Mathf.Repeat(Time.time * (c < 0.1f ? 6f : 3f), 1f) > 0.6f;
         if (glow != null)
         {
@@ -108,7 +113,7 @@ public class CityCore : MonoBehaviour
         }
         if (!low)
         {
-            warnLeft = 0f;
+            warnLeft = FirstBeepDelay;
             return;
         }
         warnLeft -= dt;

@@ -300,6 +300,7 @@ public class GateStageController : MonoBehaviour, IStageFlow
         if (step >= RoundLength)
         {
             state = State.Input;
+            NaWaBaAudio.Cue("Memory_InputReady");
             inputIndex = 0;
             return;
         }

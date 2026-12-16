@@ -23,5 +23,17 @@ internal sealed class VaultVisualSync : StageVisualSnapshot
 
         // WorldSync animates reveals and seal doors, including resets after a wrong answer.
         AddStoneDoors();
+        var stage = SceneIndex.Get<VaultStageController>(0);
+        var chest = SceneIndex.Get<VaultTreasure>(0)?.GetComponent<TreasureChestFx>();
+        TreasureReturnShot shot = null;
+        Flag(() => chest != null && chest.IsOpen, open => { if (open && chest != null) chest.Open(); });
+        Field(TreasureReturnShot.LastFrame, () => stage.ReturnFrame, frame =>
+        {
+            if (frame == 0) return;
+            if (shot == null)
+                shot = TreasureReturnShot.Begin(SceneIndex.Get<ClimbCameraController>(0),
+                    SceneIndex.Get<ClimbActorController>(0), chest, false);
+            if (shot != null) shot.ShowFrame(frame);
+        });
     }
 }

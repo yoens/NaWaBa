@@ -49,6 +49,7 @@ public class CityVaultStageController : ForestStageBase
     protected override string Hint => "";
     protected override string FallText => "추락! 첫 옥상부터";
     protected override bool HoldActor => opening;
+    protected override TreasureChestFx ReturnTreasure => treasure;
 
     protected override string PlayingStatus =>
         opening ? "THE TREASURE!" : Loc.F("TO THE TREASURE {0} m", Mathf.Max(0, Mathf.CeilToInt(GoalAlong - Along(actor.transform.position))));

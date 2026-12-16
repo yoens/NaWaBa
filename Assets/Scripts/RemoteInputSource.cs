@@ -14,6 +14,27 @@ public class RemoteInputSource : MonoBehaviour
     // -1 means "the next received count becomes the baseline" (no jump).
     private long lastJumpCount = -1;
     private bool jumpPending;
+    private bool interactHeld, journalHeld;
+    private double interactAt = double.NegativeInfinity, journalAt = double.NegativeInfinity;
+
+    public void SetActions(bool interact, bool journal, double age = 0)
+    {
+        double timestamp = Time.realtimeSinceStartupAsDouble - age;
+        if (interact && !interactHeld) interactAt = timestamp;
+        if (journal && !journalHeld) journalAt = timestamp;
+        interactHeld = interact;
+        journalHeld = journal;
+    }
+
+    private bool ConsumeAction(ref double timestamp)
+    {
+        bool pressed = Time.realtimeSinceStartupAsDouble - timestamp < inputTimeout;
+        timestamp = double.NegativeInfinity;
+        return pressed;
+    }
+
+    public bool ConsumeInteract() => ConsumeAction(ref interactAt);
+    public bool ConsumeJournal() => ConsumeAction(ref journalAt);
     private double jumpPendingAt = double.NegativeInfinity;
 
     // 웹에서 받은 입력을 Unity 메인 스레드에서 전달합니다.
@@ -93,6 +114,8 @@ public class RemoteInputSource : MonoBehaviour
         lookYInput = 0f;
         lastReceivedTime = double.NegativeInfinity;
         lastJumpCount = -1;
+        interactHeld = journalHeld = false;
+        interactAt = journalAt = double.NegativeInfinity;
         jumpPending = false;
         jumpPendingAt = double.NegativeInfinity;
     }

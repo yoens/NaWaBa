@@ -98,6 +98,7 @@ public class GameLoadStage : GameMessage
     public int runSeed;
     public string difficulty;
     public string phase;
+    public int treasureMask;
     public GameLoadStage() { t = Type; }
 }
 
@@ -142,6 +143,7 @@ public class GameLobbyRoster : GameMessage
 {
     public const string Type = "lobby_roster";
     public GameAvatar[] avatars;
+    public int treasureMask;
     public GameLobbyRoster() { t = Type; }
 }
 
@@ -220,6 +222,7 @@ public class GameRunnerInput : GameMessage
     public const string Type = "runner_input";
     public float x, y, look, lookY;
     public long jump;               // presses so far in this turn
+    public bool interact, journal;
     // hasBody false while the host moves the character itself (boat, vine …). JsonUtility cannot
     // send a null object (it arrives as a default one), hence the flag.
     public bool hasBody;

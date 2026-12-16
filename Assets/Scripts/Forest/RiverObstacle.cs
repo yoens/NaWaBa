@@ -42,6 +42,13 @@ public class RiverObstacle : MonoBehaviour
     }
     public float Radius => radius;
     public float BlockRadius => Mathf.Max(radius, blockRadius);
+    public bool IsLog => halfLength > 0f;
+    internal void PlayImpact()
+    {
+        float volume = IsLog && halfLength <= 1.2f ? 1f : .72f;
+        NaWaBaAudio.Cue(IsLog ? "Boat_Hit_Log" : "Boat_Hit_Rock", IsLog ? (Vector3?)null : transform.position, volume);
+    }
+
     public bool Harmless => harmless;
 
     public void Configure(float hitRadius, float logHalfLength, float swayMetres, float period, float phase)

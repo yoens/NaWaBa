@@ -16,7 +16,7 @@
 | 기간 | 2026.10 ~ (개발 중) |
 | 엔진 | Unity 6.3 LTS (URP, Input System, TextMeshPro) |
 | 네트워크 | Unity WebRTC(영상) · WebSocket(입력/신호) · Node.js 서버(Render 배포) |
-| AI 도구 | Claude Code (웹 서버·WebRTC 구현), 작업 규칙은 [`CLAUDE.md`](CLAUDE.md) |
+| AI 도구 | Claude Code (웹 서버·WebRTC 구현) |
 | 플레이 영상 | https://youtu.be/4Q18UrR6c8M |
 
 ---
@@ -111,7 +111,7 @@ flowchart LR
 
 작업은 이 순서로 진행합니다.
 
-1. 저장소 루트의 [`CLAUDE.md`](CLAUDE.md)에 작업 규칙을 적어 둡니다. 제가 정한 게임 규칙은 "바꾸지 말 것"으로 구분하고, 검증하지 못한 항목은 따로 표시하도록 했습니다.
+1. 작업 규칙 문서에 규칙을 적어 둡니다. 제가 정한 게임 규칙은 "바꾸지 말 것"으로 구분하고, 검증하지 못한 항목은 따로 표시하도록 했습니다.
 2. 기능 하나의 요구사항과 완료 조건을 전달하고, 수정할 파일과 작업 계획을 먼저 확인한 뒤 구현을 요청합니다.
 3. 서버를 바꾸면 서버 테스트(`WebController/tests/server-test.cjs`)가 모두 통과해야 합니다. 게임은 Unity에서, 원격 조작은 외부 PC의 브라우저에서 직접 확인합니다.
 4. 완료 조건을 충족하면 커밋합니다.
@@ -140,7 +140,6 @@ Assets/Scripts/Grave·Forest·City·Space/ 무덤·숲·도시·우주 지역 �
 Assets/Scripts/Net/      게임 참가자(방 코드) 멀티플레이
 Assets/Editor/           맵 빌더 메뉴, 한글 폰트 설정
 WebController/           중계 서버, 참가자 웹 페이지
-CLAUDE.md                AI 작업 규칙
 screenshots/             README 이미지
 docs/                    플레이테스트 배포 방법, 동기화 목록
 ```

@@ -55,12 +55,12 @@ public class StageChapter : MonoBehaviour
 
     // The game was cleared and the next game of the region loads in secondsUntilLoad:
     // a caption about what comes next, then a fade to black just before the load.
-    public static void Continue(string nextCaption, float secondsUntilLoad)
+    public static void Continue(string nextCaption, float secondsUntilLoad, bool playSound = true)
     {
         StageChapter c = Instance;
         c.caption = nextCaption ?? "";
         c.captionStart = Now;
-        NaWaBaAudio.Play(NaWaBaSfx.ChapterOut);
+        if (playSound) NaWaBaAudio.Play(NaWaBaSfx.ChapterOut);
         c.leaving = true;
         c.leaveAt = Now + Mathf.Max(0.2f, secondsUntilLoad);
         c.cardStart = -100f;

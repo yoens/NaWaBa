@@ -26,6 +26,11 @@ public class LobbyController : MonoBehaviour
         }
     }
 
+    private void Awake()
+    {
+        new GameObject("Collected Treasures").AddComponent<DeckTreasures>();
+    }
+
     private void Start()
     {
         if (modeText == null || startButton == null)
@@ -54,6 +59,31 @@ public class LobbyController : MonoBehaviour
             ? StageSceneLoader.MapScene : StageSceneLoader.FirstStage(stageSceneName));
     }
 
+    private float unfolded = -1f;
+
+    private System.Collections.IEnumerator UnfoldMap(string scene)
+    {
+        NaWaBaAudio.Cue("Lobby_Latch_Press");
+        VoyageChart.Prepare();
+        yield return new WaitForSecondsRealtime(.14f);
+        NaWaBaAudio.Cue("Map_Unfold");
+        unfolded = 0f;
+        while (unfolded < 1f)
+        {
+            yield return null;
+            unfolded = Mathf.Min(1f, unfolded + Mathf.Min(Time.unscaledDeltaTime, .08f) / .95f);
+        }
+        SceneManager.LoadSceneAsync(scene, LoadSceneMode.Single);
+    }
+
+    private void OnGUI()
+    {
+        if (unfolded < 0f) return;
+        GUI.depth = -90;
+        GUI.matrix = Matrix4x4.Scale(Vector3.one * VoyageChart.Scale);
+        VoyageChart.Draw(unfolded);
+    }
+
     public void BackToMainMenu()
     {
         OpenScene(MainMenuScene);
@@ -70,6 +100,7 @@ public class LobbyController : MonoBehaviour
         }
         loading = true;
         if (startButton != null) startButton.interactable = false;
-        SceneManager.LoadSceneAsync(sceneName, LoadSceneMode.Single);
+        if (sceneName == StageSceneLoader.MapScene) StartCoroutine(UnfoldMap(sceneName));
+        else SceneManager.LoadSceneAsync(sceneName, LoadSceneMode.Single);
     }
 }

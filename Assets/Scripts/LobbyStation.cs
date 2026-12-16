@@ -63,7 +63,7 @@ public class LobbyStation : MonoBehaviour
     {
         ClimbActorController actor = other.GetComponentInParent<ClimbActorController>();
         if (actor == null) return;
-        if (landing.Stay(actor))
+        if (landing.Stay(actor, button))
         {
             if (button != null) button.Press();
             Activate();
@@ -85,7 +85,7 @@ public class LobbyStation : MonoBehaviour
         flash = 0.4f;
         if (kind == Kind.PreviousCharacter || kind == Kind.NextCharacter || kind == Kind.Difficulty)
             NaWaBaAudio.Play(NaWaBaSfx.Select);
-        else if (kind == Kind.Start || kind == Kind.MainMenu)
+        else if (kind == Kind.MainMenu)
             NaWaBaAudio.Play(NaWaBaSfx.UiClick);
         switch (kind)
         {

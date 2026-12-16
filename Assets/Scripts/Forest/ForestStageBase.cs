@@ -28,7 +28,7 @@ public abstract class ForestStageBase : MonoBehaviour, IStageFlow
     [SerializeField] private string newGameSceneName = "Stage_Dodge";
     [SerializeField] private string lobbySceneName = "Lobby";
 
-    protected enum Phase { Intro, Playing, Advancing, Finished }
+    protected enum Phase { Intro, Playing, Advancing, Returning, Finished }
 
     protected Phase phase = Phase.Intro;
     protected StageHandoff handoff;
@@ -44,6 +44,11 @@ public abstract class ForestStageBase : MonoBehaviour, IStageFlow
     private float advanceLeft;
     private string nextScene = "";
     private string[] resultLines;
+    private TreasureReturnShot returnShot;
+    private RunRecord.Player returnPlayer;
+    internal int ReturnFrame => returnShot != null ? returnShot.Frame : 0;
+    protected virtual TreasureChestFx ReturnTreasure => null;
+    internal TreasureChestFx ReturnChest => ReturnTreasure;
     private string statusLabel = "";
     private string message = "";
     private float messageLeft;
@@ -60,7 +65,7 @@ public abstract class ForestStageBase : MonoBehaviour, IStageFlow
     protected virtual string Hint => "";
     protected virtual string IntroStatus => "(SPACE: SKIP)";
     protected bool IsSinglePlayer => GameSession.Mode != GameMode.Multiplayer;   // a game player (MultiplayerClient) plays locally too
-    protected bool Done => phase == Phase.Advancing || phase == Phase.Finished;
+    protected bool Done => phase == Phase.Advancing || phase == Phase.Returning || phase == Phase.Finished;
     protected bool IntroPlaying => intro != null && intro.IsPlaying;
     protected bool Initialized => initialized;
 
@@ -267,6 +272,15 @@ public abstract class ForestStageBase : MonoBehaviour, IStageFlow
                     !StageSceneLoader.Load(nextScene, this, this, carryControl: true))
                     FinishRun(RunRecord.Current(gateway));
                 break;
+            case Phase.Returning:
+                SetStatus("(SPACE: SKIP)");
+                if (returnShot.Advance(dt))
+                {
+                    FinishRun(returnPlayer);
+                    Cursor.lockState = CursorLockMode.None;
+                    Cursor.visible = true;
+                }
+                break;
             case Phase.Finished:
                 SetStatus("REGION CLEAR!");
                 break;
@@ -275,7 +289,7 @@ public abstract class ForestStageBase : MonoBehaviour, IStageFlow
 
     // ---------- results ----------
 
-    protected void Clear(string clearNote = "")
+    protected void Clear(string clearNote = "", bool playChapterSound = true)
     {
         if (Done) return;
         RunRecord.Player player = RunRecord.NoteClear(gateway, stageName);
@@ -284,12 +298,23 @@ public abstract class ForestStageBase : MonoBehaviour, IStageFlow
         {
             phase = Phase.Advancing;
             advanceLeft = nextStageDelay;
-            StageChapter.Continue(ContinueCaption, nextStageDelay);
+            StageChapter.Continue(ContinueCaption, nextStageDelay, playChapterSound);
             OnClearOutro();
             Report("stage_cleared", $"{player.Name}님이 {stageName} 클리어!{clearNote} 다음 게임으로 이어집니다");
             return;
         }
         StageSceneLoader.CompleteRegion(gameObject.scene.name, nextScene);
+        TreasureChestFx treasure = ReturnTreasure;
+        if (treasure != null && treasure.IsOpen)
+        {
+            returnShot = TreasureReturnShot.Begin(followCamera, actor, treasure, true);
+            if (returnShot != null)
+            {
+                returnPlayer = player;
+                phase = Phase.Returning;
+                return;
+            }
+        }
         FinishRun(player);
     }
 

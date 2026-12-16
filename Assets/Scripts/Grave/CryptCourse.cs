@@ -115,7 +115,11 @@ public class CryptCourse : MonoBehaviour
             var (gate, t) = closing[i];
             t += Time.deltaTime / gateDropTime;
             Place(gate, Mathf.Clamp01(t));
-            if (t >= 1f) closing.RemoveAt(i);
+            if (t >= 1f)
+            {
+                NaWaBaAudio.Cue("Gate_Clank_Stop", gate.transform.position);
+                closing.RemoveAt(i);
+            }
             else closing[i] = (gate, t);
         }
     }

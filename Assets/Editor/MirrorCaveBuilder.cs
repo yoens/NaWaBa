@@ -436,14 +436,9 @@ public static class MirrorCaveBuilder
         var go = New("Reset Plate", room);
         go.transform.localPosition = CellCenter(c);
         go.layer = IgnoreRaycastLayer;
-        // A glowing ring + plate, a short lit post against the wall behind it and a blue light,
-        // so it reads as "something to step on" from across the room.
         GameObject rim = Shape(PrimitiveType.Cylinder, "Rim", go.transform, Vector3.up * 0.03f, new Vector3(2f, 0.03f, 2f), mats.plateMark);
         GameObject disc = Shape(PrimitiveType.Cylinder, "Plate", go.transform, Vector3.up * 0.07f, new Vector3(1.6f, 0.04f, 1.6f), mats.plate);
-        Vector3 back = Vector3.back * (Cell * 0.5f - 0.2f);
-        GameObject post = Shape(PrimitiveType.Cylinder, "Post", go.transform, back + Vector3.up * 0.8f, new Vector3(0.18f, 0.8f, 0.18f), mats.plateMark);
-        GameObject knob = Shape(PrimitiveType.Sphere, "Knob", go.transform, back + Vector3.up * 1.7f, Vector3.one * 0.4f, mats.plateMark);
-        foreach (GameObject m in new[] { rim, disc, post, knob })
+        foreach (GameObject m in new[] { rim, disc })
             m.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         var lightGo = New("Glow", go.transform);
         lightGo.transform.localPosition = Vector3.up * 1.2f;

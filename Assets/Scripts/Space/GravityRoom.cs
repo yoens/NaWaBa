@@ -45,6 +45,8 @@ public class GravityRoom : MonoBehaviour
     public float Cell => cell;
     public float Half => size * cell * 0.5f;
     public PadSpec[] Pads => pads;
+    private PressButton[] floorSwitches;
+    public PressButton FloorSwitch(int i) => floorSwitches[i];
     public Vector3Int[] Buttons => buttons;
     public Transform[] Crates => crates;
     public Vector3Int[] CrateStart => crateStart;
@@ -90,6 +92,24 @@ public class GravityRoom : MonoBehaviour
     {
         if (started) return;
         started = true;
+        floorSwitches = new PressButton[pads.Length];
+        for (int i = 0; i < pads.Length; i++)
+        {
+            PadSpec pad = pads[i];
+            if (pad.parts == null || pad.parts.Length == 0 || pad.parts[0] == null) continue;
+            Transform face = pad.parts[0].transform;
+            Transform holder = face.parent;
+            Transform cap = new GameObject("Moving cap").transform;
+            cap.SetParent(holder, false);
+            for (int k = holder.childCount - 1; k >= 0; k--)
+            {
+                Transform child = holder.GetChild(k);
+                if (child != cap && child.name != "Reset Rim") child.SetParent(cap, false);
+            }
+            cap.localPosition = Vector3.up * 0.06f;
+            floorSwitches[i] = holder.gameObject.AddComponent<PressButton>();
+            floorSwitches[i].Configure(cap, 0.06f, face.GetComponent<MeshFilter>());
+        }
         var labels = GetComponentsInChildren<TMPro.TextMeshPro>(true);
         var resets = System.Array.FindAll(labels, label => label.text == "RESET");
         resetLabels = System.Array.ConvertAll(resets, label => label.renderer);
@@ -111,11 +131,11 @@ public class GravityRoom : MonoBehaviour
             Mathf.FloorToInt((l.z + Half) / cell));
     }
 
-    public bool InsideCube(Vector3 world, float margin)
+    public bool InsideCube(Vector3 world, float margin, float? verticalMargin = null)
     {
         Vector3 l = transform.InverseTransformPoint(world);
         float h = Half - margin;
-        return Mathf.Abs(l.x) < h && Mathf.Abs(l.y) < h && Mathf.Abs(l.z) < h;
+        return Mathf.Abs(l.x) < h && Mathf.Abs(l.y) < Half - (verticalMargin ?? margin) && Mathf.Abs(l.z) < h;
     }
 
     // A room-frame direction in the world (rounded to an axis at rest).

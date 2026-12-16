@@ -191,12 +191,12 @@ public class FalseMirrorStageController : ForestStageBase
         if (move == Move.Passing)
         {
             room.SetGlassSolid(wall, false);
-            NaWaBaAudio.Play(NaWaBaSfx.Correct);
+            NaWaBaAudio.Cue("Mirror_Pass_Shimmer");
         }
         else
         {
             room.TrapWall = wall;
-            NaWaBaAudio.Play(NaWaBaSfx.Fall);
+            NaWaBaAudio.Cue("Mirror_Glass_Crack");
         }
         actor.ScriptedGrounded = true;
         actor.ScriptedVelocity = moveVelocity;

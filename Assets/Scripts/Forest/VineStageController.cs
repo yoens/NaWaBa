@@ -46,9 +46,27 @@ public class VineStageController : ForestStageBase
     [Tooltip("Below the course root by this much = fallen.")]
     [SerializeField] private float fallDepth = 7f;
 
-    private enum Mode { Walking, Hanging, Flying, Reveal }
+    private enum Mode { Walking, Hanging, Flying }
 
     private Mode mode = Mode.Walking;
+    // Catching / letting go of a vine: three takes each (2026-12-16 user files), a random one but
+    // never the same twice in a row. Game players' PCs: VineVisualSync.
+    private static readonly string[] GrabSounds = { "Vine_Grab", "Vine_Grab_02", "Vine_Grab_03" };
+    private static readonly string[] ReleaseSounds = { "Vine_Release", "Vine_Release_02", "Vine_Release_03" };
+    private static int lastGrab = -1, lastRelease = -1;
+    private const float SoundVolume = 0.4f;   // half of the default 0.8 (2026-12-16 user)
+
+    internal static void PlayGrabSound() => NaWaBaAudio.PlayFile(GrabSounds[Pick(GrabSounds.Length, ref lastGrab)], null, SoundVolume);
+    internal static void PlayReleaseSound() => NaWaBaAudio.PlayFile(ReleaseSounds[Pick(ReleaseSounds.Length, ref lastRelease)], null, SoundVolume);
+
+    private static int Pick(int count, ref int last)
+    {
+        int i = Random.Range(0, count);
+        if (i == last && count > 1) i = (i + Random.Range(1, count)) % count;
+        last = i;
+        return i;
+    }
+
     private readonly List<VineRope> vines = new List<VineRope>();
     private VineRope held;
     // The vine just let go of: not caught again until the player lands or catches another one.
@@ -74,7 +92,7 @@ public class VineStageController : ForestStageBase
     protected override bool HoldActor => mode != Mode.Walking;
 
     protected override string PlayingStatus =>
-        mode == Mode.Reveal ? "THE RUIN..." : checkpointOrder > 0 ? Loc.F("CHECKPOINT {0}", checkpointOrder) : "VINE CANYON";
+        checkpointOrder > 0 ? Loc.F("CHECKPOINT {0}", checkpointOrder) : "VINE CANYON";
 
     private Vector3 Facing
     {
@@ -172,10 +190,8 @@ public class VineStageController : ForestStageBase
             case Mode.Flying:
                 Fly(dt);
                 break;
-            case Mode.Reveal:
-                return;
         }
-        if (mode != Mode.Reveal && courseRoot != null && actor.transform.position.y < courseRoot.position.y - fallDepth)
+        if (courseRoot != null && actor.transform.position.y < courseRoot.position.y - fallDepth)
             FallBack();
     }
 
@@ -196,7 +212,6 @@ public class VineStageController : ForestStageBase
         held = best;
         released = null;
         held.Held = true;
-        NaWaBaAudio.Play(NaWaBaSfx.Grab);
         holdLength = Mathf.Clamp(bestAlong, Mathf.Min(highestGrip, best.Length), best.Length);
         held.HoldAlong = holdLength;
         Vector3 rel = Hands - held.Anchor;
@@ -209,6 +224,7 @@ public class VineStageController : ForestStageBase
         actor.Frozen = true;
         actor.JumpInputTakenByStage = true;
         PlaceOnVine();
+        PlayGrabSound();
         return true;
     }
 
@@ -251,7 +267,7 @@ public class VineStageController : ForestStageBase
             Vector3 v = tangent * (omega * holdLength) + Vector3.up * releaseBoost;
             held.CooldownUntil = Time.time + regrabDelay;
             released = held;
-            NaWaBaAudio.Play(NaWaBaSfx.Release);
+            PlayReleaseSound();
             StartFlying(v);
         }
     }
@@ -388,25 +404,10 @@ public class VineStageController : ForestStageBase
             if (revealed) return;
             revealed = true;
             actor.SetRespawnPoint(actor.transform.position, Quaternion.LookRotation(Facing));
-            StageOutroShot shot = StageOutroShot.For(followCamera);
-            if (shot == null || trigger.LookAt == null || trigger.ViewFrom == null) return;
-            mode = Mode.Reveal;
             Report("checkpoint", $"{RunRecord.Current(gateway).Name} 협곡을 건넜다! 유적의 석문이 보인다");
-            shot.Play(trigger.ViewFrom.position, trigger.LookAt.position, 1.6f, 2.4f, followCamera, true, true, () =>
-            {
-                if (mode == Mode.Reveal) mode = Mode.Walking;
-            });
             return;
         }
         Clear();
     }
 
-    protected override void OnClearOutro()
-    {
-        // Ahead of the player, slowly up: the courtyard and the closed door the next game starts at.
-        if (followCamera == null || introGoal == null) return;
-        StageOutroShot shot = StageOutroShot.For(followCamera);
-        Vector3 eye = actor.transform.position - Facing * 4f + Vector3.up * 5f;
-        shot.Play(eye, introGoal.position + Vector3.up * 3f, 2.2f, nextStageDelay, followCamera, false, false, null);
-    }
 }

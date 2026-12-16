@@ -69,7 +69,7 @@ public sealed class GameHostNet : MonoBehaviour
         foreach (GamePeerRegistry.Peer peer in Peers.All)
             if (peer.accepted && peer.loadedScene == LobbyScene) anyoneInLobby = true;
         if (!anyoneInLobby) return;
-        transport.Broadcast(new GameLobbyRoster { avatars = LobbyAvatars().ToArray() }.ToJson(),
+        transport.Broadcast(new GameLobbyRoster { avatars = LobbyAvatars().ToArray(), treasureMask = WorldProgress.TreasureMask }.ToJson(),
             MessageClass.State, "lobby");
     }
 
@@ -193,7 +193,7 @@ public sealed class GameHostNet : MonoBehaviour
     {
         NaWaBaStageList list = NaWaBaStageList.Instance;
         stageIndex = list != null ? list.IndexOf(sceneName) : -1;
-        if (stageIndex >= 0) { Phase = "stage"; PlayerScene = sceneName; }
+        if (stageIndex >= 0 || JungleTempleStage.IsPrototype(sceneName)) { Phase = "stage"; PlayerScene = sceneName; }
         else
         {
             Phase = sceneName == StageSceneLoader.MapScene ? "map" : "lobby";
@@ -208,7 +208,7 @@ public sealed class GameHostNet : MonoBehaviour
     }
 
     private GameLoadStage LoadMessage() => Stamp(new GameLoadStage {
-        scene = PlayerScene, stageIndex = stageIndex, runSeed = RunSeed, phase = Phase,
+        treasureMask = WorldProgress.TreasureMask, scene = PlayerScene, stageIndex = stageIndex, runSeed = RunSeed, phase = Phase,
         difficulty = GameSession.Difficulty != null ? GameSession.Difficulty.name : ""
     });
 

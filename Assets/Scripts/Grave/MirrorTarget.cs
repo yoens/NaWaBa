@@ -16,6 +16,9 @@ public class MirrorTarget : MonoBehaviour
     private Material[][] original;
     private Vector3[] markerScale;
     private bool lit;
+    private Transform lens, iris, wave;
+    private float struckAt;
+    private float chimedAt = -10f;   // a beam swept on and off while pushing mirrors rings once
 
     public bool Lit => lit;
 
@@ -34,12 +37,46 @@ public class MirrorTarget : MonoBehaviour
         markerScale = new Vector3[markers.Length];
         for (int i = 0; i < markers.Length; i++) if (markers[i] != null) markerScale[i] = markers[i].localScale;
         if (glow != null) glow.enabled = true;
+        if (markers.Length < 3 || markers[2] == null) return;
+        var aim = markers[2];
+        var face = aim.GetComponent<Renderer>();
+        if (face == null) return;
+        Material tracer = face.sharedMaterial;
+        face.enabled = false;
+        if (markers[1] != null) markers[1].gameObject.SetActive(false);
+        lens = new GameObject("Crystal receiver").transform;
+        lens.SetParent(transform, false);
+        lens.localPosition = aim.localPosition;
+        Vector3 normal = Vector3.ProjectOnPlane(aim.localPosition, Vector3.up);
+        lens.localRotation = Quaternion.LookRotation(normal.sqrMagnitude > 0.01f ? normal : Vector3.forward);
+        Material bronze = RuntimeMaterials.Lit(new Color(0.58f, 0.39f, 0.18f));
+        MirrorEngraving.Arc(lens, "Bronze bezel", bronze, 0.105f, 0.58f, 0f, 360f);
+        MirrorEngraving.Arc(lens, "Light channel", tracer, 0.038f, 0.49f, 0f, 360f);
+        iris = new GameObject("Iris").transform;
+        iris.SetParent(lens, false);
+        for (int i = 0; i < 4; i++)
+        {
+            Transform facet = MirrorEngraving.Stroke(iris, "Facet", tracer, 0.045f, new[] {
+                new Vector3(-0.14f, 0.38f, 0), new Vector3(0, 0.23f, 0), new Vector3(0.14f, 0.38f, 0) });
+            facet.localRotation = Quaternion.Euler(0, 0, i * 90f);
+        }
+        wave = MirrorEngraving.Arc(lens, "Arrival pulse", tracer, 0.065f, 0.5f, 0f, 360f);
+        wave.gameObject.SetActive(false);
     }
 
     public void SetLit(bool on)
     {
         if (lit == on || renderers == null) return;
         lit = on;
+        if (on)
+        {
+            struckAt = Time.time;
+            if (Time.time - chimedAt >= 2.5f)
+            {
+                chimedAt = Time.time;
+                NaWaBaAudio.Cue("Lens_Resonance", transform.position);
+            }
+        }
         for (int i = 0; i < renderers.Length; i++)
         {
             if (renderers[i] == null || IsMarker(renderers[i].transform)) continue;
@@ -48,7 +85,7 @@ public class MirrorTarget : MonoBehaviour
             for (int m = 0; m < glowing.Length; m++) glowing[m] = litMaterial;
             renderers[i].sharedMaterials = glowing;
         }
-        foreach (Transform marker in markers) if (marker != null) marker.gameObject.SetActive(!on);
+        foreach (Transform marker in markers) if (marker != null) marker.gameObject.SetActive(!on && (markers.Length < 2 || marker != markers[1] || lens == null));
     }
 
     private bool IsMarker(Transform t)
@@ -62,11 +99,15 @@ public class MirrorTarget : MonoBehaviour
     {
         float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * pulseSpeed);
         if (glow != null) glow.intensity = lit ? litIntensity : idleIntensity * (0.6f + 0.8f * pulse);
-        if (lit)
+        if (iris != null)
         {
-            transform.Rotate(0f, spinWhenLit * Time.deltaTime, 0f, Space.World);
-            return;
+            iris.Rotate(0, 0, (lit ? spinWhenLit : 9f) * Time.deltaTime);
+            float impact = Mathf.Clamp01((Time.time - struckAt) / 0.8f);
+            iris.localScale = Vector3.one * (lit ? Mathf.Lerp(0.5f, 0.85f, impact) : 0.85f + 0.15f * pulse);
+            wave.gameObject.SetActive(lit && impact < 1f);
+            if (wave.gameObject.activeSelf) wave.localScale = Vector3.one * (1f + impact * 1.8f);
         }
+        if (lit) return;
         for (int i = 0; i < markers.Length; i++)
         {
             if (markers[i] == null) continue;

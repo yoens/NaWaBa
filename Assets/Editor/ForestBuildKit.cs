@@ -269,8 +269,12 @@ public static class ForestBuildKit
         Transform deco = New("Decoration", t).transform;
         float w = ShellHalfWidth;
 
-        // Floor, outer walls (open at the courtyard entrance), steps up to it.
-        Slab("Ruin Floor", t, -w, w, -1f, GreatDoorZ + 8f, -1f, 0f, m.stone);
+        // Floor (with a pit under every low water wheel), outer walls (open at the courtyard
+        // entrance), steps up to it.
+        List<WheelPlan> plans = PlanWheels();
+        var holes = new List<Rect>();
+        foreach (WheelPlan plan in plans) if (plan.pit) holes.Add(plan.footprint);
+        SlabWithHoles("Ruin Floor", t, -w, w, -1f, GreatDoorZ + 8f, -1f, 0f, holes, m.stone);
         Slab("Wall Left", t, -w - 1f, -w, -1f, GreatDoorZ + 8f, 0f, 3.6f, m.stoneDark);
         Slab("Wall Right", t, w, w + 1f, -1f, GreatDoorZ + 8f, 0f, 3.6f, m.stoneDark);
         Slab("Entrance Wall L", t, -w, -3.5f, -1f, 0f, 0f, 2.4f, m.stoneDark);
@@ -317,20 +321,20 @@ public static class ForestBuildKit
         // The temple behind it (the vault starts there).
         BuildTemplePassage(t, m);
 
-        // Wheels and springs at the positions of the water puzzles.
+        // Terraces, decks and ramps of the water puzzles, their wheels and springs.
         for (int s = 0; s < Sections.Length; s++)
         {
             SectionSpec spec = Sections[s];
             Vector3 gridCenter = new Vector3(0f, 0f, SectionZ[s]);
+            BuildTerrain(t, s, m);
             shell.wheels[s] = new AqueductWheel[spec.wheels.Length];
             for (int k = 0; k < spec.wheels.Length; k++)
             {
-                var (cell, side) = spec.wheels[k];
-                Vector3 edge = gridCenter + CellCenter(spec, cell) + SideDir(side) * (Cell * 0.5f + 1.1f);
-                shell.wheels[s][k] = BuildWheel(t, $"Water Wheel {s + 1}{(spec.wheels.Length > 1 ? "-" + (k + 1) : "")}", edge, side, cell, m, waterRuns);
+                WheelPlan plan = plans.Find(p => p.section == s && p.index == k);
+                shell.wheels[s][k] = BuildOvershotWheel(t, $"Water Wheel {s + 1}{(spec.wheels.Length > 1 ? "-" + (k + 1) : "")}", plan, m);
             }
             Vector3 springAt = gridCenter + CellCenter(spec, spec.source) + SideDir(spec.sourceSide) * (Cell * 0.5f + 0.5f);
-            shell.springs[s] = BuildSpring(t, $"Spring {s + 1}", springAt, spec.sourceSide, m, waterRuns);
+            shell.springs[s] = BuildSpring(t, $"Spring {s + 1}", springAt, spec.sourceSide, SourceHeight(spec), m, waterRuns);
         }
 
         // Moss, columns, plants.
@@ -348,7 +352,16 @@ public static class ForestBuildKit
         foreach (float side in new[] { -1f, 1f })
             for (float z = 4f; z < GreatDoorZ; z += R(9f, 14f))
                 Nature(deco, Random.NextDouble() < 0.5 ? "tree_palmTall" : "tree_palmDetailedTall", new Vector3(side * (w + R(3f, 7f)), 0f, z), R(9f, 13f));
-        Slab("Outer Ground", t, -w - 12f, w + 12f, -1f, GreatDoorZ + 10f, -1.2f, -0.05f, m.moss, false);
+        if (waterRuns)
+        {
+            // Leave the sunken wheels visible through the courtyard floor openings.
+            Slab("Outer Ground Left", t, -w-12f,-w,-1f,GreatDoorZ+10f,-1.2f,-.05f,m.moss,false);
+            Slab("Outer Ground Right", t, w,w+12f,-1f,GreatDoorZ+10f,-1.2f,-.05f,m.moss,false);
+            Slab("Outer Ground Back", t, -w,w,GreatDoorZ+8f,GreatDoorZ+10f,-1.2f,-.05f,m.moss,false);
+        }
+        else Slab("Outer Ground", t, -w - 12f, w + 12f, -1f, GreatDoorZ + 10f, -1.2f, -0.05f, m.moss, false);
+        // Laid stone over the plain wall boxes (2026-12-16 "the walls look too low quality").
+        RuinMasonry.Dress(t, parent.gameObject.scene.name);
         return shell;
     }
 
@@ -440,11 +453,14 @@ public static class ForestBuildKit
         return c;
     }
 
-    private static GameObject BuildSpring(Transform parent, string name, Vector3 at, int side, Mats m, bool water)
+    private static GameObject BuildSpring(Transform parent, string name, Vector3 at, int side, float height, Mats m, bool water)
     {
-        // A stone spout facing into the grid; water pours from it when the ruin's water runs.
+        // A stone spout facing into the grid at the source channel's height (on a pillar when
+        // that is raised); water pours from it when the ruin's water runs.
+        if (height > 0.05f)
+            Box(name + " Pillar", parent, at + Vector3.up * (height * 0.5f - 0.01f), new Vector3(1f, height + 0.02f, 0.96f), m.stoneDark);
         var holder = New(name, parent);
-        holder.transform.localPosition = at;
+        holder.transform.localPosition = at + Vector3.up * height;
         holder.transform.localRotation = Quaternion.Euler(0f, (side + 2) * 90f, 0f);  // faces into the cell
         Box("Spout", holder.transform, new Vector3(0f, 0.6f, -0.2f), new Vector3(1f, 1.2f, 0.6f), m.stone);
         Nature(holder.transform, "statue_head", new Vector3(0f, 1.2f, -0.2f), 0.8f, 0f);
@@ -455,51 +471,337 @@ public static class ForestBuildKit
 
     // ---------- water puzzles ----------
 
-    public const int I = 5, L = 3, T = 14, X = 15;   // openings: 1 N, 2 E, 4 S, 8 W
+    // 3D channels (2026-12-12, user choice of the terrace + layers mock-ups): pieces stand on
+    // terraces (solid blocks up to their height) or on a deck over the ground channels; water
+    // runs only level or downhill (AqueductGrid) and falls onto overshot wheels from chutes.
+    public const int I = 5, L = 3, T = 7, X = 15, E = 1;   // openings: 1 N, 2 E, 4 S, 8 W
+    public const float Step1 = 1.2f, Step2 = 2.4f, DeckHeight = 2.6f;
+    public const float WheelRadius = 1f;
+    // Wheel holder beyond the cell's edge; the chute's water leaves this far past the axle.
+    public const float WheelOut = 1.35f, SpoutPastAxle = 0.45f;
 
     public struct PieceSpec
     {
         public int x, z, mask, start, solved;
-        public bool rotatable;
-        public PieceSpec(int x, int z, int mask, int start, int solved, bool rotatable)
-        { this.x = x; this.z = z; this.mask = mask; this.start = start; this.solved = solved; this.rotatable = rotatable; }
+        public float h;
+        public bool rotatable, deck, drop;
     }
+
+    // A walkable slope in column x (grid cells, may be outside the grid) rising toward +Z from
+    // row z0 (height lo) to row z1 (height hi); rows count in cells, so x.5 = a cell's edge.
+    public struct RampSpec { public int x; public float z0, z1, lo, hi; }
 
     public struct SectionSpec
     {
         public string label;
         public int rank, columns, rows, sourceSide;
         public Vector2Int source;
-        public (Vector2Int cell, int side)[] wheels;
+        public (Vector2Int cell, int side, float top)[] wheels;   // top = height of the wheel's top
         public PieceSpec[] pieces;
+        public RampSpec[] ramps;
+        public (Vector2Int cell, float h)[] landings;              // solid blocks at the ramps' ends
     }
 
-    private static PieceSpec P(int x, int z, int mask, int start, int solved, bool rot = true) => new PieceSpec(x, z, mask, start, solved, rot);
+    // flags: r = turns, k = on the deck (thin slab on posts), d = drop hole.
+    private static PieceSpec P(int x, int z, float h, int mask, int solved, int start, string flags = "r") => new PieceSpec
+        { x = x, z = z, h = h, mask = mask, solved = solved, start = start,
+          rotatable = flags.Contains("r"), deck = flags.Contains("k"), drop = flags.Contains("d") };
 
+    private static RampSpec Ramp(int x, float z0, float z1, float lo, float hi) => new RampSpec { x = x, z0 = z0, z1 = z1, lo = lo, hi = hi };
+
+    // Wheel top for an outlet at height h: the chute runs just under the outlet's water.
+    private static float Under(float h) => h - 0.35f;
+
+    private const float G = 0f, T1 = Step1, T2 = Step2, D = DeckHeight;
+
+    // Checked with a simulator of AqueductGrid's rule (scratch stage.py, 2026-12-12): the start
+    // turns power no wheel, the solved turns power every wheel, no two pieces share a cell and
+    // height, fixed pieces are already in their solved turn.
     // rank: order of the sections (all are played since 2026-11-30; difficulty = AqueductGrid.StartPartWay).
     public static readonly SectionSpec[] Sections =
     {
-        new SectionSpec { label = "첫 물레", rank = 0, columns = 3, rows = 3, source = new Vector2Int(0, 0), sourceSide = 3,
-            wheels = new[] { (new Vector2Int(1, 2), 0) },
-            pieces = new[] { P(0, 0, I, 1, 1, false), P(1, 0, L, 1, 3), P(1, 1, I, 1, 0), P(1, 2, I, 1, 0), P(2, 1, L, 2, 2),
-                P(0, 2, L, 1, 1, false), P(2, 0, I, 0, 0) } },
-        new SectionSpec { label = "굽은 물길", rank = 1, columns = 4, rows = 4, source = new Vector2Int(0, 0), sourceSide = 3,
-            wheels = new[] { (new Vector2Int(3, 3), 0) },
-            pieces = new[] { P(0, 0, I, 1, 1, false), P(1, 0, L, 1, 3), P(1, 1, L, 0, 1), P(2, 1, I, 0, 1), P(3, 1, L, 2, 3),
-                P(3, 2, I, 1, 0), P(3, 3, I, 1, 0), P(0, 1, L, 2, 2), P(2, 0, I, 1, 1), P(2, 2, T, 1, 1), P(1, 2, L, 2, 2, false),
-                P(0, 3, I, 0, 0, false), P(2, 3, L, 3, 3) } },
-        new SectionSpec { label = "십자 수로", rank = 2, columns = 4, rows = 4, source = new Vector2Int(0, 0), sourceSide = 2,
-            wheels = new[] { (new Vector2Int(3, 3), 1) },
-            pieces = new[] { P(0, 0, I, 1, 0), P(0, 1, L, 3, 1), P(1, 1, X, 0, 0, false), P(2, 1, L, 0, 3), P(2, 2, I, 1, 0),
-                P(2, 3, L, 2, 1), P(3, 3, I, 0, 1), P(1, 0, T, 0, 0), P(1, 2, L, 1, 1, false), P(3, 1, L, 1, 1),
-                P(3, 0, I, 0, 0, false), P(0, 3, L, 0, 0), P(1, 3, I, 0, 0) } },
+        // 1 Teaches the waterfall: a terrace row at the back, the water drops to the ground and
+        //   runs to a wheel in a pit at the front.
+        new SectionSpec { label = "첫 물레", rank = 0, columns = 3, rows = 3, source = new Vector2Int(0, 2), sourceSide = 3,
+            wheels = new[] { (new Vector2Int(2, 0), 2, Under(G)) },
+            pieces = new[] { P(0, 2, T1, I, 1, 1, ""), P(1, 2, T1, L, 2, 0), P(1, 1, G, I, 0, 1), P(1, 0, G, L, 0, 3), P(2, 0, G, L, 2, 1),
+                P(2, 2, T1, L, 3, 1), P(0, 1, G, I, 1, 0), P(2, 1, G, L, 1, 2), P(0, 0, G, L, 0, 0, "") },
+            ramps = new[] { Ramp(3, 0.5f, 1.5f, G, T1) },
+            landings = new[] { (new Vector2Int(3, 2), T1) } },
+        // 2 Stepped terraces (mock-up A): from the top step down two levels; a T sends water to
+        //   a wheel off the middle step and on down to a wheel in a pit at the front.
+        new SectionSpec { label = "계단 물길", rank = 1, columns = 4, rows = 5, source = new Vector2Int(3, 4), sourceSide = 0,
+            wheels = new[] { (new Vector2Int(0, 0), 2, Under(G)), (new Vector2Int(3, 2), 1, Under(T1)) },
+            pieces = new[] { P(3, 4, T2, L, 3, 3, ""), P(2, 4, T2, L, 1, 0), P(2, 3, T1, I, 0, 0, ""), P(2, 2, T1, T, 3, 1), P(3, 2, T1, I, 1, 0),
+                P(1, 2, T1, L, 1, 3), P(1, 1, T1, I, 0, 0, ""), P(1, 0, G, L, 3, 1), P(0, 0, G, L, 1, 2),
+                P(3, 3, T2, I, 0, 0), P(1, 3, T2, L, 0, 0), P(0, 3, T1, T, 0, 0), P(0, 4, T2, I, 1, 1), P(1, 4, T2, L, 2, 2),
+                P(0, 2, T1, I, 0, 0), P(0, 1, G, L, 1, 1), P(2, 1, G, T, 2, 2), P(3, 1, G, L, 3, 3), P(2, 0, G, I, 1, 1), P(3, 0, G, L, 0, 0) },
+            ramps = new[] { Ramp(-1, 0.5f, 1.5f, G, T1), Ramp(-1, 2.5f, 3.5f, T1, T2) },
+            landings = new[] { (new Vector2Int(-1, 2), T1), (new Vector2Int(-1, 4), T2) } },
+        // 3 Aqueduct bridge (mock-up B): deck channels cross over the ground ones; one deck branch
+        //   feeds a wheel off the deck, the other pours through a drop hole into the ground layer,
+        //   which runs to a wheel in a pit at the front.
+        new SectionSpec { label = "수로 다리", rank = 2, columns = 4, rows = 4, source = new Vector2Int(3, 3), sourceSide = 0,
+            wheels = new[] { (new Vector2Int(1, 0), 2, Under(G)), (new Vector2Int(0, 3), 0, Under(D)) },
+            pieces = new[] { P(3, 3, D, L, 3, 3, "k"), P(2, 3, D, T, 1, 3, "rk"), P(1, 3, D, I, 1, 0, "rk"), P(0, 3, D, L, 0, 2, "rk"),
+                P(2, 2, D, I, 0, 1, "rk"), P(2, 1, D, E, 0, 0, "kd"),
+                P(2, 1, G, L, 1, 3), P(3, 1, G, L, 3, 0), P(3, 2, G, L, 2, 0), P(2, 2, G, I, 1, 0), P(1, 2, G, L, 1, 3), P(1, 1, G, I, 0, 0, ""),
+                P(1, 0, G, I, 0, 1), P(0, 0, G, L, 0, 0), P(0, 1, G, T, 1, 1), P(0, 2, G, I, 0, 0), P(2, 0, G, L, 2, 2), P(3, 0, G, I, 1, 1),
+                P(0, 3, G, L, 1, 1), P(1, 3, G, T, 2, 2), P(2, 3, G, I, 0, 0), P(3, 3, G, L, 3, 3) },
+            ramps = new[] { Ramp(-1, 0.5f, 2.5f, G, D) },
+            landings = new[] { (new Vector2Int(-1, 3), D) } },
+        // 4 Both: a deck from the front spring splits at a T; one branch stays on the deck to the
+        //   wheel left of the great door, the other falls to a terrace that winds to the wheel on
+        //   the right (in a pit).
         new SectionSpec { label = "두 물레", rank = 0, columns = 5, rows = 5, source = new Vector2Int(2, 0), sourceSide = 2,
-            wheels = new[] { (new Vector2Int(0, 4), 3), (new Vector2Int(4, 4), 1) },
-            pieces = new[] { P(2, 0, I, 0, 0, false), P(2, 1, I, 1, 0), P(2, 2, T, 2, 0), P(1, 2, L, 2, 0), P(1, 3, I, 1, 0),
-                P(1, 4, L, 0, 2), P(0, 4, I, 0, 1), P(3, 2, L, 1, 3), P(3, 3, I, 0, 0, false), P(3, 4, L, 3, 1), P(4, 4, I, 0, 1),
-                P(0, 0, L, 0, 0), P(4, 0, L, 1, 1), P(0, 2, I, 0, 0), P(4, 2, T, 1, 1), P(2, 3, X, 0, 0, false), P(2, 4, I, 1, 1),
-                P(0, 1, L, 0, 0, false), P(4, 1, I, 0, 0) } },
+            wheels = new[] { (new Vector2Int(0, 4), 3, Under(D)), (new Vector2Int(4, 4), 1, Under(T1)) },
+            pieces = new[] { P(2, 0, D, I, 0, 0, "k"), P(2, 1, D, I, 0, 1, "rk"), P(2, 2, D, T, 1, 3, "rk"), P(1, 2, D, I, 1, 0, "rk"),
+                P(0, 2, D, L, 0, 1, "rk"), P(0, 3, D, I, 0, 1, "rk"), P(0, 4, D, L, 2, 3, "rk"),
+                P(3, 2, T1, L, 3, 0), P(3, 3, T1, L, 1, 2), P(4, 3, T1, L, 3, 1), P(4, 4, T1, L, 1, 1), P(4, 2, T1, I, 0, 0), P(3, 4, T1, L, 2, 2),
+                P(2, 1, G, X, 0, 0, ""), P(1, 2, G, I, 0, 0), P(1, 1, G, L, 1, 1), P(3, 1, G, T, 2, 2), P(1, 0, G, I, 0, 0), P(3, 0, G, L, 3, 3),
+                P(1, 3, G, T, 0, 0), P(2, 3, G, I, 1, 1), P(1, 4, G, L, 1, 1), P(2, 4, G, I, 0, 0) },
+            ramps = new[] { Ramp(-1, -0.5f, 1.5f, G, D), Ramp(5, 0.5f, 1.5f, G, T1) },
+            landings = new[] { (new Vector2Int(-1, 2), D), (new Vector2Int(5, 2), T1) } },
     };
+
+    public static float SourceHeight(SectionSpec spec)
+    {
+        float h = 0f;
+        foreach (PieceSpec p in spec.pieces) if (p.x == spec.source.x && p.z == spec.source.y) h = Mathf.Max(h, p.h);
+        return h;
+    }
+
+    // ---------- terrain of a puzzle ----------
+
+    // Terrace blocks under raised pieces, deck slabs on posts (a hole under a drop piece), ramps
+    // and their landings. Built with the shell, so the vine canyon shows the same ruin.
+    private static void BuildTerrain(Transform shellRoot, int s, Mats m)
+    {
+        SectionSpec spec = Sections[s];
+        Transform t = New($"Section {s + 1} Terrain", shellRoot).transform;
+        t.localPosition = new Vector3(0f, 0f, SectionZ[s]);
+        var solid = new HashSet<Vector2Int>();
+        var deck = new Dictionary<Vector2Int, bool>();   // cell -> has a drop hole
+        foreach (PieceSpec p in spec.pieces)
+        {
+            var c = new Vector2Int(p.x, p.z);
+            if (p.deck) deck[c] = (deck.TryGetValue(c, out bool hole) && hole) || p.drop;
+            else if (p.h > 0.05f)
+            {
+                Column(t, spec, c, p.h, m.stone, "Terrace");
+                solid.Add(c);
+            }
+        }
+        foreach (var (c, h) in spec.landings)
+        {
+            Column(t, spec, c, h, m.stone, "Landing");
+            solid.Add(c);
+        }
+
+        float dk = DeckHeight;
+        var corners = new HashSet<Vector2Int>();
+        foreach (KeyValuePair<Vector2Int, bool> kv in deck)
+        {
+            Vector3 at = CellCenter(spec, kv.Key) + Vector3.up * (dk - 0.15f);
+            if (kv.Value)
+            {
+                const float hole = 0.7f;
+                float side = (Cell - hole) * 0.5f;
+                Box("Deck (drop hole)", t, at + new Vector3(0f, 0f, (hole + side) * 0.5f), new Vector3(Cell, 0.3f, side), m.stone);
+                Box("Deck (drop hole)", t, at - new Vector3(0f, 0f, (hole + side) * 0.5f), new Vector3(Cell, 0.3f, side), m.stone);
+                Box("Deck (drop hole)", t, at + new Vector3((hole + side) * 0.5f, 0f, 0f), new Vector3(side, 0.3f, hole), m.stone);
+                Box("Deck (drop hole)", t, at - new Vector3((hole + side) * 0.5f, 0f, 0f), new Vector3(side, 0.3f, hole), m.stone);
+            }
+            else Box("Deck", t, at, new Vector3(Cell, 0.3f, Cell), m.stone);
+            for (int i = 0; i < 4; i++) corners.Add(new Vector2Int(kv.Key.x * 2 + (i & 1) * 2 - 1, kv.Key.y * 2 + (i >> 1) * 2 - 1));
+        }
+        foreach (Vector2Int k in corners)
+        {
+            // No post where a terrace or landing block already holds the corner.
+            bool held = false;
+            for (int i = 0; i < 4; i++)
+                held |= solid.Contains(new Vector2Int((k.x - 1 + (i & 1) * 2) / 2, (k.y - 1 + (i >> 1) * 2) / 2));
+            if (held) continue;
+            Vector3 at = CellCenter(spec, Vector2Int.zero) + new Vector3(k.x * Cell * 0.5f, 0f, k.y * Cell * 0.5f);
+            Box("Deck Post", t, at + Vector3.up * ((dk - 0.3f) * 0.5f), new Vector3(0.3f, dk - 0.3f, 0.3f), m.stoneDark);
+        }
+        foreach (RampSpec r in spec.ramps) BuildRamp(t, spec, r, m);
+    }
+
+    private static void Column(Transform t, SectionSpec spec, Vector2Int c, float h, Material material, string name) =>
+        Box($"{name} {c.x},{c.y}", t, CellCenter(spec, c) + Vector3.up * ((h - 0.02f) * 0.5f), new Vector3(Cell, h + 0.02f, Cell), material);
+
+    // A slope plank (solid) with stepped stone under it (look only).
+    private static void BuildRamp(Transform t, SectionSpec spec, RampSpec r, Mats m)
+    {
+        Vector3 from = CellCenter(spec, new Vector2Int(r.x, 0)) + new Vector3(0f, r.lo, (r.z0 - 0f) * Cell);
+        Vector3 to = CellCenter(spec, new Vector2Int(r.x, 0)) + new Vector3(0f, r.hi, (r.z1 - 0f) * Cell);
+        float run = to.z - from.z, rise = r.hi - r.lo;
+        float angle = Mathf.Atan2(rise, run) * Mathf.Rad2Deg;
+        float length = Mathf.Sqrt(run * run + rise * rise);
+        const float thick = 0.3f;
+        Quaternion tilt = Quaternion.Euler(-angle, 0f, 0f);
+        GameObject plank = Box("Ramp", t, (from + to) * 0.5f + tilt * (Vector3.down * thick * 0.5f), new Vector3(Cell * 0.9f, thick, length + 0.1f), m.stone);
+        plank.transform.localRotation = tilt;
+        const int steps = 4;
+        for (int i = 0; i < steps; i++)
+        {
+            float z0 = from.z + run * i / steps, z1 = from.z + run * (i + 1) / steps;
+            float top = r.lo + rise * i / steps - thick * 0.6f;
+            if (top < 0.1f) continue;
+            Slab("Ramp Fill", t, from.x - Cell * 0.43f, from.x + Cell * 0.43f, z0, z1, -0.02f, top, m.stoneDark, false);
+        }
+    }
+
+    // ---------- overshot water wheels ----------
+
+    private sealed class WheelPlan
+    {
+        public int section, index, side;
+        public Vector2Int cell;
+        public float top;
+        public Vector3 holder;          // shell space, on the floor under the axle
+        public bool pit;
+        public float pitFloor;
+        public Rect footprint;          // x / z in shell space
+    }
+
+    private static List<WheelPlan> PlanWheels()
+    {
+        var plans = new List<WheelPlan>();
+        for (int s = 0; s < Sections.Length; s++)
+        {
+            SectionSpec spec = Sections[s];
+            for (int k = 0; k < spec.wheels.Length; k++)
+            {
+                var (cell, side, top) = spec.wheels[k];
+                Vector3 dir = SideDir(side);
+                var plan = new WheelPlan
+                {
+                    section = s, index = k, side = side, cell = cell, top = top,
+                    holder = new Vector3(0f, 0f, SectionZ[s]) + CellCenter(spec, cell) + dir * (Cell * 0.5f + WheelOut),
+                };
+                float bottom = top - 2f * WheelRadius;
+                plan.pit = bottom < 0.15f;
+                plan.pitFloor = plan.pit ? bottom - 0.3f : 0f;
+                Vector3 along = dir * (WheelRadius + 0.2f), across = Vector3.Cross(Vector3.up, dir) * 0.95f;
+                Vector3 a = plan.holder - along - across, b = plan.holder + along + across;
+                plan.footprint = Rect.MinMaxRect(Mathf.Min(a.x, b.x), Mathf.Min(a.z, b.z), Mathf.Max(a.x, b.x), Mathf.Max(a.z, b.z));
+                plans.Add(plan);
+            }
+        }
+        return plans;
+    }
+
+    // A box split around rectangular holes (x / z in the parent's space).
+    private static void SlabWithHoles(string name, Transform parent, float x0, float x1, float z0, float z1, float bottom, float top,
+        List<Rect> holes, Material material)
+    {
+        var xs = new List<float> { x0, x1 };
+        var zs = new List<float> { z0, z1 };
+        foreach (Rect h in holes)
+        {
+            xs.Add(Mathf.Clamp(h.xMin, x0, x1)); xs.Add(Mathf.Clamp(h.xMax, x0, x1));
+            zs.Add(Mathf.Clamp(h.yMin, z0, z1)); zs.Add(Mathf.Clamp(h.yMax, z0, z1));
+        }
+        xs.Sort(); zs.Sort();
+        for (int j = 0; j + 1 < zs.Count; j++)
+        {
+            float za = zs[j], zb = zs[j + 1];
+            if (zb - za < 0.001f) continue;
+            float runStart = float.NaN;
+            for (int i = 0; i + 1 < xs.Count; i++)
+            {
+                float xa = xs[i], xb = xs[i + 1];
+                if (xb - xa < 0.001f) continue;
+                var mid = new Vector2((xa + xb) * 0.5f, (za + zb) * 0.5f);
+                bool hole = holes.Exists(h => h.Contains(mid));
+                if (!hole && float.IsNaN(runStart)) runStart = xa;
+                if (hole && !float.IsNaN(runStart)) { Slab(name, parent, runStart, xa, za, zb, bottom, top, material); runStart = float.NaN; }
+            }
+            if (!float.IsNaN(runStart)) Slab(name, parent, runStart, x1, za, zb, bottom, top, material);
+        }
+    }
+
+    // Holder: on the floor under the axle, local +Z = away from the grid (the flow), axle = local X.
+    // The chute runs from the cell's edge out past the axle; the water falls onto the far buckets
+    // and the wheel's top turns away from the chute. Low wheels stand in a stone pit.
+    private static AqueductWheel BuildOvershotWheel(Transform parent, string name, WheelPlan plan, Mats m)
+    {
+        var holder = New(name, parent);
+        holder.transform.localPosition = plan.holder;
+        holder.transform.localRotation = Quaternion.Euler(0f, plan.side * 90f, 0f);
+        Transform h = holder.transform;
+        float r = WheelRadius, axle = plan.top - r, baseY = plan.pitFloor;
+        float halfAlong = r + 0.2f, halfAcross = 0.95f;
+
+        if (plan.pit)
+        {
+            const float wall = 0.2f;
+            float depth = -baseY;
+            Box("Pit Floor", h, new Vector3(0f, baseY - 0.15f, 0f), new Vector3(halfAcross * 2f, 0.3f, halfAlong * 2f), m.stoneDark);
+            Box("Pit Wall", h, new Vector3(-halfAcross + wall * 0.5f, -depth * 0.5f - 0.15f, 0f), new Vector3(wall, depth + 0.3f, halfAlong * 2f), m.stoneDark);
+            Box("Pit Wall", h, new Vector3(halfAcross - wall * 0.5f, -depth * 0.5f - 0.15f, 0f), new Vector3(wall, depth + 0.3f, halfAlong * 2f), m.stoneDark);
+            Box("Pit Wall", h, new Vector3(0f, -depth * 0.5f - 0.15f, halfAlong - wall * 0.5f), new Vector3(halfAcross * 2f - wall * 2f, depth + 0.3f, wall), m.stoneDark);
+            Box("Pit Wall", h, new Vector3(0f, -depth * 0.5f - 0.15f, -halfAlong + wall * 0.5f), new Vector3(halfAcross * 2f - wall * 2f, depth + 0.3f, wall), m.stoneDark);
+            // A low curb on the three outer sides; an invisible guard keeps everyone out of the pit.
+            Box("Pit Curb", h, new Vector3(-halfAcross - 0.15f, 0.175f, 0.15f), new Vector3(0.3f, 0.35f, halfAlong * 2f + 0.3f), m.stone);
+            Box("Pit Curb", h, new Vector3(halfAcross + 0.15f, 0.175f, 0.15f), new Vector3(0.3f, 0.35f, halfAlong * 2f + 0.3f), m.stone);
+            Box("Pit Curb", h, new Vector3(0f, 0.175f, halfAlong + 0.15f), new Vector3(halfAcross * 2f, 0.35f, 0.3f), m.stone);
+            var guard = New("Pit Guard", h);
+            guard.transform.localPosition = new Vector3(0f, 1.5f, 0f);
+            guard.AddComponent<BoxCollider>().size = new Vector3(halfAcross * 2f, 3f, halfAlong * 2f);
+        }
+        else Box("Trench", h, new Vector3(0f, 0.02f, 0f), new Vector3(halfAcross * 2f - 0.2f, 0.04f, halfAlong * 2f), m.stoneDark, false);
+
+        // Frame and axle.
+        foreach (float x in new[] { -0.72f, 0.72f })
+            Box("Frame Post", h, new Vector3(x, (baseY + axle + 0.1f) * 0.5f, 0f), new Vector3(0.2f, axle + 0.1f - baseY, 0.3f), m.wood, false);
+        Box("Axle", h, new Vector3(0f, axle, 0f), new Vector3(1.7f, 0.13f, 0.13f), m.stoneDark, false);
+
+        var wheel = New("Wheel", h);
+        wheel.transform.localPosition = new Vector3(0f, axle, 0f);
+        Primitive(PrimitiveType.Cylinder, "Hub", wheel.transform, Vector3.zero, new Vector3(0.42f, 0.6f, 0.42f), Quaternion.Euler(0f, 0f, 90f), m.wood);
+        foreach (float x in new[] { -0.5f, 0.5f })
+            Primitive(PrimitiveType.Cylinder, "Rim Disc", wheel.transform, new Vector3(x, 0f, 0f), new Vector3(r * 2f, 0.03f, r * 2f), Quaternion.Euler(0f, 0f, 90f), m.wood);
+        for (int i = 0; i < 10; i++)
+        {
+            Quaternion q = Quaternion.Euler(i * 36f, 0f, 0f);
+            Primitive(PrimitiveType.Cube, "Bucket", wheel.transform, q * new Vector3(0f, r - 0.2f, 0f), new Vector3(0.98f, 0.4f, 0.1f), q, m.wood);
+        }
+
+        // Chute from the cell's edge to past the axle, just under the outlet's water (its water
+        // stays 4 cm clear of the floor for a wheel fed at floor level - no flicker).
+        float chuteFrom = -WheelOut, chuteTo = SpoutPastAxle, bed = plan.top + 0.3f, len = chuteTo - chuteFrom;
+        float mid = (chuteFrom + chuteTo) * 0.5f;
+        Box("Chute Bed", h, new Vector3(0f, bed, mid), new Vector3(0.8f, 0.08f, len), m.wood, false);
+        foreach (float x in new[] { -0.42f, 0.42f })
+            Box("Chute Side", h, new Vector3(x, bed + 0.12f, mid), new Vector3(0.08f, 0.24f, len), m.wood, false);
+        if (!plan.pit)
+            foreach (float x in new[] { -0.42f, 0.42f })
+                Box("Chute Post", h, new Vector3(x, (bed - 0.04f) * 0.5f, -WheelOut + 0.35f), new Vector3(0.14f, bed - 0.04f, 0.14f), m.wood, false);
+
+        // Water (shown while the wheel turns): the chute's water and the basin under the wheel.
+        var stream = New("Stream", h);
+        Box("Chute Water", stream.transform, new Vector3(0f, bed + 0.07f, mid), new Vector3(0.62f, 0.05f, len), m.water, false);
+        float basin = plan.pit ? baseY + 0.12f : 0.07f;
+        Box("Basin Water", stream.transform, new Vector3(0f, basin - 0.025f, 0f), new Vector3(halfAcross * 2f - 0.45f, 0.05f, halfAlong * 2f - 0.45f), m.water, false);
+        stream.SetActive(false);
+
+        var c = holder.AddComponent<AqueductWheel>();
+        c.Configure(plan.cell, plan.side, wheel.transform, stream);
+        c.ConfigureOvershot(plan.top, new Vector3(0f, bed + 0.08f, SpoutPastAxle), basin, r);
+        if (!plan.pit)
+        {
+            // A solid block so nobody walks through the wheel.
+            var solidBox = New("Wheel Collider", h);
+            solidBox.layer = GroundLayer;
+            var box = solidBox.AddComponent<BoxCollider>();
+            box.center = new Vector3(0f, axle, 0f);
+            box.size = new Vector3(1.7f, r * 2f + 0.1f, r * 2f + 0.1f);
+        }
+        return c;
+    }
 
     public static Vector3 CellCenter(SectionSpec spec, Vector2Int c) =>
         new Vector3((c.x - (spec.columns - 1) * 0.5f) * Cell, 0f, (c.y - (spec.rows - 1) * 0.5f) * Cell);

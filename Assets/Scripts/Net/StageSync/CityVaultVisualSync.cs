@@ -17,5 +17,6 @@ internal sealed class CityVaultVisualSync : StageVisualSnapshot
         // Half metres; 0 = nothing has fallen.
         Field(4000, () => stage.CollapsedTo < 0f ? 0 : Mathf.Clamp(Mathf.FloorToInt(stage.CollapsedTo * 2f) + 1, 1, 4000),
             n => CityCollapse.ShowUpTo(n == 0 ? -1f : (n - 1) * 0.5f));
+        AddTreasureReturn(stage);
     }
 }

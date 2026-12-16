@@ -5,18 +5,25 @@ using UnityEngine;
 
 // One water puzzle of the ruin (숲 3 · 유적 수로). A grid of cells lies around this object
 // (local space, +X = columns, +Z = rows, cell (0,0) at the front left). Water enters the source
-// cell through one of its sides and runs through every channel piece (AqueductPipe) whose
-// openings meet; a T piece sends it two ways. Each water wheel (AqueductWheel) at a cell side
-// turns when water comes out of that side. All wheels turning = solved: the gate sinks.
+// piece through one of its sides and runs through every channel piece (AqueductPipe) whose
+// openings meet; a T piece sends it two ways. All wheels turning = solved: the gate sinks.
 // Wrong connections never fail; the reset plate puts the pieces back as they were.
 // Pieces are read from the children's positions on Awake, so moving them changes the puzzle.
+//
+// 3D channels (2026-12-12, user choice of the terrace + layers mock-ups): a piece's height is its
+// local y, and a cell may hold two pieces (a deck channel over a ground one). Water runs only level
+// or downhill: from an open side it goes to the highest piece of the next cell that is not higher
+// than itself and opens back toward it (lower = a small waterfall). A drop piece also pours straight
+// down into the piece under it (filled from above, so any shape takes it). A water wheel hangs
+// beyond a cell's side below a chute and turns only when the outlet is higher than the wheel's top,
+// so the water visibly falls onto it (overshot wheel).
 public class AqueductGrid : MonoBehaviour
 {
     [SerializeField, Min(0.5f)] private float cell = 2.4f;
     [SerializeField, Min(1)] private int columns = 4;
     [SerializeField, Min(1)] private int rows = 4;
     [SerializeField] private Vector2Int sourceCell;
-    [Tooltip("Side of the source cell the water comes in through (0 N, 1 E, 2 S, 3 W).")]
+    [Tooltip("Side of the source cell the water comes in through (0 N, 1 E, 2 S, 3 W). The source is the cell's highest piece.")]
     [SerializeField, Range(0, 3)] private int sourceSide = 3;
     [SerializeField] private AqueductWheel[] wheels = new AqueductWheel[0];
     [SerializeField] private RuinDoor gate;
@@ -25,11 +32,17 @@ public class AqueductGrid : MonoBehaviour
     [SerializeField] private string label = "";
     [SerializeField, Min(0f)] private float flowStep = 0.07f;   // seconds per piece
 
-    private readonly Dictionary<Vector2Int, AqueductPipe> pieces = new Dictionary<Vector2Int, AqueductPipe>();
-    private readonly Dictionary<Vector2Int, int> depth = new Dictionary<Vector2Int, int>();
-    private readonly Queue<Vector2Int> queue = new Queue<Vector2Int>();
+    private const float Level = 0.05f;   // heights closer than this count as level
+
+    private readonly List<AqueductPipe> pieces = new List<AqueductPipe>();
+    private readonly Dictionary<Vector2Int, List<AqueductPipe>> byCell = new Dictionary<Vector2Int, List<AqueductPipe>>();
+    private readonly Dictionary<AqueductPipe, int> depth = new Dictionary<AqueductPipe, int>();
+    private readonly Dictionary<AqueductPipe, int> inlet = new Dictionary<AqueductPipe, int>();
+    private readonly Dictionary<AqueductPipe, int> pours = new Dictionary<AqueductPipe, int>();
+    private readonly HashSet<AqueductWheel> poweredWheels = new HashSet<AqueductWheel>();
+    private readonly Queue<AqueductPipe> queue = new Queue<AqueductPipe>();
     private bool dirty = true, frozen;
-    private float poweredAt = -1f;
+    private float solveDelay = -1f;
 
     private static readonly Vector2Int[] Step = { new Vector2Int(0, 1), new Vector2Int(1, 0), new Vector2Int(0, -1), new Vector2Int(-1, 0) };
 
@@ -38,7 +51,7 @@ public class AqueductGrid : MonoBehaviour
     public string Label => label;
     public RuinDoor Gate => gate;
     public float Cell => cell;
-    public IEnumerable<AqueductPipe> Pieces => pieces.Values;
+    public IEnumerable<AqueductPipe> Pieces => pieces;
     public int WheelCount => wheels.Length;
     public int PoweredCount { get; private set; }
     public event Action<AqueductGrid> SolvedNow;
@@ -49,7 +62,7 @@ public class AqueductGrid : MonoBehaviour
         set
         {
             frozen = value;
-            foreach (AqueductPipe p in pieces.Values) p.Frozen = value;
+            foreach (AqueductPipe p in pieces) p.Frozen = value;
             foreach (AqueductWheel w in wheels) if (w != null) w.Frozen = value;
             if (gate != null) gate.Frozen = value;
         }
@@ -66,14 +79,17 @@ public class AqueductGrid : MonoBehaviour
     {
         foreach (AqueductPipe pipe in GetComponentsInChildren<AqueductPipe>(true))
         {
-            Vector2Int at = CellOf(transform.InverseTransformPoint(pipe.transform.position));
-            if (!Inside(at) || pieces.ContainsKey(at))
+            Vector3 local = transform.InverseTransformPoint(pipe.transform.position);
+            Vector2Int at = CellOf(local);
+            if (!byCell.TryGetValue(at, out List<AqueductPipe> stack)) byCell[at] = stack = new List<AqueductPipe>();
+            if (!Inside(at) || stack.Exists(q => Mathf.Abs(q.transform.position.y - pipe.transform.position.y) < 0.5f))
             {
                 Debug.LogWarning($"[Aqueduct] {name}: {pipe.name} is not on a free cell ({at}); left out.", pipe);
                 continue;
             }
             pipe.Bind(this, at);
-            pieces[at] = pipe;
+            stack.Add(pipe);
+            pieces.Add(pipe);
         }
     }
 
@@ -84,6 +100,24 @@ public class AqueductGrid : MonoBehaviour
         new Vector3((c.x - (columns - 1) * 0.5f) * cell, 0f, (c.y - (rows - 1) * 0.5f) * cell);
 
     private bool Inside(Vector2Int c) => c.x >= 0 && c.y >= 0 && c.x < columns && c.y < rows;
+
+    // The highest piece of a cell that is not above "notAbove" (and is not "except").
+    private AqueductPipe Highest(Vector2Int c, float notAbove, AqueductPipe except = null)
+    {
+        if (!byCell.TryGetValue(c, out List<AqueductPipe> stack)) return null;
+        AqueductPipe best = null;
+        foreach (AqueductPipe p in stack)
+            if (p != except && p.Height <= notAbove && (best == null || p.Height > best.Height)) best = p;
+        return best;
+    }
+
+    private bool AnyIn(Vector2Int c) => byCell.TryGetValue(c, out List<AqueductPipe> stack) && stack.Count > 0;
+
+    private AqueductWheel WheelAt(Vector2Int c, int side)
+    {
+        foreach (AqueductWheel w in wheels) if (w != null && w.Cell == c && w.Side == side) return w;
+        return null;
+    }
 
     // ---------- player actions ----------
 
@@ -100,7 +134,7 @@ public class AqueductGrid : MonoBehaviour
     {
         if (Solved) return false;
         bool changed = false;
-        foreach (AqueductPipe p in pieces.Values) changed |= p.ResetTurn();
+        foreach (AqueductPipe p in pieces) changed |= p.ResetTurn();
         dirty |= changed;
         if (changed) NaWaBaAudio.Play(NaWaBaSfx.Reset);
         return changed;
@@ -113,14 +147,14 @@ public class AqueductGrid : MonoBehaviour
     public void StartPartWay(float share)
     {
         var wrong = new List<AqueductPipe>();
-        foreach (AqueductPipe p in pieces.Values) if (p.Rotatable && !p.StartsSolved) wrong.Add(p);
+        foreach (AqueductPipe p in pieces) if (p.Rotatable && !p.StartsSolved) wrong.Add(p);
         int keep = Mathf.Clamp(Mathf.RoundToInt(Mathf.Clamp01(share) * wrong.Count), 1, Mathf.Max(1, wrong.Count));
         if (wrong.Count == 0 || keep >= wrong.Count) { WrongAtStart = wrong.Count; return; }
 
         // Order: on the solved water way first (by distance from the source), then the rest.
         Spread(p => p.SolvedTurns, depth);
-        var onWay = wrong.Where(p => depth.ContainsKey(p.Cell)).OrderBy(p => depth[p.Cell]).ToList();
-        var offWay = wrong.Where(p => !depth.ContainsKey(p.Cell)).ToList();
+        var onWay = wrong.Where(p => depth.ContainsKey(p)).OrderBy(p => depth[p]).ToList();
+        var offWay = wrong.Where(p => !depth.ContainsKey(p)).ToList();
         var order = onWay.Concat(offWay).ToList();
         var kept = new HashSet<AqueductPipe>();
         int spread = Mathf.Min(keep, onWay.Count);
@@ -156,7 +190,9 @@ public class AqueductGrid : MonoBehaviour
             Flow(flowStep);
         }
         if (Solved || frozen) return;
-        if (poweredAt >= 0f && Time.time >= poweredAt)
+        if (solveDelay < 0f) return;
+        solveDelay -= Time.deltaTime;
+        if (solveDelay <= 0f)
         {
             Solved = true;
             if (gate != null) gate.Open();
@@ -164,55 +200,161 @@ public class AqueductGrid : MonoBehaviour
         }
     }
 
-    // Follows the water from the source; wheels whose side gets water turn. When every wheel
+    // Follows the water from the source; wheels whose chute gets water turn. When every wheel
     // turns, the section is solved once the water has visibly reached the last one.
     private void Flow(float step)
     {
-        Spread(p => p.Turns, depth);
-        foreach (KeyValuePair<Vector2Int, AqueductPipe> kv in pieces)
-            kv.Value.SetWet(depth.TryGetValue(kv.Key, out int d), d * step);
+        Spread(p => p.Turns, depth, inlet, pours);
+        foreach (AqueductPipe p in pieces)
+        {
+            bool reached = depth.TryGetValue(p, out int d);
+            if (reached)
+            {
+                int entry = inlet[p];
+                if (entry < 0) entry = FirstOpenSide(p);   // filled from above through a drop hole
+                p.Inlet = (entry - p.Turns + 4) % 4;
+            }
+            p.Pours = reached && pours.TryGetValue(p, out int mask) ? mask : 0;
+            p.SetWet(reached, d * step);
+        }
 
         int powered = 0, last = 0;
         foreach (AqueductWheel w in wheels)
         {
             if (w == null) continue;
-            bool on = depth.TryGetValue(w.Cell, out int d) && pieces[w.Cell].Opens(w.Side);
-            w.Powered = on;
+            AqueductPipe outlet = OutletOf(w);
+            bool on = outlet != null && poweredWheels.Contains(w);
+            int d = on ? depth[outlet] : 0;
+            w.Supply(on, (d + 1) * step);
             if (on) { powered++; last = Mathf.Max(last, d); }
         }
         PoweredCount = powered;
-        poweredAt = powered == wheels.Length && wheels.Length > 0 && !Solved ? Time.time + (last + 1) * step + 0.3f : -1f;
+        solveDelay = powered == wheels.Length && wheels.Length > 0 && !Solved ? (last + 1) * step + 0.3f : -1f;
+    }
+
+    private static int FirstOpenSide(AqueductPipe p)
+    {
+        for (int side = 0; side < 4; side++) if (p.Opens(side)) return side;
+        return 0;
+    }
+
+    // The wet piece that feeds a wheel (the highest one of its cell above the wheel's top).
+    private AqueductPipe OutletOf(AqueductWheel w)
+    {
+        if (!byCell.TryGetValue(w.Cell, out List<AqueductPipe> stack)) return null;
+        AqueductPipe best = null;
+        foreach (AqueductPipe p in stack)
+            if (depth.ContainsKey(p) && p.Height > w.Top && (best == null || p.Height > best.Height)) best = p;
+        return best;
     }
 
     // Where the water gets to with the pieces turned by "turnOf" (depth = pieces from the
-    // source); returns how many wheels would turn. Changes nothing.
-    private int Spread(Func<AqueductPipe, int> turnOf, Dictionary<Vector2Int, int> reached)
+    // source); returns how many wheels would turn. Changes nothing but the given tables
+    // (and poweredWheels).
+    private int Spread(Func<AqueductPipe, int> turnOf, Dictionary<AqueductPipe, int> reached,
+        Dictionary<AqueductPipe, int> entrySides = null, Dictionary<AqueductPipe, int> falls = null)
     {
         reached.Clear();
+        entrySides?.Clear();
+        falls?.Clear();
+        poweredWheels.Clear();
         queue.Clear();
-        if (pieces.TryGetValue(sourceCell, out AqueductPipe first) && first.OpensAt(turnOf(first), sourceSide))
+        AqueductPipe first = Highest(sourceCell, float.MaxValue);
+        if (first != null && first.OpensAt(turnOf(first), sourceSide))
         {
-            reached[sourceCell] = 0;
-            queue.Enqueue(sourceCell);
+            reached[first] = 0;
+            if (entrySides != null) entrySides[first] = sourceSide;
+            queue.Enqueue(first);
         }
         while (queue.Count > 0)
         {
-            Vector2Int at = queue.Dequeue();
-            AqueductPipe p = pieces[at];
+            AqueductPipe p = queue.Dequeue();
+            float h = p.Height;
+            int mask = 0;
             for (int side = 0; side < 4; side++)
             {
                 if (!p.OpensAt(turnOf(p), side)) continue;
-                Vector2Int next = at + Step[side];
-                if (reached.ContainsKey(next) || !pieces.TryGetValue(next, out AqueductPipe q)) continue;
-                if (!q.OpensAt(turnOf(q), (side + 2) % 4)) continue;
-                reached[next] = reached[at] + 1;
-                queue.Enqueue(next);
+                if (p == first && side == sourceSide) continue;   // the spring's side
+                Vector2Int next = p.Cell + Step[side];
+                AqueductPipe q = Highest(next, h + Level);
+                if (q != null)
+                {
+                    if (!q.OpensAt(turnOf(q), (side + 2) % 4)) continue;   // its wall stops the water
+                    if (q.Height < h - Level) mask |= 1 << side;           // a small waterfall
+                    if (reached.ContainsKey(q)) continue;
+                    reached[q] = reached[p] + 1;
+                    if (entrySides != null) entrySides[q] = (side + 2) % 4;
+                    queue.Enqueue(q);
+                    continue;
+                }
+                AqueductWheel wheel = WheelAt(p.Cell, side);
+                if (wheel != null && h > wheel.Top) poweredWheels.Add(wheel);   // down the chute onto the wheel
+                else if (!AnyIn(next)) mask |= 1 << side;                       // spills off the edge
             }
+            if (p.Drop)
+            {
+                AqueductPipe below = Highest(p.Cell, h - Level, p);
+                if (below != null)
+                {
+                    mask |= AqueductPipe.DropBit;
+                    if (!reached.ContainsKey(below))
+                    {
+                        reached[below] = reached[p] + 1;
+                        if (entrySides != null) entrySides[below] = -1;
+                        queue.Enqueue(below);
+                    }
+                }
+            }
+            if (falls != null && mask != 0) falls[p] = mask;
         }
-        int powered = 0;
-        foreach (AqueductWheel w in wheels)
-            if (w != null && reached.ContainsKey(w.Cell) && pieces[w.Cell].OpensAt(turnOf(pieces[w.Cell]), w.Side)) powered++;
-        return powered;
+        return poweredWheels.Count;
+    }
+
+    // ---------- falling water (shape only; whether it runs is the piece's Pours) ----------
+
+    private readonly Dictionary<(AqueductPipe, int), (bool ok, Vector3 top, float length)> shapes =
+        new Dictionary<(AqueductPipe, int), (bool, Vector3, float)>();
+
+    // Where the water of a piece falls when it leaves through "side" (0-3) or its drop hole (4):
+    // the top (grid space) and how far it falls. False when there is nothing to show.
+    public bool FallShape(AqueductPipe p, int side, out Vector3 top, out float length)
+    {
+        if (!shapes.TryGetValue((p, side), out var shape))
+        {
+            shape = MeasureFall(p, side);
+            shapes[(p, side)] = shape;
+        }
+        top = shape.top;
+        length = shape.length;
+        return shape.ok;
+    }
+
+    private (bool, Vector3, float) MeasureFall(AqueductPipe p, int side)
+    {
+        float lip = p.Height + AqueductPipe.WaterLevel;
+        Vector3 center = Center(p.Cell);
+        if (side == 4)
+        {
+            AqueductPipe below = Highest(p.Cell, p.Height - Level, p);
+            if (below == null) return (false, Vector3.zero, 0f);
+            return (true, center + Vector3.up * lip, lip - below.Height - AqueductPipe.WaterLevel);
+        }
+        Vector3 dir = new Vector3(Step[side].x, 0f, Step[side].y);
+        Vector3 at = center + dir * (cell * 0.5f + 0.1f) + Vector3.up * lip;
+        AqueductPipe q = Highest(p.Cell + Step[side], p.Height + Level);
+        if (q != null) return (true, at, lip - q.Height - AqueductPipe.WaterLevel);
+        // Off the edge: down to whatever floor is there.
+        at += dir * 0.15f;
+        float floor = 0f;
+        Vector3 from = transform.TransformPoint(at + Vector3.up * 0.05f);
+        float best = float.MaxValue;
+        foreach (RaycastHit hit in Physics.RaycastAll(from, -transform.up, 30f, 1 << 6, QueryTriggerInteraction.Ignore))
+        {
+            if (hit.collider.GetComponentInParent<AqueductWheel>() != null) continue;
+            if (hit.distance < best) { best = hit.distance; floor = transform.InverseTransformPoint(hit.point).y; }
+        }
+        float length = lip - floor;
+        return (length > 0.3f, at, length);
     }
 
     private void OnDrawGizmosSelected()

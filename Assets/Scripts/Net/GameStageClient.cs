@@ -315,18 +315,28 @@ public sealed class GameStageClient : MonoBehaviour
 
         // Every press counts (the host's rules read jumps like a web guest's).
         if (input != null && input.isActiveAndEnabled && input.ConsumeJump()) jumps++;
-        if (Time.unscaledTime < nextInputAt) return;
+        // A press caught from the input events counts even when it was released in the same frame
+        // (IME): it is sent as held for one message, the host reads the rising edge.
+        bool interactTap = InputRouter.TakeLocalInteract(), journalTap = InputRouter.TakeLocalJournal();
+        bool actionEdge = interactTap || journalTap || interactSent || journalSent;
+        if (!actionEdge && Time.unscaledTime < nextInputAt) return;
+        bool interactNow = interactTap, journalNow = journalTap;
         nextInputAt = Time.unscaledTime + InputInterval;
         Vector2 move = input != null && input.isActiveAndEnabled ? Vector2.ClampMagnitude(input.ReadMove(), 1f) : Vector2.zero;
         var message = new GameRunnerInput {
             x = move.x, y = move.y, jump = jumps, teleportSeq = teleportSeq, seq = ++inputSeq,
+            interact = interactNow, journal = journalNow,
             hasBody = local && !LocalVehicle, body = local && !LocalVehicle ? RemoteAvatar.Sample(actor, "runner", "") : null,
             hasBoat = LocalVehicle && Vehicle != null, boat = LocalVehicle ? Vehicle : null,
             hasCameraYaw = followCamera != null, cameraYaw = followCamera != null ? followCamera.Yaw : 0f,
             character = MyCharacter
         };
         transport.Send("host", Stamp(message).ToJson(), MessageClass.State, "input");
+        // After a true, the next message carries false so the host sees a fresh edge next time.
+        interactSent = interactNow;
+        journalSent = journalNow;
     }
+    private bool interactSent, journalSent;
 
     private static string MyCharacter =>
         GameSession.SelectedCharacter != null ? GameSession.SelectedCharacter.CharacterId : "";

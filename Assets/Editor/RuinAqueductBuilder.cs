@@ -8,9 +8,13 @@ using UnityEngine;
 // to Stage_Aqueduct, swaps the controller for AqueductStageController and registers the scene
 // after the vine canyon. Every run (re)builds "RuinAqueduct (built)": the player starts on the
 // path where the vine canyon ended, in front of the same ruin courtyard (ForestBuildKit shell),
-// now with the four water puzzles (ForestBuildKit.Sections) on its terraces:
-//   1 첫 물레 (3x3, one wheel) -> 2 굽은 물길 (4x4) -> 3 십자 수로 (4x4, a cross piece)
-//   -> 4 두 물레 (5x5, a T piece splits the water to both wheels by the great door).
+// now with the four water puzzles (ForestBuildKit.Sections) on its terraces. 3D channels
+// (2026-12-12, user choice of the terrace + layers mock-ups): pieces stand on stepped terraces and
+// on a deck over the ground channels, water runs only level or downhill and falls onto overshot
+// wheels from chutes (the terrain, wheels and springs are part of ForestBuildKit's shell):
+//   1 첫 물레 (3x3, a waterfall from a terrace row) -> 2 계단 물길 (4x5, three levels, two wheels)
+//   -> 3 수로 다리 (4x4, a deck over the ground layer, a drop hole, two wheels)
+//   -> 4 두 물레 (5x5, deck + terrace, a T splits the water to both wheels by the great door).
 // Light sandstone pieces turn (jump next to them), dark ones are fixed. Pieces can be moved or
 // turned in the editor afterwards (the grid reads their cell and turn on Awake), but the stored
 // solution (used when the difficulty skips a section) then needs the same change.
@@ -41,12 +45,14 @@ public static class RuinAqueductBuilder
         Transform t = root.transform;
 
         // Where the vine canyon ended: the top of the steps from the far ledge.
-        ForestBuildKit.Slab("Path from the Canyon", t, -3f, 3f, -8f, 2f, -6f, 0.012f, m.stone);   // 1.2 cm above the ruin floor (no flicker)
+        // The courtyard starts at z=1 (shell origin 2 plus floor edge -1).
+        ForestBuildKit.Slab("Path from the Canyon", t, -3f, 3f, -8f, 1f, -6f, 0f, m.stone);
         ForestBuildKit.Slab("Canyon Edge", t, -3f, 3f, -9f, -8f, 0f, 1f, m.rock);
         ForestBuildKit.Nature(t, "rock_largeA", new Vector3(-3.6f, 0f, -6f), 1.6f);
         ForestBuildKit.Nature(t, "tree_palmBend", new Vector3(3.8f, 0f, -5f), 4f, 0f);
 
         ForestBuildKit.Shell shell = ForestBuildKit.BuildShell(t, new Vector3(0f, 0f, 2f), m, true);
+        BuildBackdrop(shell.root);
         int pieces = 0;
         for (int s = 0; s < ForestBuildKit.Sections.Length; s++)
             pieces += BuildSection(shell, s, m);
@@ -60,10 +66,38 @@ public static class RuinAqueductBuilder
 
         ForestBuildKit.Finish(root,
             "유적 수로를 만들고 씬을 저장했습니다.\n" + ScenePath + "\n\n" +
-            $"· 수로 퍼즐 4개(조각 {pieces}개): 첫 물레 → 굽은 물길 → 십자 수로 → 두 물레(석문)\n" +
-            "· 밝은 조각 = 돌릴 수 있음(옆에서 점프), 어두운 조각 = 고정, 파란 판 = 그 구역 초기화\n" +
+            $"· 수로 퍼즐 4개(조각 {pieces}개): 첫 물레 → 계단 물길 → 수로 다리 → 두 물레(석문)\n" +
+            "· 3D 수로: 계단 단·위층 수로 다리, 물은 같은 높이나 아래로만, 물레는 위에서 떨어지는 물로 돎\n" +
+            "· 밝은 조각 = 돌릴 수 있음(옆에서 점프, 비슷한 높이만), 어두운 조각 = 고정, 파란 판 = 그 구역 초기화\n" +
             "· 난이도: 모든 구역을 풂, 틀린 채 시작하는 조각 비율 Aqueduct Turn Share (쉬움 0.35 · 보통 0.65 · 어려움 1)\n" +
             "· 석문 안 = 사원 통로(지붕·횃불·안쪽 어두운 문), 들어가면 클리어하고 안쪽으로 걸어 들어감", DialogTitle);
+    }
+
+    internal static void BuildBackdrop(Transform shell)
+    {
+        var scenery = ForestBuildKit.New("Overgrown aqueduct",shell).transform;
+        var palette = ForestBuildKit.Mats.Load();
+        for (int bank = -1; bank <= 1; bank += 2)
+        {
+            for (int bay = 0; bay < 6; bay++)
+            {
+                float z = 6f + bay * 14f + (bank > 0 ? 5f : 0f);
+                float x = bank * (25f + 1.4f * Mathf.Sin(bay));
+                var pier = new Vector3(x,0,z);
+                ForestBuildKit.Nature(scenery,"cliff_blockSlope_rock",pier + new Vector3(bank*10,-2,0),8f + bay%3*3,bank*90);
+                ForestBuildKit.Nature(scenery,"tree_palmDetailedTall",pier + new Vector3(bank*3,0,4),13f + bay%3,37f*bay);
+                ForestBuildKit.Box("Weathered pier",scenery,pier+Vector3.up*2.6f,new Vector3(2.6f,5.2f,2.6f),palette.stone,false);
+                if (bay == 5 || bay == (bank < 0 ? 3 : 1)) continue;
+                for (int voussoir = 0; voussoir < 11; voussoir++)
+                {
+                    float angle = (voussoir + .5f) * Mathf.PI / 11;
+                    Vector3 at = pier + new Vector3(0,5.1f+6f*Mathf.Sin(angle),7f+7f*Mathf.Cos(angle));
+                    var block = ForestBuildKit.Box("Arch stone",scenery,at,new Vector3(2.4f,1.9f,2.15f),palette.stone,false);
+                    block.transform.localRotation = Quaternion.Euler((90f-angle*Mathf.Rad2Deg),0,0);
+                }
+                ForestBuildKit.Nature(scenery,"hanging_moss",pier+new Vector3(-bank*1.25f,7,2.1f),3.4f,bank*90);
+            }
+        }
     }
 
     // Replaces only what is behind the great door with the temple passage (and moves the clear
@@ -92,6 +126,7 @@ public static class RuinAqueductBuilder
         foreach (GameObject go in old) Undo.DestroyObjectImmediate(go);
         ForestBuildKit.ClearCaches();
         ForestBuildKit.BuildTemplePassage(shellRoot, ForestBuildKit.Mats.Load());
+        RuinMasonry.Dress(shellRoot, shellRoot.gameObject.scene.name);
         AqueductExit exit = shellRoot.GetComponentInChildren<AqueductExit>(true);
         if (exit != null)
         {
@@ -140,15 +175,25 @@ public static class RuinAqueductBuilder
     // whole piece is turned by its start turn). Water strips are hidden until water runs.
     private static void BuildPiece(Transform parent, ForestBuildKit.SectionSpec spec, ForestBuildKit.PieceSpec p, ForestBuildKit.Mats m)
     {
-        var go = ForestBuildKit.New($"Pipe ({p.x},{p.z})", parent);
-        go.transform.localPosition = ForestBuildKit.CellCenter(spec, new Vector2Int(p.x, p.z));
+        var go = ForestBuildKit.New(p.h > 0.05f ? $"Pipe ({p.x},{p.z}) h{p.h:0.0}" : $"Pipe ({p.x},{p.z})", parent);
+        go.transform.localPosition = ForestBuildKit.CellCenter(spec, new Vector2Int(p.x, p.z)) + Vector3.up * p.h;
         go.transform.localRotation = Quaternion.Euler(0f, p.start * 90f, 0f);
         Transform t = go.transform;
         float c = ForestBuildKit.Cell;
-        ForestBuildKit.Box("Slab", t, new Vector3(0f, 0.03f, 0f), new Vector3(c - 0.15f, 0.06f, c - 0.15f), p.rotatable ? m.sand : m.stoneDark, false);
+        Material slab = p.rotatable ? m.sand : m.stoneDark;
+        if (p.drop)
+        {
+            // Slab and hub around a hole the water pours down through.
+            Ring("Slab", t, 0.03f, c - 0.15f, 0.06f, 0.5f, slab);
+            Ring("Hub", t, 0.13f, 0.8f, 0.14f, 0.36f, m.stone);
+        }
+        else
+        {
+            ForestBuildKit.Box("Slab", t, new Vector3(0f, 0.03f, 0f), new Vector3(c - 0.15f, 0.06f, c - 0.15f), slab, false);
+            ForestBuildKit.Box("Hub", t, new Vector3(0f, 0.13f, 0f), new Vector3(0.8f, 0.14f, 0.8f), m.stone, false);
+        }
         if (p.rotatable)
             ForestBuildKit.Box("Turn Mark", t, new Vector3(c * 0.36f, 0.07f, -c * 0.36f), new Vector3(0.25f, 0.03f, 0.25f), m.gold, false);
-        ForestBuildKit.Box("Hub", t, new Vector3(0f, 0.13f, 0f), new Vector3(0.8f, 0.14f, 0.8f), m.stone, false);
         var water = new List<GameObject> { ForestBuildKit.Box("Water Hub", t, new Vector3(0f, 0.21f, 0f), new Vector3(0.56f, 0.03f, 0.56f), m.water, false) };
         for (int side = 0; side < 4; side++)
         {
@@ -165,7 +210,17 @@ public static class RuinAqueductBuilder
             water.Add(ForestBuildKit.Box("Water", t, mid + Vector3.up * 0.21f, size(0.5f, 0.03f, along + 0.02f), m.water, false));
         }
         var pipe = go.AddComponent<AqueductPipe>();
-        pipe.Configure(p.mask, p.rotatable, p.solved, water.ToArray());
+        pipe.Configure(p.mask, p.rotatable, p.solved, water.ToArray(), p.drop);
         foreach (GameObject w in water) w.SetActive(false);
+    }
+
+    // A square plate of "size" with a square hole of "hole" in the middle (four boxes).
+    private static void Ring(string name, Transform t, float y, float size, float height, float hole, Material material)
+    {
+        float side = (size - hole) * 0.5f, off = (hole + side) * 0.5f;
+        ForestBuildKit.Box(name, t, new Vector3(0f, y, off), new Vector3(size, height, side), material, false);
+        ForestBuildKit.Box(name, t, new Vector3(0f, y, -off), new Vector3(size, height, side), material, false);
+        ForestBuildKit.Box(name, t, new Vector3(off, y, 0f), new Vector3(side, height, hole), material, false);
+        ForestBuildKit.Box(name, t, new Vector3(-off, y, 0f), new Vector3(side, height, hole), material, false);
     }
 }

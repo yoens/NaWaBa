@@ -23,10 +23,15 @@ public class TrapSpikes : MonoBehaviour
         hazard = deadlyPart;
     }
 
+    private bool warning;
+
     private void Update()
     {
         float cycle = downTime + warnTime + upTime;
         float t = Mathf.Repeat(TrapClock.Time + phase * cycle, cycle);
+        bool nowWarning = t >= downTime && t < downTime + warnTime;
+        if (nowWarning && !warning) NaWaBaAudio.Cue("Spike_Latch", transform.position, .5f, 14f);
+        warning = nowWarning;
         float y;
         bool armed = false;
         if (t < downTime) y = -hiddenDepth;

@@ -42,6 +42,8 @@ public class VaultSwitch : MonoBehaviour
         GetComponent<Collider>().isTrigger = true;
         stage = FindFirstObjectByType<VaultStageController>();
         button = GetComponent<PressButton>();
+        Transform mark = transform.Find("Mark");
+        if (mark != null && button != null && button.Cap != null) mark.SetParent(button.Cap, true);
     }
 
     public bool IsFlashing => flash > 0f;
@@ -62,7 +64,7 @@ public class VaultSwitch : MonoBehaviour
         if (GameSession.IsGamePlayer) return;   // a game player's PC: the host confirms this
         ClimbActorController actor = other.GetComponentInParent<ClimbActorController>();
         if (actor == null) return;
-        if (landing.Stay(actor))
+        if (landing.Stay(actor, button))
         {
             if (button != null) button.Press();
             if (stage != null) stage.OnSwitchPressed(this);

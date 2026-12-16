@@ -165,8 +165,8 @@ public class CityStreetsStageController : ForestStageBase
             {
                 w.HiddenFor -= dt;
                 if (w.HiddenFor > 0f || i >= ActivePassersBy) continue;
-                // Out of any street, the right one too.
-                int from = random.Next(4);
+                int from = GameSession.Difficulty != null && GameSession.Difficulty.DisplayName.Equals("Hard", System.StringComparison.OrdinalIgnoreCase)
+                    ? random.Next(4) : OtherStreet(right);
                 w.Appear(Crowd(InStreet(from, EnterAt, R(-2f, 2f))), -CityStreetsLook.StreetDirection(from));
                 PasserByRoute(w, from);
             }

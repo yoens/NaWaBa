@@ -19,7 +19,6 @@ public class CityCollapse : MonoBehaviour
 
     public void Configure(float alongRun) => along = alongRun;
 
-    private static float lastSound = -10f;
     private static readonly System.Collections.Generic.List<CityCollapse> all = new System.Collections.Generic.List<CityCollapse>();
 
     // Every piece that ends before "to" (m along the run) has fallen; the rest stands (-1 = all stand).
@@ -51,11 +50,6 @@ public class CityCollapse : MonoBehaviour
         if (fallen)
         {
             fallTime = 0f;
-            if (Time.time - lastSound > 0.35f)
-            {
-                lastSound = Time.time;
-                NaWaBaAudio.PlayAt(NaWaBaSfx.DoorStone, transform.position, 0.6f, 0.8f, 30f);
-            }
         }
         else
         {

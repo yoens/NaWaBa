@@ -43,6 +43,7 @@ public class SpaceObservatoryStageController : ForestStageBase
 
     private bool inScope, mustStepAway;
     private int solved;
+    private SceneSound aimSound;
     private int aimedPattern = -1, aimedStar = -1;
     private float alignedFor, leaveScopeIn = -1f;
 
@@ -175,6 +176,7 @@ public class SpaceObservatoryStageController : ForestStageBase
 
     private void ExitScope()
     {
+        aimSound?.Silence();
         inScope = false;
         mustStepAway = true;
         telescope.InUse = false;
@@ -207,7 +209,7 @@ public class SpaceObservatoryStageController : ForestStageBase
         }
 
         int group = -1, star = -1;
-        float nearest = tolerance;
+        float nearest = tolerance * 0.6f;
         Vector3 aim = telescope.Aim * Vector3.forward;
         for (int i = 0; i < Patterns.Length; i++)
         {
@@ -222,13 +224,19 @@ public class SpaceObservatoryStageController : ForestStageBase
                 star = j;
             }
         }
-        if (group != aimedPattern || star != aimedStar) alignedFor = 0f;
+        if (group != aimedPattern || star != aimedStar)
+        {
+            alignedFor = 0f;
+            aimSound?.Silence();
+        }
         aimedPattern = group;
         aimedStar = star;
         if (group < 0) return;
+        SceneSound.Sustain(ref aimSound, transform, "Star_Aim_Charge", .45f, false);
         alignedFor += dt;
         if (alignedFor < holdToLock) return;
         alignedFor = 0f;
+        aimSound?.Silence();
         StarPattern found = Patterns[group];
         found.SetMask(found.FoundMask | (1 << star), true);
         NaWaBaAudio.PlayTone(star, 0.7f);

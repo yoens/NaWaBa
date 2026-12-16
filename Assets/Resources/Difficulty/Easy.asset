@@ -35,7 +35,7 @@ MonoBehaviour:
   cryptShowTime: 5
   cryptRunSpeed: 8
   mirrorPushShare: 0.35
-  riverTimeLimit: 95
+  riverTimeLimit: 135
   riverHull: 5
   vineGrabReach: 1.5
   aqueductTurnShare: 0.35

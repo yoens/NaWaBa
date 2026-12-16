@@ -266,7 +266,7 @@ public sealed class GameHostTurns : MonoBehaviour
         if (input == null || peer.id != gateway.TurnPlayerId || !net.Gate.AcceptState(peer.id, "input", input)) return;
         if (!Finite(input.x) || !Finite(input.y) || !Finite(input.look) || !Finite(input.lookY) || input.jump < 0) return;
         gateway.ApplyPlayerInput(peer.id, Vector2.ClampMagnitude(new Vector2(input.x, input.y), 1f),
-            Mathf.Clamp(input.look, -1f, 1f), Mathf.Clamp(input.lookY, -1f, 1f), input.jump);
+            Mathf.Clamp(input.look, -1f, 1f), Mathf.Clamp(input.lookY, -1f, 1f), input.jump, input.interact, input.journal);
         if (input.hasCameraYaw) FollowCamera(input.cameraYaw);
         if (peer.id == mirroredPlayer) ShowPlayerCharacter(input.character);
         // The river boat their PC steers (2026-12-02): the host's boat follows it.
