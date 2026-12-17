@@ -8768,7 +8768,7 @@ GameObject:
   - component: {fileID: 191778866}
   - component: {fileID: 191778867}
   m_Layer: 0
-  m_Name: Gravity Room 1
+  m_Name: Gravity Room 2
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -8783,7 +8783,7 @@ Transform:
   m_GameObject: {fileID: 191778865}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 4.875, z: 15}
+  m_LocalPosition: {x: 0, y: 4.875, z: 38}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -27088,7 +27088,7 @@ GameObject:
   - component: {fileID: 653393286}
   - component: {fileID: 653393287}
   m_Layer: 0
-  m_Name: Gravity Room 2
+  m_Name: Gravity Room 1
   m_TagString: Untagged
   m_Icon: {fileID: 0}
   m_NavMeshLayer: 0
@@ -27103,7 +27103,7 @@ Transform:
   m_GameObject: {fileID: 653393285}
   serializedVersion: 2
   m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
-  m_LocalPosition: {x: 0, y: 4.875, z: 38}
+  m_LocalPosition: {x: 0, y: 4.875, z: 15}
   m_LocalScale: {x: 1, y: 1, z: 1}
   m_ConstrainProportionsScale: 0
   m_Children:
@@ -78953,8 +78953,8 @@ MonoBehaviour:
   lobbySceneName: Lobby
   frame: {fileID: 1253368853}
   rooms:
-  - {fileID: 191778867}
   - {fileID: 653393287}
+  - {fileID: 191778867}
   - {fileID: 589058602}
   clearAlong: 73.125
   dockOuter: {fileID: 2024854308}

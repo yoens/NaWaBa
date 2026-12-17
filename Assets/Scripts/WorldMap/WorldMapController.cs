@@ -15,6 +15,18 @@ public class WorldMapController : MonoBehaviour
     [SerializeField, Min(0.1f)] private float unlockDuration = 2.5f;
     [SerializeField] private string lobbySceneName = "Lobby";
 
+    // Table view (the map since 2026-12-16, set by "NaWaBa/지도 탁자 적용 (WorldMap)"): the 3D islands float
+    // over a parchment chart on the sky ship's chart table and a miniature of the ship flies to the chosen one.
+    // Off = the old painted voyage chart (Resources/VoyageChart).
+    [Header("Table view")]
+    [SerializeField] private bool tableView;
+    [SerializeField] private Transform tableShip;
+    [SerializeField] private Vector3 tableCameraOffset = new Vector3(0f, 19f, -25f);
+    [SerializeField] private Vector3 tableShipOffset = new Vector3(-6.4f, 1.2f, -2.6f);
+    [SerializeField, Min(0f)] private float tableLift = 0.7f;
+    [Tooltip("The parchment on the table (found by the name \"Parchment\" when empty). Opening: table -> map unfolds -> islands.")]
+    [SerializeField] private Renderer tablePaper;
+
     private const string MapStageId = "map";
     private const string MapStageName = "지도 · 지역 선택";
 
@@ -33,8 +45,34 @@ public class WorldMapController : MonoBehaviour
     private Material islandMotion;
     private RenderTexture movingIsland;
     private float selectedAt;
+    private Vector3[] islandBase;
+    private float[] islandLift;
+    private Vector3 shipFrom;
+    private float shipTravel = 1f;
+    private readonly List<Rect> labelHits = new List<Rect>();
+    private const float ShipFlight = 1.1f;
 
-    private bool Busy => loading || unlockingRegion >= 0;
+    private bool Busy => loading || unlockingRegion >= 0 || Introducing;
+
+    // Opening of the table map (seconds): the table fades in from the lobby's dark, the folded map drops
+    // on it and opens out, then the islands rise left to right, the ship flies in and the UI fades in.
+    private const float PaperDrop = 0.35f, PaperOpen = 0.8f, PaperTime = 1.0f;
+    private const float IslandsStart = 1.75f, IslandStep = 0.12f, IslandGrow = 0.45f;
+    private const float ShipStart = 2.2f, CameraHandoff = 1.85f, IntroEnd = 3.0f, UiFade = 0.4f;
+    private const int PaperPanels = 8;
+    private const float PaperFoldAngle = 70f;
+    private float intro = -1f;
+    private bool introSound;
+    private Transform paperFold;
+    private Transform[] paperStrips;
+    private Mesh[] stripMeshes;
+    private Vector3 paperCenter, overviewEye;
+    private float paperWidth;
+    private GameObject routesRoot;
+    private readonly List<GameObject> paperProps = new List<GameObject>();
+    private Vector3[] islandScale;
+    private bool Introducing => intro >= 0f && intro < IntroEnd;
+    private float UiAlpha => intro < 0f ? 1f : Mathf.Clamp01((intro - (IntroEnd - UiFade)) / UiFade);
 
     private void Start()
     {
@@ -65,8 +103,6 @@ public class WorldMapController : MonoBehaviour
         int focus = justUnlocked >= 0 ? justUnlocked
             : WorldProgress.LastRegion >= 0 ? WorldProgress.LastRegion : HighestPlayable();
         selected = Mathf.Max(0, regions.FindIndex(r => r.RegionIndex == focus));
-        islandMotion = new Material(Resources.Load<Shader>("ChartIslandMotion"));
-        movingIsland = new RenderTexture(320, 224, 0, RenderTextureFormat.ARGB32);
         selectedAt = Time.unscaledTime;
         if (justUnlocked >= 0 && selected < regions.Count && regions[selected].RegionIndex == justUnlocked)
         {
@@ -74,8 +110,11 @@ public class WorldMapController : MonoBehaviour
             unlockWait = 0.8f;   // let the camera arrive first
         }
 
-        if (mapCamera != null)
+        if (tableView) SetUpTable();
+        else if (mapCamera != null)
         {
+            islandMotion = new Material(Resources.Load<Shader>("ChartIslandMotion"));
+            movingIsland = new RenderTexture(320, 224, 0, RenderTextureFormat.ARGB32);
             islandView = new RenderTexture(320, 256, 24) { name = "Chart island" };
             islandEtching = new RenderTexture(320, 256, 0, RenderTextureFormat.ARGB32);
             etchingMaterial = new Material(Resources.Load<Shader>("ChartEtching"));
@@ -112,13 +151,21 @@ public class WorldMapController : MonoBehaviour
         if (etchingMaterial != null) Destroy(etchingMaterial);
         if (islandMotion != null) Destroy(islandMotion);
         if (movingIsland != null) Destroy(movingIsland);
+        if (stripMeshes != null) foreach (Mesh mesh in stripMeshes) if (mesh != null) Destroy(mesh);
     }
 
     private void Update()
     {
         if (gateway != null) gateway.AllowRemoteApproval = false;
         float dt = Time.unscaledDeltaTime;
-        if (loading) return;
+        // A key or click that skips the opening must not also choose or start a region.
+        bool opening = Introducing;
+        if (tableView)
+        {
+            if (opening) UpdateIntro(dt);
+            UpdateTable(dt);
+        }
+        if (loading || opening) return;
 
         if (unlockingRegion >= 0)
         {
@@ -126,6 +173,231 @@ public class WorldMapController : MonoBehaviour
             return;
         }
         HandleInput();
+    }
+
+    // ---------- table view ----------
+
+    private void SetUpTable()
+    {
+        islandBase = new Vector3[regions.Count];
+        islandLift = new float[regions.Count];
+        for (int i = 0; i < regions.Count; i++) islandBase[i] = regions[i].transform.position;
+        if (mapCamera != null && selected < regions.Count)
+        {
+            TablePose(out Vector3 eye, out Quaternion look);
+            mapCamera.transform.SetPositionAndRotation(eye, look);
+        }
+        if (tableShip != null && selected < regions.Count)
+            tableShip.SetPositionAndRotation(ShipSpot(selected), Quaternion.Euler(0f, 90f, 0f));
+        BeginIntro();
+    }
+
+    private Vector3 TableFocus => islandBase[selected] + Vector3.up * 1.2f;
+
+    private void TablePose(out Vector3 eye, out Quaternion look)
+    {
+        eye = TableFocus + tableCameraOffset;
+        // Aim below the island so it sits above the bottom panel.
+        look = Quaternion.LookRotation(TableFocus + Vector3.down * 3f - eye);
+    }
+
+    private Vector3 ShipSpot(int index) =>
+        islandBase[index] + tableShipOffset + Vector3.up * (islandLift != null ? islandLift[index] : 0f);
+
+    private void UpdateTable(float dt)
+    {
+        if (islandBase == null || regions.Count == 0) return;
+        float time = Time.unscaledTime;
+        float ease = 1f - Mathf.Exp(-5f * dt);
+        for (int i = 0; i < regions.Count; i++)
+        {
+            islandLift[i] = Mathf.Lerp(islandLift[i], i == selected ? tableLift : 0f, ease);
+            float bob = Mathf.Sin(time * 0.9f + i * 1.7f) * 0.12f;
+            regions[i].transform.position = islandBase[i] + Vector3.up * (islandLift[i] + bob);
+        }
+        if (mapCamera != null && Introducing && intro < CameraHandoff)
+        {
+            // Looking over the whole table, coming down a little while it fades in.
+            float down = Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(intro / 1.3f));
+            Vector3 eye = overviewEye + new Vector3(0f, 18f, -10f) * (1f - down);
+            mapCamera.transform.SetPositionAndRotation(eye, Quaternion.LookRotation(paperCenter + Vector3.forward * 2f - eye));
+        }
+        else if (mapCamera != null)
+        {
+            TablePose(out Vector3 eye, out Quaternion look);
+            float follow = 1f - Mathf.Exp(-3.2f * dt);
+            mapCamera.transform.SetPositionAndRotation(Vector3.Lerp(mapCamera.transform.position, eye, follow),
+                Quaternion.Slerp(mapCamera.transform.rotation, look, follow));
+        }
+        if (tableShip == null) return;
+
+        Vector3 target = ShipSpot(selected);
+        Vector3 heading = Vector3.right;
+        Vector3 position;
+        if (shipTravel < 1f)
+        {
+            shipTravel = Mathf.Min(1f, shipTravel + dt / ShipFlight);
+            float k = Mathf.SmoothStep(0f, 1f, shipTravel);
+            Vector3 mid = (shipFrom + target) * 0.5f + Vector3.up * (2.5f + Vector3.Distance(shipFrom, target) * 0.08f);
+            position = Vector3.Lerp(Vector3.Lerp(shipFrom, mid, k), Vector3.Lerp(mid, target, k), k);
+            Vector3 travel = Vector3.Lerp(mid - shipFrom, target - mid, k);
+            travel.y = 0f;
+            if (travel.sqrMagnitude > 0.001f) heading = travel.normalized;
+        }
+        else position = target + Vector3.up * Mathf.Sin(time * 1.3f) * 0.18f;
+
+        float bank = shipTravel < 1f ? Mathf.Sin(shipTravel * Mathf.PI) * -8f * Mathf.Sign(heading.x) : Mathf.Sin(time * 0.8f) * 2f;
+        Quaternion want = Quaternion.LookRotation(heading) * Quaternion.Euler(0f, 0f, bank);
+        tableShip.SetPositionAndRotation(position, Quaternion.Slerp(tableShip.rotation, want, 1f - Mathf.Exp(-6f * dt)));
+    }
+
+    // ---------- opening ----------
+
+    private void BeginIntro()
+    {
+        if (tablePaper == null)
+        {
+            GameObject found = GameObject.Find("Parchment");
+            if (found != null) tablePaper = found.GetComponent<Renderer>();
+        }
+        if (tablePaper == null) return;
+        Transform sheet = tablePaper.transform;
+        paperCenter = sheet.position;
+        paperWidth = sheet.lossyScale.x;
+        float depth = sheet.lossyScale.y;
+        float distance = paperWidth * 0.5f / Mathf.Tan(Mathf.Atan(Mathf.Tan(20f * Mathf.Deg2Rad) * 1.78f)) * 1.05f;
+        overviewEye = paperCenter + new Vector3(0f, 0.82f, -0.57f) * distance;
+
+        Transform table = sheet.parent;
+        Transform routes = table != null ? table.Find("Routes") : null;
+        routesRoot = routes != null ? routes.gameObject : null;
+        Transform props = table != null ? table.Find("Props") : null;
+        if (props != null)
+            foreach (Transform prop in props)
+                if (prop.name == "Paper weight" || prop.name == "Weight knob" || prop.name == "Compass") paperProps.Add(prop.gameObject);
+
+        // The folded map: panels that open like an accordion, each showing its slice of the parchment.
+        paperFold = new GameObject("Paper fold (opening)").transform;
+        paperFold.SetParent(transform, false);
+        paperStrips = new Transform[PaperPanels];
+        stripMeshes = new Mesh[PaperPanels];
+        float panel = paperWidth / PaperPanels;
+        for (int i = 0; i < PaperPanels; i++)
+        {
+            var mesh = new Mesh { name = "Paper panel" };
+            float u0 = i / (float)PaperPanels, u1 = (i + 1) / (float)PaperPanels;
+            mesh.vertices = new[] { new Vector3(0f, 0f, -depth / 2f), new Vector3(panel, 0f, -depth / 2f),
+                new Vector3(0f, 0f, depth / 2f), new Vector3(panel, 0f, depth / 2f) };
+            mesh.uv = new[] { new Vector2(u0, 0f), new Vector2(u1, 0f), new Vector2(u0, 1f), new Vector2(u1, 1f) };
+            mesh.normals = new[] { Vector3.up, Vector3.up, Vector3.up, Vector3.up };
+            mesh.triangles = new[] { 0, 2, 1, 2, 3, 1 };
+            mesh.RecalculateBounds();
+            stripMeshes[i] = mesh;
+            var strip = new GameObject("Panel " + i);
+            strip.transform.SetParent(paperFold, false);
+            strip.AddComponent<MeshFilter>().sharedMesh = mesh;
+            strip.AddComponent<MeshRenderer>().sharedMaterial = tablePaper.sharedMaterial;
+            paperStrips[i] = strip.transform;
+        }
+
+        islandScale = new Vector3[regions.Count];
+        for (int i = 0; i < regions.Count; i++) islandScale[i] = regions[i].transform.localScale;
+        intro = 0f;
+        introSound = false;
+        ShowIntro();
+    }
+
+    private void UpdateIntro(float dt)
+    {
+        intro += dt;
+        Keyboard keyboard = Keyboard.current;
+        bool skip = (keyboard != null && (keyboard.spaceKey.wasPressedThisFrame || keyboard.enterKey.wasPressedThisFrame ||
+                                         keyboard.escapeKey.wasPressedThisFrame)) ||
+                    (Mouse.current != null && Mouse.current.leftButton.wasPressedThisFrame);
+        if (skip && intro > 0.1f) intro = IntroEnd;
+        if (!introSound && intro >= PaperOpen && intro < IntroEnd)
+        {
+            introSound = true;
+            NaWaBaAudio.Cue("Map_Unfold");
+        }
+        ShowIntro();
+    }
+
+    private void ShowIntro()
+    {
+        float open = Mathf.Clamp01((intro - PaperOpen) / PaperTime);
+        bool opened = intro >= IntroEnd || open >= 1f;
+        paperFold.gameObject.SetActive(!opened && intro >= PaperDrop);
+        tablePaper.enabled = opened;
+        if (routesRoot != null) routesRoot.SetActive(opened);
+        foreach (GameObject prop in paperProps) prop.SetActive(opened);
+        if (!opened)
+        {
+            float drop = 1f - Mathf.SmoothStep(0f, 1f, Mathf.Clamp01((intro - PaperDrop) / (PaperOpen - PaperDrop)));
+            float angle = PaperFoldAngle * (1f - Mathf.SmoothStep(0f, 1f, open));
+            float panel = paperWidth / PaperPanels;
+            float c = Mathf.Cos(angle * Mathf.Deg2Rad), s = Mathf.Sin(angle * Mathf.Deg2Rad);
+            paperFold.SetPositionAndRotation(paperCenter + Vector3.up * (0.01f + drop * 6f), Quaternion.identity);
+            for (int i = 0; i < PaperPanels; i++)
+            {
+                bool rising = i % 2 == 0;
+                paperStrips[i].localPosition = new Vector3((i - PaperPanels / 2f) * panel * c, rising ? 0f : panel * s, 0f);
+                paperStrips[i].localRotation = Quaternion.Euler(0f, 0f, rising ? angle : -angle);
+            }
+        }
+
+        for (int i = 0; i < regions.Count; i++)
+        {
+            float k = intro >= IntroEnd ? 1f : Mathf.Clamp01((intro - IslandsStart - i * IslandStep) / IslandGrow);
+            // Back-out: a little overshoot as each island pops up.
+            float grow = k >= 1f ? 1f : 1f + 2.70158f * Mathf.Pow(k - 1f, 3f) + 1.70158f * Mathf.Pow(k - 1f, 2f);
+            regions[i].transform.localScale = islandScale[i] * Mathf.Max(0.001f, grow);
+        }
+
+        if (tableShip != null)
+        {
+            bool shown = intro >= ShipStart;
+            if (shown && !tableShip.gameObject.activeSelf)
+            {
+                tableShip.position = ShipSpot(selected) + new Vector3(-28f, 9f, -12f);
+                shipFrom = tableShip.position;
+                shipTravel = intro >= IntroEnd ? 1f : 0f;
+            }
+            tableShip.gameObject.SetActive(shown);
+        }
+    }
+
+    // Mouse on an island: first click chooses it, a click on the chosen one starts.
+    private void ClickIsland()
+    {
+        Mouse mouse = Mouse.current;
+        if (mapCamera == null || mouse == null || !mouse.leftButton.wasPressedThisFrame) return;
+        Vector2 pixels = mouse.position.ReadValue();
+        Vector2 gui = new Vector2(pixels.x, Screen.height - pixels.y) / VoyageChart.Scale;
+        if (panelRect.Contains(gui)) return;
+        foreach (Rect hit in labelHits) if (hit.Contains(gui)) return;   // the label button handles it
+        foreach (RaycastHit hit in Physics.RaycastAll(mapCamera.ScreenPointToRay(pixels), 500f))
+        {
+            WorldMapRegion region = hit.collider.GetComponentInParent<WorldMapRegion>();
+            int index = region != null ? regions.IndexOf(region) : -1;
+            if (index < 0) continue;
+            if (index == selected) StartSelected();
+            else Select(index);
+            return;
+        }
+    }
+
+    // GUI position under an island (table view) or its port on the painted chart.
+    private bool PortOf(int index, out Vector2 port)
+    {
+        if (!tableView || mapCamera == null || islandBase == null)
+        {
+            port = VoyageChart.Port(regions[index].RegionIndex);
+            return true;
+        }
+        Vector3 screen = mapCamera.WorldToScreenPoint(regions[index].transform.position + Vector3.down * 2.2f);
+        port = new Vector2(screen.x, Screen.height - screen.y) / VoyageChart.Scale;
+        return screen.z > 0f;
     }
 
     // ---------- unlock ----------
@@ -172,7 +444,7 @@ public class WorldMapController : MonoBehaviour
                 keyboard.spaceKey.wasPressedThisFrame)
                 StartSelected();
         }
-
+        if (tableView) ClickIsland();
     }
 
     private void Select(int index)
@@ -184,6 +456,11 @@ public class WorldMapController : MonoBehaviour
         {
             selectedAt = Time.unscaledTime;
             AimIslandCamera();
+            if (tableShip != null)
+            {
+                shipFrom = tableShip.position;
+                shipTravel = 0f;
+            }
             NaWaBaAudio.Play(NaWaBaSfx.UiMove);
         }
         confirmReset = false;
@@ -247,15 +524,38 @@ public class WorldMapController : MonoBehaviour
     private void OnGUI()
     {
         NaWaBaGUI.Begin();
-        float w = VoyageChart.W, h = VoyageChart.H;
-
         GUI.matrix = Matrix4x4.Scale(Vector3.one * VoyageChart.Scale);
-        VoyageChart.Draw(1f);
-        if (selected < regions.Count)
+        float alpha = UiAlpha;
+        if (alpha > 0f)
+        {
+            GUI.color = new Color(1f, 1f, 1f, alpha);
+            DrawMapGUI();
+            GUI.color = Color.white;
+        }
+        if (intro >= 0f && intro < IntroEnd)
+        {
+            float w = VoyageChart.W, h = VoyageChart.H;
+            // Continues the lobby's fade to dark.
+            float dark = 1f - Mathf.Clamp01(intro / 0.7f);
+            if (dark > 0f) NaWaBaGUI.Fill(new Rect(0f, 0f, w, h), new Color(0f, 0f, 0f, dark));
+            if (intro > 0.5f)
+            {
+                VoyageChart.Frame(new Rect(w * .5f - 110f, h - 66f, 220f, 36f));
+                NaWaBaGUI.Label(new Rect(0, h - 68f, w, 40f), Loc.T("SPACE: SKIP"), 18, VoyageChart.Ink, shadow: false);
+            }
+        }
+    }
+
+    private void DrawMapGUI()
+    {
+        float w = VoyageChart.W, h = VoyageChart.H;
+        if (!tableView) VoyageChart.Draw(1f);
+        if (!tableView && islandMotion != null && selected < regions.Count)
             VoyageChart.DrawMovingIsland(regions[selected].RegionIndex, Time.unscaledTime - selectedAt, islandMotion, movingIsland);
         string mapTitle = Loc.T("NaWaBa · 탐험 지도");
         float titleWidth = Mathf.Min(w - 360f, Mathf.Max(360f, NaWaBaGUI.Measure(mapTitle, 30).x + 110f));
         var ribbon = new Rect((w - titleWidth) / 2f, 14f, titleWidth, 66f);
+        if (tableView) VoyageChart.Frame(new Rect(ribbon.x, ribbon.y + 4f, ribbon.width, ribbon.height - 6f));
         NaWaBaGUI.Fill(new Rect(w * .5f - 84f, ribbon.yMax - 6f, 168f, 2f), VoyageChart.Red);
         NaWaBaGUI.Label(new Rect(ribbon.x, ribbon.y, ribbon.width, ribbon.height - NaWaBaUIArt.Depth), mapTitle, 30, VoyageChart.Ink, shadow: false);
 
@@ -279,6 +579,7 @@ public class WorldMapController : MonoBehaviour
         if (unlockingRegion >= 0)
         {
             NaWaBaGUI.Label(new Rect(0,h*.15f,w,66),Loc.F("NEW REGION · {0}",Title(unlockingRegion)),32,VoyageChart.Red,shadow:false);
+            if (tableView) VoyageChart.Frame(new Rect(w * .5f - 110f, h - 66f, 220f, 36f));
             NaWaBaGUI.Label(new Rect(0, h - 68f, w, 40f), Loc.T("SPACE: SKIP"), 18, VoyageChart.Ink, shadow: false);
             panelRect = Rect.zero;
             return;
@@ -289,13 +590,15 @@ public class WorldMapController : MonoBehaviour
     private void DrawRegionLabels()
     {
         bool interactive = !Busy && !GameSession.IsGamePlayer && !NaWaBaSettings.IsOpen;
+        if (Event.current.type == EventType.Repaint) labelHits.Clear();
         for (int i = 0; i < regions.Count; i++)
         {
             int region = regions[i].RegionIndex;
-            Vector2 port = VoyageChart.Port(region);
+            if (!PortOf(i, out Vector2 port)) continue;
             float width = Mathf.Min(174f, VoyageChart.W * .133f);
             var label = new Rect(port.x-width/2f, port.y+VoyageChart.H*.048f, width, 48f);
             var hit = Rect.MinMaxRect(label.x, port.y-VoyageChart.H*.075f, label.xMax, label.yMax);
+            if (Event.current.type == EventType.Repaint) labelHits.Add(hit);
             if (interactive && GUI.Button(hit, GUIContent.none, GUIStyle.none))
             {
                 if (selected == i) StartSelected();
@@ -321,7 +624,13 @@ public class WorldMapController : MonoBehaviour
         float w = VoyageChart.W, h = VoyageChart.H;
         float width = Mathf.Min(780f, w - 32f), height = 170f;
         panelRect = new Rect((w - width) / 2f, h - height - 20f, width, height);
-        NaWaBaGUI.Label(new Rect(0, panelRect.y - 37f, w, 32f), Loc.T("←/→ 선택 · ENTER 시작 · 클릭으로도 선택"), 16, VoyageChart.Ink, shadow: false);
+        string keys = Loc.T("←/→ 선택 · ENTER 시작 · 클릭으로도 선택");
+        if (tableView)
+        {
+            float kw = NaWaBaGUI.Measure(keys, 16).x + 40f;
+            VoyageChart.Frame(new Rect((w - kw) / 2f, panelRect.y - 38f, kw, 30f));
+        }
+        NaWaBaGUI.Label(new Rect(0, panelRect.y - 37f, w, 32f), keys, 16, VoyageChart.Ink, shadow: false);
         VoyageChart.Frame(panelRect);
         if (selected >= regions.Count) return;
 

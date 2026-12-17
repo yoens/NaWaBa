@@ -30,17 +30,17 @@ public static class SpaceGravityBuilder
     {
         new RoomSpec
         {
-            blocks = new[] { V(0, 3, 3), V(1, 0, 2), V(2, 0, 3) },
-            crates = new[] { V(3, 0, 1) },
-            buttons = new[] { V(1, 0, 3) },
-            pads = new[] { (V(4, 3, -1), V(0, 0, 1), V(0, -1, 0)), (V(3, -1, 4), V(0, 1, 0), V(0, 0, -1)) },
-        },
-        new RoomSpec
-        {
             blocks = new[] { V(1, 0, 3), V(2, 0, 2), V(3, 0, 3), V(3, 1, 1), V(3, 4, 1) },
             crates = new[] { V(3, 0, 2) },
             buttons = new[] { V(1, 0, 0) },
             pads = new[] { (V(4, 4, -1), V(0, 0, 1), V(0, -1, 0)), (V(0, -1, 0), V(0, 1, 0), V(0, 0, -1)), (V(-1, 0, 3), V(1, 0, 0), V(0, -1, 0)) },
+        },
+        new RoomSpec
+        {
+            blocks = new[] { V(0, 3, 3), V(1, 0, 2), V(2, 0, 3) },
+            crates = new[] { V(3, 0, 1) },
+            buttons = new[] { V(1, 0, 3) },
+            pads = new[] { (V(4, 3, -1), V(0, 0, 1), V(0, -1, 0)), (V(3, -1, 4), V(0, 1, 0), V(0, 0, -1)) },
         },
         new RoomSpec
         {

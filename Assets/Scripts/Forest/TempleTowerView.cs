@@ -64,7 +64,12 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
     public bool ReplacesRelayedHud => false;
 
     private readonly Dictionary<int,Transform> bodies = new Dictionary<int,Transform>();
-    private readonly Transform[] arrows = new Transform[4], dialClues = new Transform[3];
+    private readonly Transform[] arrows = new Transform[4];
+    // Numbers are carved pips (dice faces 1-4), never floating text: the dial drums and, once a room
+    // is solved, the four sides of its relic stand.
+    private readonly Transform[] dialPips = new Transform[3];
+    private readonly Transform[][] clueFaces = new Transform[3][];
+    private readonly float[] clueShown = new float[3];
     private readonly List<Vector2Int> route = new List<Vector2Int>();
     private readonly List<Transform> rays = new List<Transform>();
     private readonly List<TempleFire> galleryFlames = new List<TempleFire>();
@@ -309,7 +314,8 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
             case TempleDevice.Dial:
                 Shape("Dial post",d.transform,new Vector3(0,.6f,0),new Vector3(1,1.2f,.6f),stone,solid:true);
                 Shape("Dial drum",t,new Vector3(0,1.75f,.05f),new Vector3(1.10f,1.10f,.18f),dark,solid:true);
-                Inscription(t,new Vector3(0,1.75f,-.08f),"1");
+                Shape("Dial face",t,new Vector3(0,1.75f,-.045f),new Vector3(.8f,.8f,.01f),stone);
+                dialPips[s.index] = PipFace(t,new Vector3(0,1.75f,-.05f),Quaternion.LookRotation(Vector3.back),.24f,.17f);
                 Glyph(d.transform,s.index,new Vector3(0,.72f,-.32f),.58f,Quaternion.identity);
                 Dots(d.transform,s.index + 1,new Vector3(0,1.21f,-.12f),new Vector3(.26f,0,0),.17f,gold);
                 break;
@@ -462,24 +468,44 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
             Vector3 wall = new Vector3(c3.center.x,4.4f,c3.center.y) + Vector3.Scale(Dir[dir],new Vector3(c3.size.x * .5f - .2f,0,c3.size.y * .5f - .2f));
             Glyph(transform,4 + dir,wall + (dir == 0 ? Vector3.left * 4.5f : Vector3.zero),1.8f,Quaternion.LookRotation(Dir[dir]));
         }
-        // Water roof: drawn with the pools (LayoutWater), above each pool its number and level.
+        // The dial clue of each room: a dark carved panel on every side of its relic stand (1 x 0.5 m);
+        // when the room is solved gold pips (the dial's number) bloom out of the four panels.
         for (int i = 0; i < 3; i++)
         {
-            Vector3 at = Local(TempleDevice.Tablet,i) + new Vector3(0,2.2f,0);
-            dialClues[i] = Inscription(transform,at,"").transform;
+            var clue = new GameObject("Dial clue " + (i + 1)).transform;
+            clue.SetParent(transform,false);
+            clue.localPosition = Local(TempleDevice.Tablet,i) + Vector3.up * .25f;
+            clueFaces[i] = new Transform[4];
+            for (int dir = 0; dir < 4; dir++)
+            {
+                Quaternion face = Quaternion.LookRotation(Dir[dir]);
+                Shape("Clue panel",clue,Dir[dir] * .505f,Abs(face * new Vector3(.4f,.36f,.02f)),dark);
+                clueFaces[i][dir] = PipFace(clue,Dir[dir] * .515f,face,.1f,.085f);
+            }
+            clueShown[i] = 0;
         }
     }
-    private static TextMesh Inscription(Transform parent, Vector3 at, string value)
+    private static Vector3 Abs(Vector3 v) => new Vector3(Mathf.Abs(v.x),Mathf.Abs(v.y),Mathf.Abs(v.z));
+
+    // Five pip spots (centre, then corners) on a face looking along "facing"'s forward.
+    private static readonly Vector2[] PipSpots = { Vector2.zero, new Vector2(-1,1), new Vector2(1,1), new Vector2(-1,-1), new Vector2(1,-1) };
+    private Transform PipFace(Transform parent, Vector3 at, Quaternion facing, float spread, float size)
     {
-        var label = new GameObject("Carved numeral").AddComponent<TextMesh>();
-        label.transform.SetParent(parent,false);
-        label.transform.localPosition = at;
-        label.anchor = TextAnchor.MiddleCenter;
-        label.fontSize = 64;
-        label.characterSize = .12f;
-        label.color = new Color(1f,.88f,.52f);
-        label.text = value;
-        return label;
+        var face = new GameObject("Pips").transform;
+        face.SetParent(parent,false); face.localPosition = at; face.localRotation = facing;
+        foreach (Vector2 spot in PipSpots)
+            Shape("Pip",face,new Vector3(spot.x * spread,spot.y * spread,0),new Vector3(size,size,size * .45f),gold,PrimitiveType.Sphere)
+                .GetComponent<Renderer>().sharedMaterial = Glow(gold,.8f);
+        return face;
+    }
+    // Dice faces: 1 centre, 2 and 3 on the diagonal, 4 the corners.
+    private static bool PipOn(int value, int spot) => value switch
+    {
+        1 => spot == 0, 2 => spot == 1 || spot == 4, 3 => spot == 0 || spot == 1 || spot == 4, 4 => spot >= 1, _ => false,
+    };
+    private static void ShowPips(Transform face, int value)
+    {
+        for (int k = 0; k < face.childCount; k++) face.GetChild(k).gameObject.SetActive(PipOn(value,k));
     }
     public static string StoneName(int i) => Loc.T(new[]{"수호석","물의 돌","빛의 돌"}[i]);
     private void Relic(Transform parent,int i,Vector3 at)
@@ -887,16 +913,24 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
                             Vector3.down * (m == TempleTowerState.MirrorDown ? 1.15f : 0),snap); break;
                     case TempleDevice.Tablet: body.gameObject.SetActive(s.Can(st.kind,i)); break;
                     case TempleDevice.Socket: body.gameObject.SetActive(TempleTowerState.Has(s.sockets,i)); break;
-                    case TempleDevice.Dial: body.GetComponentInChildren<TextMesh>().text = (s.dials[i]+1).ToString(); break;
+                    case TempleDevice.Dial: if (dialPips[i] != null) ShowPips(dialPips[i],s.dials[i] + 1); break;
                 }
             }
             for (int i = 0; i < 4; i++) arrows[i].localRotation = Quaternion.Euler(0,s.facing[i] * 90,0);
-            for (int i = 0; i < 3; i++)
-            {
-                dialClues[i].gameObject.SetActive(TempleTowerState.Has(s.solved,i));
-                dialClues[i].GetComponent<TextMesh>().text = (s.code[i]+1).ToString();
-            }
+            for (int i = 0; i < 3; i++) foreach (Transform face in clueFaces[i]) ShowPips(face,s.code[i] + 1);
             DrawLight(s);
+        }
+        // Clue pips bloom out of the stand's panels when the room is solved (shrink back on a reset).
+        for (int i = 0; i < 3; i++)
+        {
+            float target = TempleTowerState.Has(s.solved,i) ? 1 : 0;
+            clueShown[i] = snap ? target : Mathf.MoveTowards(clueShown[i],target,Time.deltaTime * 1.6f);
+            float k = Mathf.SmoothStep(0,1,clueShown[i]);
+            foreach (Transform face in clueFaces[i])
+            {
+                face.localScale = Vector3.one * k;
+                face.gameObject.SetActive(k > .001f);
+            }
         }
         // Fire wave: trails (0..0.8 s), vines burn away (0.5..1.3 s), the door rises (from 1.4 s).
         if (s.fire == 3 && fireLitAt < -50) fireLitAt = snap ? -40 : Time.time;
@@ -1121,28 +1155,48 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
         }
     }
 
+    // Bottom HUD stack, from the control hint (NaWaBaGUI.Hint, top at H - 128) upward:
+    // carried relics -> pump gauge -> the stage's message banner. Each piece sits StackGap above the last.
+    public const float HintTop = 128f, StackGap = 8f, CornerClear = 158f;
     public void DrawClientHud() => DrawHud();
-    public void DrawHud()
+    // Returns the top of the stack (GUI units) so the stage can put its message above it.
+    public float DrawHud()
     {
-        if (State == null || StageSceneLoader.ResultShowing) return;
+        float top = NaWaBaGUI.H - HintTop;
+        if (State == null || StageSceneLoader.ResultShowing) return top;
         NaWaBaGUI.Begin();
-        float x = NaWaBaGUI.W*.5f - 92;
-        for (int i = 0; i < 4; i++) if (TempleTowerState.Has(State.bag,i))
-            GUI.DrawTexture(new Rect(x + i * 46,NaWaBaGUI.H - 114,34,34),TempleGlyphs.Texture(i == 0 ? 8 : i - 1));
+        top = NaWaBaGUI.H - HintTop;
         var s = State;
+        // Carried relics: one inset tray, icons side by side.
+        int carried = 0;
+        for (int i = 0; i < 4; i++) if (TempleTowerState.Has(s.bag,i)) carried++;
+        if (carried > 0)
+        {
+            var tray = new Rect((NaWaBaGUI.W - (carried * 42f + 14f)) * .5f,top - StackGap - 48f,carried * 42f + 14f,48f);
+            NaWaBaGUI.Panel(tray,UITone.Inset);
+            float x = tray.x + 11f;
+            for (int i = 0; i < 4; i++) if (TempleTowerState.Has(s.bag,i))
+            {
+                GUI.DrawTexture(new Rect(x,tray.y + 5f,34,34),TempleGlyphs.Texture(i == 0 ? 8 : i - 1));
+                x += 42f;
+            }
+            top = tray.y;
+        }
         if (s.pumping >= 0 && s.focus == (int)TempleDevice.Lever*10+s.pumping)
         {
-            float left = NaWaBaGUI.W*.5f-96, top = NaWaBaGUI.H-166;
-            NaWaBaGUI.Panel(new Rect(left-6,top-4,204,43));
+            var gauge = new Rect(NaWaBaGUI.W*.5f-102,top - StackGap - 46f,204,46);
+            NaWaBaGUI.Panel(gauge);
+            float left = gauge.x + 6, bandTop = gauge.y + 6;
             for (int jar=0;jar<3;jar++)
             {
-                var band = new Rect(left+jar*64,top,62,27);
+                var band = new Rect(left+jar*64,bandTop,62,27);
                 NaWaBaGUI.Fill(band,new Color(.12f,.32f,.34f));
                 NaWaBaGUI.Label(band,(jar+1).ToString(),16,Color.white);
             }
-            NaWaBaGUI.Fill(new Rect(left+Mathf.Clamp(s.Pressure*64,0,189),top-1,3,34),Color.white);
+            NaWaBaGUI.Fill(new Rect(left+Mathf.Clamp(s.Pressure*64,0,189),bandTop-1,3,30),Color.white);
+            top = gauge.y;
         }
-        if (s.journal == 0) return;
+        if (s.journal == 0) return top;
         float leftEdge = (NaWaBaGUI.W - 550f) * .5f;
         float y = (NaWaBaGUI.H - 320f) * .5f;
         NaWaBaGUI.Panel(new Rect(leftEdge,y,550,320));
@@ -1157,5 +1211,6 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
             NaWaBaGUI.Label(new Rect(leftEdge+12,y,526,31),note,15,Color.white,TextAnchor.MiddleLeft);
             y += 32;
         }
+        return top;
     }
 }

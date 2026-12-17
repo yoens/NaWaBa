@@ -84,6 +84,10 @@ public abstract class ForestStageBase : MonoBehaviour, IStageFlow
     protected virtual void TickOutro(float dt) { }                // each frame between the clear and the next game                 // e.g. a camera shot of what comes next
     protected virtual string PlayingStatus => "";
     protected virtual void DrawGameGUI() { }
+    // false: Show() messages are not put on the status line (the stage draws them itself, e.g. in its
+    // bottom HUD stack via ShownMessage), so the status keeps PlayingStatus.
+    protected virtual bool MessagesOnStatus => true;
+    protected string ShownMessage => messageLeft > 0f ? message : "";
 
     // ---------- lifetime ----------
 
@@ -93,6 +97,11 @@ public abstract class ForestStageBase : MonoBehaviour, IStageFlow
         if (actor == null) actor = FindInScene<ClimbActorController>();
         if (inputRouter == null) inputRouter = FindInScene<InputRouter>();
         if (gateway == null) gateway = FindInScene<RemoteInputGateway>();
+        // The status goes in the HUD bar's centre text; a scene that lost the link (a builder that
+        // added a fresh controller) would otherwise draw a second status pill over the bar.
+        if (statusText == null)
+            foreach (TMP_Text text in FindObjectsByType<TMP_Text>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+                if (text.gameObject.scene == gameObject.scene && text.name == "StageStatusText") { statusText = text; break; }
         if (actor == null || inputRouter == null)
         {
             Debug.LogError(GetType().Name + ": ClimbActorController와 InputRouter가 필요합니다.", this);
@@ -262,7 +271,7 @@ public abstract class ForestStageBase : MonoBehaviour, IStageFlow
                 break;
             case Phase.Playing:
                 Tick(dt);
-                if (phase == Phase.Playing) SetStatus(messageLeft > 0f ? message : PlayingStatus);
+                if (phase == Phase.Playing) SetStatus(messageLeft > 0f && MessagesOnStatus ? message : PlayingStatus);
                 break;
             case Phase.Advancing:
                 advanceLeft -= dt;

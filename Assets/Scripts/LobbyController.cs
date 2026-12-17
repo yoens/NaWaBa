@@ -59,29 +59,28 @@ public class LobbyController : MonoBehaviour
             ? StageSceneLoader.MapScene : StageSceneLoader.FirstStage(stageSceneName));
     }
 
-    private float unfolded = -1f;
+    private float dimmed = -1f;
 
-    private System.Collections.IEnumerator UnfoldMap(string scene)
+    // Lobby -> map: the screen goes dark, then the map scene opens on the chart table
+    // (WorldMapController: table, the map unfolding, the islands).
+    private System.Collections.IEnumerator OpenMap(string scene)
     {
         NaWaBaAudio.Cue("Lobby_Latch_Press");
-        VoyageChart.Prepare();
-        yield return new WaitForSecondsRealtime(.14f);
-        NaWaBaAudio.Cue("Map_Unfold");
-        unfolded = 0f;
-        while (unfolded < 1f)
+        dimmed = 0f;
+        while (dimmed < 1f)
         {
             yield return null;
-            unfolded = Mathf.Min(1f, unfolded + Mathf.Min(Time.unscaledDeltaTime, .08f) / .95f);
+            dimmed = Mathf.Min(1f, dimmed + Mathf.Min(Time.unscaledDeltaTime, .08f) / .4f);
         }
         SceneManager.LoadSceneAsync(scene, LoadSceneMode.Single);
     }
 
     private void OnGUI()
     {
-        if (unfolded < 0f) return;
+        if (dimmed < 0f) return;
         GUI.depth = -90;
-        GUI.matrix = Matrix4x4.Scale(Vector3.one * VoyageChart.Scale);
-        VoyageChart.Draw(unfolded);
+        NaWaBaGUI.Begin();
+        NaWaBaGUI.Fill(new Rect(0f, 0f, NaWaBaGUI.W, NaWaBaGUI.H), new Color(0f, 0f, 0f, dimmed));
     }
 
     public void BackToMainMenu()
@@ -100,7 +99,7 @@ public class LobbyController : MonoBehaviour
         }
         loading = true;
         if (startButton != null) startButton.interactable = false;
-        if (sceneName == StageSceneLoader.MapScene) StartCoroutine(UnfoldMap(sceneName));
+        if (sceneName == StageSceneLoader.MapScene) StartCoroutine(OpenMap(sceneName));
         else SceneManager.LoadSceneAsync(sceneName, LoadSceneMode.Single);
     }
 }

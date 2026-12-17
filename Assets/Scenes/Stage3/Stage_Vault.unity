@@ -32160,7 +32160,7 @@ MonoBehaviour:
   actor: {fileID: 0}
   inputRouter: {fileID: 0}
   gateway: {fileID: 0}
-  statusText: {fileID: 0}
+  statusText: {fileID: 1864244312}
   hostResumeDelay: 1.5
   playIntro: 1
   nextStageDelay: 4

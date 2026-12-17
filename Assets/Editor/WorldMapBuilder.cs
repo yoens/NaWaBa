@@ -16,6 +16,8 @@ using UnityEngine;
 //                             (clouds while locked) and a Path of stones from the previous one.
 //   "WorldMap (controller)" - WorldMapController (kept when rebuilding: its Inspector values stay).
 // Everything can be moved afterwards. Running it again rebuilds "WorldMap (built)" only.
+// Then WorldMapTableBuilder puts the islands over a parchment chart on the sky ship's chart table
+// ("MapTable (built)", menu "NaWaBa/지도 탁자 적용 (WorldMap)" re-applies it alone).
 public static class WorldMapBuilder
 {
     private const string ScenePath = "Assets/Scenes/WorldMap.unity";
@@ -149,6 +151,7 @@ public static class WorldMapBuilder
 
         Camera camera = SetUpCameraAndLight(scene, m);
         SetUpController(scene, camera, marker.transform);
+        WorldMapTableBuilder.Apply(scene);   // chart table under the islands (2026-12-16)
 
         Undo.CollapseUndoOperations(group);
         EditorSceneManager.MarkSceneDirty(scene);

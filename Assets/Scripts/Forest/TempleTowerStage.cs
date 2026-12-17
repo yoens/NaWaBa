@@ -30,16 +30,19 @@ public sealed class TempleTowerStage : ForestStageBase
     protected override string ContinueCaption => "";
     protected override string RegionClearText => treasure != null ? base.RegionClearText : "전망탑 신전을 빠져나왔다!";
     protected override string Controls => "move,jump,look,interact,journal";
-    protected override string PlayingStatus => State.exitOpen != 0 ? "열린 회랑" : TempleTowerView.Rooms[activeRoom];
+    // Top line: where you are and the journal key (always there); the bottom hint is only what the
+    // device / rope in front of you does.
+    protected override string PlayingStatus =>
+        Loc.T(State.exitOpen != 0 ? "열린 회랑" : TempleTowerView.Rooms[activeRoom]) + "   ·   " + (WebRunner ? "J" : "Tab") + ": " + Loc.T("일지");
+    private bool WebRunner => inputRouter.IsRemoteControl && gateway != null && !gateway.IsPlayerTurn;
     protected override bool ApprovalAllowedNow => ceremony <= 0 && treasureLeft <= 0;
     protected override string Hint
     {
         get
         {
-            bool web = inputRouter.IsRemoteControl && gateway != null && !gateway.IsPlayerTurn;
             string use = rope != 0 ? Loc.T(rope > 0 ? "로프 타고 오르기" : "로프 타고 내려가기") : target != null ? Loc.T(target.station.kind == TempleDevice.Lever ? (State.pumping == target.station.index ? "물줄기 놓기" : "수압 올리기") : target.Prompt) : null;
             if (Riding) return "";
-            return (use != null ? (web ? "G" : "E") + ": " + use + "   ·   " : "") + (web ? "J" : "Tab") + ": " + Loc.T("일지");
+            return use != null ? (WebRunner ? "G" : "E") + ": " + use : "";
         }
     }
     protected override bool Setup()
@@ -49,7 +52,18 @@ public sealed class TempleTowerStage : ForestStageBase
         view.Ensure(); return true;
     }
     protected override void OnStageDisabled() => NaWaBaAudio.SetTempleEscapeTempo(false);
-    protected override void DrawGameGUI() => view.DrawHud();
+    // The top line keeps the room name; what a device says goes in the bottom stack, above the
+    // carried relics and the pump gauge, so nothing is drawn over anything else.
+    protected override bool MessagesOnStatus => false;
+    protected override void DrawGameGUI()
+    {
+        float top = view.DrawHud();
+        string said = ShownMessage;
+        if (string.IsNullOrEmpty(said)) return;
+        // Above the stack and clear of the bottom-right turn panel / approval toast.
+        float bottom = Mathf.Min(top, NaWaBaGUI.H - TempleTowerView.CornerClear) - TempleTowerView.StackGap;
+        NaWaBaGUI.Banner(said,UITone.Panel,bottom - 48f,48f,18);
+    }
     private SceneSound pumpSound;
     private Transform pumpHandle;
 
