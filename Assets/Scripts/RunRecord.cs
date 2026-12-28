@@ -23,9 +23,16 @@ public static class RunRecord
     }
 
     private static readonly List<Player> players = new List<Player>();
-    private static readonly List<(string stage, string player)> stageClears = new List<(string, string)>();
+    private static readonly List<(string stage, string time)> stageClears = new List<(string, string)>();
     private static string lastControllerId = "";
-    private static float startedAt;
+    private static float elapsed, stageStart;
+    private static string Key(string scene) => "NaWaBa.Best." + scene;
+    public static float Best(string scene) => PlayerPrefs.GetFloat(Key(scene), 0f);
+    public static string Clock(float time)
+    {
+        int ticks = Mathf.RoundToInt(time * 100f);
+        return $"{ticks / 6000:00}:{ticks / 100 % 60:00}.{ticks % 100:00}";
+    }
     private static float finishedAt = -1f;
 
     public static bool IsFinished => finishedAt >= 0f;
@@ -49,7 +56,7 @@ public static class RunRecord
         stageClears.Clear();
         displayVersion = -1;
         lastControllerId = "";
-        startedAt = Time.unscaledTime;
+        elapsed = stageStart = 0f;
         finishedAt = -1f;
     }
 
@@ -73,7 +80,8 @@ public static class RunRecord
     // Call every frame the game actually runs (not while paused for a handoff).
     public static void AddControlTime(RemoteInputGateway gateway, float deltaTime)
     {
-        if (IsFinished) return;
+        if (IsFinished || StageChapter.Showing || StageSceneLoader.IsLoading || GameSession.IsGamePlayer) return;
+        elapsed += deltaTime;
         Player player = Current(gateway);
         if (player.Id != lastControllerId)
         {
@@ -103,7 +111,15 @@ public static class RunRecord
     {
         Player player = Current(gateway);
         player.Clears.Add(stageName);
-        stageClears.Add((stageName, player.Name));
+        float time = elapsed - stageStart;
+        stageStart = elapsed;
+        stageClears.Add((stageName, Clock(time)));
+        string scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
+        if (!GameSession.IsGamePlayer && time > 0 && (Best(scene) <= 0 || time < Best(scene)))
+        {
+            PlayerPrefs.SetFloat(Key(scene), time);
+            PlayerPrefs.Save();
+        }
         displayVersion = -1;
         NaWaBaAudio.Play(NaWaBaSfx.StageClear);
         return player;
@@ -118,15 +134,7 @@ public static class RunRecord
 
     public static int TotalHandoffs => Mathf.Max(0, players.Sum(p => p.Turns) - 1);
 
-    public static string Duration
-    {
-        get
-        {
-            float end = IsFinished ? finishedAt : Time.unscaledTime;
-            int seconds = Mathf.Max(0, Mathf.RoundToInt(end - startedAt));
-            return $"{seconds / 60}:{seconds % 60:00}";
-        }
-    }
+    public static string Duration => Clock(elapsed);
 
     // Short lines for the web result panel (each well under 100 characters, always Korean:
     // the web page is Korean).
@@ -152,8 +160,8 @@ public static class RunRecord
     private static string[] Lines(bool localized)
     {
         var lines = new List<string>();
-        foreach ((string stage, string who) in stageClears)
-            lines.Add(localized ? Loc.F("{0} cleared: {1}", Loc.StageName(stage), Loc.Player(who)) : $"{stage} 클리어: {who}");
+        foreach ((string stage, string time) in stageClears)
+            lines.Add($"{(localized ? Loc.StageName(stage) : stage)}  ·  {time}");
         lines.Add(localized ? Loc.F("Total {0} · {1} handoffs", Duration, TotalHandoffs) : $"총 {Duration} · 교대 {TotalHandoffs}회");
         var keeper = players.OrderByDescending(p => p.TempleDevices).FirstOrDefault();
         if (keeper != null && keeper.TempleDevices > 0)
@@ -184,7 +192,7 @@ public static class RunRecord
         displayLines = null;
         displayVersion = -1;
         lastControllerId = "";
-        startedAt = 0f;
+        elapsed = stageStart = 0f;
         finishedAt = -1f;
     }
 }

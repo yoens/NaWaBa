@@ -240,6 +240,16 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
     private void BuildDevice(TempleTowerDevice d)
     {
         var s = d.station;
+        // Mirrors stand on their grid cells (TempleTowerState.MirrorCells): scenes built before a
+        // mirror moved (2026-12-18, mirror 6 to (0,1)) are put right here, the scene is not changed.
+        if (s.kind == TempleDevice.Mirror && s.index >= 0 && s.index < TempleTowerState.MirrorCells.Length)
+        {
+            Vector2Int c = TempleTowerState.MirrorCells[s.index];
+            Vector3 at = new Vector3(LightCentre.x + c.x * Cell, s.position.y, LightCentre.z + c.y * Cell);
+            if ((d.transform.localPosition - s.position).sqrMagnitude < 0.01f) d.transform.localPosition = at;
+            s.position = at;
+            d.station = s;
+        }
         if (s.kind == TempleDevice.Socket) d.transform.localPosition = new Vector3(5.6f + 2.4f*s.index,0,32.9f);
         var t = new GameObject(s.kind.ToString()).transform; t.SetParent(d.transform,false);
         bodies.Add(d.NetId,t);
@@ -985,7 +995,7 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
         }
         eagle.localPosition = WallPoint(s.Eagle,.6f) + Vector3.up * 1.2f;
         eagle.localRotation = Quaternion.LookRotation(WallNormal(s.Eagle));
-        bool lit = exit == s.Eagle;
+        bool lit = s.LightDone();   // every mirror tile crossed, then the eagle
         wallGlow.gameObject.SetActive(!lit && exit != TempleTowerState.Source);
         if (wallGlow.gameObject.activeSelf)
         {

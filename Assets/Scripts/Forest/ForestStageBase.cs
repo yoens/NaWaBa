@@ -76,6 +76,8 @@ public abstract class ForestStageBase : MonoBehaviour, IStageFlow
     protected virtual List<Vector3> IntroRoute() => null;     // goal first, player last
     protected virtual void AfterIntroStarted() { }
     protected virtual void OnIntroDone() { }
+    // Scripted movement can still be interactive (flight, vines, telescope).
+    protected virtual bool CountingPlay => !HoldActor;
     protected virtual bool HoldActor => false;                // the game moves the player itself
     protected virtual bool ApprovalAllowedNow => true;        // new handoffs (Take Back always works)
     protected abstract void Tick(float dt);                   // only while playing, not paused
@@ -261,7 +263,7 @@ public abstract class ForestStageBase : MonoBehaviour, IStageFlow
             SetStatus(handoff.Label);
             return;
         }
-        if (!IntroPlaying && !Done) RunRecord.AddControlTime(gateway, dt);
+        if (phase == Phase.Playing && CountingPlay) RunRecord.AddControlTime(gateway, dt);
         if (messageLeft > 0f) messageLeft -= dt;
 
         switch (phase)

@@ -115,6 +115,11 @@ public class GravityRoom : MonoBehaviour
         resetLabels = System.Array.ConvertAll(resets, label => label.renderer);
         baseRotation = transform.localRotation;
         follow = FindFirstObjectByType<ClimbCameraController>(FindObjectsInactive.Include);
+        if (follow != null)
+        {
+            follow.GravityCamera = true;
+            GravitySeeThrough.Ensure(follow, this);
+        }
         if (entryField != null) entryHatch = entryField.GetComponent<StationHatch>();
         if (exitField != null) exitHatch = exitField.GetComponent<StationHatch>();
     }
@@ -144,18 +149,64 @@ public class GravityRoom : MonoBehaviour
     public void SetOrientation(Quaternion q)
     {
         Begin();
+        remoteTurn = false;
         orientation = q;
         transform.localRotation = q * baseRotation;
+    }
+
+    // Game players' PCs (2026-12-18, guest play: the camera shook while a room turned and while a
+    // core was pushed): the host's orientation and crate positions arrive ~20 times a second in
+    // steps; the room turns and the crates slide to them smoothly here (Update, before the cameras).
+    private const float RemoteEase = 16f;
+    private bool remoteTurn;
+    private Quaternion remoteOrientation = Quaternion.identity;
+    private Vector3[] crateTargets;
+    private bool[] crateRemote;
+
+    public void ShowRemoteOrientation(Quaternion q)
+    {
+        Begin();
+        if (!remoteTurn) { orientation = q; transform.localRotation = q * baseRotation; }
+        remoteTurn = true;
+        remoteOrientation = q;
+    }
+
+    // One axis (0 x, 1 y, 2 z) of a crate's room-space position.
+    public void ShowRemoteCrate(int i, int axis, float value)
+    {
+        if (i < 0 || i >= crates.Length || crates[i] == null || axis < 0 || axis > 2) return;
+        if (crateTargets == null || crateTargets.Length != crates.Length)
+        {
+            crateTargets = new Vector3[crates.Length];
+            crateRemote = new bool[crates.Length];
+        }
+        if (!crateRemote[i]) { crateTargets[i] = crates[i].localPosition; crateRemote[i] = true; }
+        crateTargets[i][axis] = value;
+    }
+
+    private void Update()
+    {
+        float k = 1f - Mathf.Exp(-RemoteEase * Time.deltaTime);
+        if (remoteTurn)
+        {
+            orientation = Quaternion.Angle(orientation, remoteOrientation) < 0.05f
+                ? remoteOrientation : Quaternion.Slerp(orientation, remoteOrientation, k);
+            transform.localRotation = orientation * baseRotation;
+        }
+        if (crateTargets == null) return;
+        for (int i = 0; i < crates.Length && i < crateTargets.Length; i++)
+        {
+            if (!crateRemote[i] || crates[i] == null) continue;
+            Vector3 now = crates[i].localPosition, to = crateTargets[i];
+            // A reset puts the crate far away at once; a push or a fall slides.
+            crates[i].localPosition = (to - now).sqrMagnitude > 9f || (to - now).sqrMagnitude < 0.000001f
+                ? to : Vector3.Lerp(now, to, k);
+        }
     }
 
     public void SetDoors(bool entryIsOpen, bool exitIsOpen)
     {
         Begin();
-        if (follow != null)
-        {
-            if (!entryIsOpen && !exitIsOpen) follow.ClosedGravityRoom = this;
-            else if (follow.ClosedGravityRoom == this) follow.ClosedGravityRoom = null;
-        }
         entryOpen = entryIsOpen;
         exitOpen = exitIsOpen;
         if (entryHatch == null && entryField != null && entryField.activeSelf == entryIsOpen) entryField.SetActive(!entryIsOpen);

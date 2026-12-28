@@ -30,6 +30,9 @@ public class ClimbCharacterAnimator : MonoBehaviour
     {
         animator = GetComponent<Animator>();
         animator.applyRootMotion = false;
+        // Switched off mid-stride, it would otherwise come back with that pose as its rest pose:
+        // the bones the idle and jump clips do not move stayed bent.
+        animator.writeDefaultValuesOnDisable = true;
     }
 
     // Every character model passes here: the space walk dresses it in the suit (SpaceSuit).

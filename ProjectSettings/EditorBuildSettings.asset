@@ -54,8 +54,8 @@ EditorBuildSettings:
     path: Assets/Scenes/Stage4/Stage_CityStreets.unity
     guid: 3b1e9cc1d02545f40b6ad7fe24724e52
   - enabled: 1
-    path: Assets/Scenes/Stage4/Stage_Elevator.unity
-    guid: 22239259c523dee4aadbcd379696260a
+    path: Assets/Scenes/Stage4/Stage_LedFloor.unity
+    guid: c1b0fd8e10c55a049b32e360c4cc5291
   - enabled: 1
     path: Assets/Scenes/Stage4/Stage_FalseMirror.unity
     guid: fe638e5648784aa4ba0a917601af2cca

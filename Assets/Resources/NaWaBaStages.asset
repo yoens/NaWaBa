@@ -64,8 +64,8 @@ MonoBehaviour:
   - sceneName: Stage_CityStreets
     title: "\uB3C4\uC2DC 1 \xB7 \uBC18\uBCF5\uB418\uB294 \uAC70\uB9AC"
     region: 3
-  - sceneName: Stage_Elevator
-    title: "\uB3C4\uC2DC 2 \xB7 \uB05D\uC5C6\uB294 \uC5D8\uB9AC\uBCA0\uC774\uD130"
+  - sceneName: Stage_LedFloor
+    title: "\uB3C4\uC2DC 2 \xB7 \uBE5B\uB098\uB294 \uBC14\uB2E5"
     region: 3
   - sceneName: Stage_FalseMirror
     title: "\uB3C4\uC2DC 3 \xB7 \uAC70\uC9D3 \uAC70\uC6B8"

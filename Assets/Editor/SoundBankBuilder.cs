@@ -98,6 +98,7 @@ public static class SoundBankBuilder
         // offices and the mirror room = wood.
         ("Stage_CityStreets", Impact, "footstep_concrete_", 0.22f),
         ("Stage_Elevator",    Impact, "footstep_wood_",     0.22f),
+        ("Stage_LedFloor",    Impact, "footstep_concrete_", 0.22f),
         ("Stage_FalseMirror", Impact, "footstep_wood_",     0.22f),
         ("Stage_CityVault",   Impact, "footstep_concrete_", 0.22f),
     };

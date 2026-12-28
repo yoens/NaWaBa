@@ -11,7 +11,7 @@ internal sealed class CityElevatorVisualSync : StageVisualSnapshot
     private static void Install() => Register(Create);
 
     private static IStageVisualSync Create(Scene scene) =>
-        SceneIndex.Get<CityElevatorCar>(0)?.gameObject.scene == scene ? new CityElevatorVisualSync() : null;
+        SceneIndex.Get<CityElevatorFloor>(0)?.gameObject.scene == scene ? new CityElevatorVisualSync() : null;
 
     private CityElevatorVisualSync() : base('E')
     {

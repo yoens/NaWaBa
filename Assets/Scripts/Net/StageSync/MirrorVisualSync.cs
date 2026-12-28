@@ -1,7 +1,7 @@
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-internal sealed class MirrorVisualSync : StageVisualSnapshot, IClientHud
+internal sealed class MirrorVisualSync : StageVisualSnapshot
 {
     private readonly MirrorStageController stage;
 
@@ -38,8 +38,6 @@ internal sealed class MirrorVisualSync : StageVisualSnapshot, IClientHud
         }
         foreach (MirrorResetPlate plate in SceneIndex.All<MirrorResetPlate>())
             Flag(() => plate.Pressed, plate.ShowPressed);
-        // "LIGHT HERE" over the crystal of the room being played (drawn with this PC's camera).
-        if (stage != null) Flag(() => stage.TargetMarkerShown, shown => stage.ClientTargetMarker = shown);
         var treasure = SceneIndex.Get<MirrorTreasure>(0);
         TreasureReturnShot shot = null;
         Flag(() => treasure != null && treasure.IsOpen, open => { if (open && treasure != null) treasure.Open(); });
@@ -52,11 +50,4 @@ internal sealed class MirrorVisualSync : StageVisualSnapshot, IClientHud
             if (shot != null) shot.ShowFrame(frame);
         });
     }
-
-    public void DrawClientHud()
-    {
-        if (stage != null) stage.DrawClientTargetMarker();
-    }
-
-    public bool ReplacesRelayedHud => false;
 }

@@ -60,6 +60,17 @@ public sealed class GameStageClient : MonoBehaviour
     public bool LocalVehicle { get; set; }
     public GameBoatState Vehicle { get; set; }
 
+    // The vine canyon while this PC swings on the vines itself (VineRunnerDriver): sent with the
+    // keys and the pose. HostMoves: the host moves the character now (a pause, a swing it began).
+    public GameVineState Vine { get; set; }
+    public bool HostMoves => hostMoves;
+    private bool capturePending;
+    private bool Walking => State == Turn.Playing && !hostMoves && !LocalVehicle &&
+        followCamera != null && followCamera.isActiveAndEnabled && !followCamera.FreeCursor && !ResultShowing;
+    public bool NeedsPointer => Walking && Cursor.lockState != CursorLockMode.Locked;
+    // The host moves the local character (a respawn, the end of a pause): where to, before it moves.
+    public event System.Action<Vector3> LocalTeleporting;
+
     // Half the measured round trip to the host (seconds).
     public float HalfRoundTrip => rtt * 0.5f;
 
@@ -79,6 +90,8 @@ public sealed class GameStageClient : MonoBehaviour
         slope = FindFirstObjectByType<SnowSlope>();
         if (slope != null) slope.RemoteBalls = true;
         SetLocalCharacter(false);
+        // The scene file's sample text, until the host's status arrives.
+        if (StageVisualSync.StatusText != null) StageVisualSync.StatusText.text = "";
     }
 
     private static IGameTransport Transport =>
@@ -190,7 +203,10 @@ public sealed class GameStageClient : MonoBehaviour
         if (moves == hostMoves) return;
         hostMoves = moves;
         if (State == Turn.Playing && !hostMoves && hostRunner != null)
+        {
+            LocalTeleporting?.Invoke(hostRunner.Position);
             actor.TeleportTo(hostRunner.Position, Quaternion.Euler(0f, hostRunner.rotY, 0f));   // back to walking here
+        }
     }
 
     // ---------- my turn ----------
@@ -212,6 +228,7 @@ public sealed class GameStageClient : MonoBehaviour
         RunnerContact.Reporter = ReportContact;
         actor.Fell -= OnLocalFall;
         actor.Fell += OnLocalFall;
+        actor.HoldFalls = true;   // the host's teleport brings the character back
         State = Turn.Granted;
         Transport?.Send("host", Stamp(new GameAuthorityReady { grantId = grantId, character = MyCharacter }).ToJson(),
             MessageClass.Reliable);
@@ -225,6 +242,7 @@ public sealed class GameStageClient : MonoBehaviour
         if (notice.kind == "control_started" && State == Turn.Granted)
         {
             State = Turn.Playing;
+            capturePending = true;
             actor.Frozen = false;
         }
         else if (notice.kind == "control_revoked" && State != Turn.None) EndTurn();
@@ -232,17 +250,31 @@ public sealed class GameStageClient : MonoBehaviour
 
     public void OnTeleport(GameTeleport teleport)
     {
-        if (teleport == null || State == Turn.None || teleport.teleportSeq <= teleportSeq) return;
+        if (teleport == null || State == Turn.None) return;
+        if (teleport.viewOnly)
+        {
+            if (followCamera != null) followCamera.LookAlong(teleport.yaw);
+            return;
+        }
+        if (teleport.teleportSeq <= teleportSeq) return;
         teleportSeq = teleport.teleportSeq;
+        LocalTeleporting?.Invoke(new Vector3(teleport.x, teleport.y, teleport.z));
         actor.TeleportTo(new Vector3(teleport.x, teleport.y, teleport.z), Quaternion.Euler(0f, teleport.yaw, 0f));
     }
 
     private void EndTurn()
     {
         State = Turn.None;
+        capturePending = false;
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
         grantId = "";
         RunnerContact.Reporter = null;
-        if (actor != null) actor.Fell -= OnLocalFall;
+        if (actor != null)
+        {
+            actor.Fell -= OnLocalFall;
+            actor.HoldFalls = false;
+        }
         SetLocalCharacter(false);
         Debug.Log("[NaWaBa Game] my turn ended", this);
     }
@@ -252,7 +284,7 @@ public sealed class GameStageClient : MonoBehaviour
     private void ReportContact(string kind, int index)
     {
         if (State != Turn.Playing) return;
-        Transport?.Send("host", Stamp(new GameRunnerContact { kind = kind, index = index }).ToJson(), MessageClass.Reliable);
+        Transport?.Send("host", Stamp(new GameRunnerContact { kind = kind, index = index, teleportSeq = teleportSeq }).ToJson(), MessageClass.Reliable);
     }
 
     // The local character: hidden and still while watching (the host's runner is drawn instead).
@@ -261,9 +293,10 @@ public sealed class GameStageClient : MonoBehaviour
         if (actor == null) return;
         ShowCharacter(actor, mine);
         foreach (Collider c in actor.GetComponentsInChildren<Collider>(true)) c.enabled = mine;
+        // OnDisable resets the actor locks. Apply spectator constraints afterwards.
+        actor.enabled = mine;
         actor.InputLocked = !mine;
         actor.Frozen = true;
-        actor.enabled = mine;
         if (RunnerView.Instance != null)
         {
             RunnerView.Instance.Hidden = mine;
@@ -284,7 +317,8 @@ public sealed class GameStageClient : MonoBehaviour
         StageVisualSync.DrawClientHud();
         if (ResultShowing && !NaWaBaSettings.IsOpen) NaWaBaGUI.ResultView(resultTitle, resultLines);
         // My turn, my character: my nickname above it.
-        if (State != Turn.None && actor != null && (!hostMoves || LocalVehicle) && GameClientSession.Instance != null)
+        if (State != Turn.None && actor != null && (!hostMoves || LocalVehicle) && GameClientSession.Instance != null &&
+            !NameTag.HiddenForPilot)
             NameTag.Draw(actor.transform, GameClientSession.Instance.Nickname, NaWaBaUIArt.Gold);
     }
 
@@ -313,6 +347,13 @@ public sealed class GameStageClient : MonoBehaviour
             if (local && !LocalVehicle && followCamera != null) followCamera.SetTarget(actor.transform);
         }
 
+        if (capturePending && Walking && Application.isFocused && !NaWaBaSettings.IsOpen)
+        {
+            capturePending = false;
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
+        }
+
         // Every press counts (the host's rules read jumps like a web guest's).
         if (input != null && input.isActiveAndEnabled && input.ConsumeJump()) jumps++;
         // A press caught from the input events counts even when it was released in the same frame
@@ -328,6 +369,7 @@ public sealed class GameStageClient : MonoBehaviour
             interact = interactNow, journal = journalNow,
             hasBody = local && !LocalVehicle, body = local && !LocalVehicle ? RemoteAvatar.Sample(actor, "runner", "") : null,
             hasBoat = LocalVehicle && Vehicle != null, boat = LocalVehicle ? Vehicle : null,
+            hasVine = local && !LocalVehicle && Vine != null, vine = local && !LocalVehicle ? Vine : null,
             hasCameraYaw = followCamera != null, cameraYaw = followCamera != null ? followCamera.Yaw : 0f,
             character = MyCharacter
         };

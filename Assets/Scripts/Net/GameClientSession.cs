@@ -3,10 +3,7 @@ using UnityEngine.SceneManagement;
 
 // A game player's side of a room (NAWABA_SPEC_GameMultiplayer_v2 step 1, GameMode.MultiplayerClient).
 // Joins with the room code, passes the host's build check, then follows the host's scenes:
-//  - host in the lobby / on the world map / between runs -> this PC waits in the Lobby and walks
-//    around with its own character (decided 2026-12-01; showing each other is step 1e);
-//  - host in a stage -> the same stage scene. Step 1: only the scene and a fixed view - this PC
-//    runs no stage rules, records, saves or web networking (the runner's view comes in step 2).
+// The shared map accepts proposals. Stage rules and saves stay on the host.
 // Leaving: the MainMenu (back button / lobby exit), or the host closing the room.
 [DisallowMultipleComponent]
 public sealed class GameClientSession : MonoBehaviour
@@ -88,12 +85,19 @@ public sealed class GameClientSession : MonoBehaviour
                 if (Current != Step.InRoom) return;
                 OnLoadStage(GameProtocol.Parse<GameLoadStage>(json));
                 break;
+            case GameChart.Type:
+                var chart = GameProtocol.Parse<GameChart>(json);
+                if (chart == null || chart.stageEpoch != Gate.StageEpoch || chart.runId != Gate.RunId) return;
+                if (HostPhase == "map") FindFirstObjectByType<WorldMapController>()?.Receive(chart);
+                else if (HostPhase == "lobby" && chart.index == -1) mapFadeAt = Time.unscaledTime;
+                break;
             case GameRunnerState.Type:
                 if (Current != Step.InRoom || RunnerView.Instance == null) return;
                 GameRunnerState runner = GameProtocol.Parse<GameRunnerState>(json);
                 // Only the current scene load's newest sample (§3.2).
                 if (runner == null || !FromCurrentStage(runner) || !Gate.AcceptState("host", "runner", runner)) return;
-                RunnerView.Instance.Apply(runner.runner);
+                StageChapter.Mirror(runner);
+                RunnerView.Instance.Apply(runner.runner, runner.hostTime);
                 GameStageClient.Instance?.OnRunnerState(runner);
                 break;
             case GameWorldState.Type:
@@ -129,7 +133,10 @@ public sealed class GameClientSession : MonoBehaviour
             case GameLobbyRoster.Type:
                 if (Current != Step.InRoom || LobbyPresence.Instance == null) return;
                 GameLobbyRoster roster = GameProtocol.Parse<GameLobbyRoster>(json);
-                if (roster == null || roster.seq < 0) return;
+                if (roster == null || HostPhase != "lobby" || roster.seq < 0) return;
+                // Earlier hosts sent unnumbered avatar lists without a difficulty.
+                if (roster.seq > 0 && !Gate.AcceptState("host", "lobby", roster)) return;
+                ApplyDifficulty(roster.difficulty);
                 TreasureMask = roster.treasureMask & 31;
                 LobbyPresence.Instance.ApplyRoster(roster.avatars);
                 break;
@@ -212,7 +219,7 @@ public sealed class GameClientSession : MonoBehaviour
 
     private static void ApplyDifficulty(string name)
     {
-        if (string.IsNullOrEmpty(name)) return;
+        if (string.IsNullOrEmpty(name) || (GameSession.Difficulty != null && GameSession.Difficulty.name == name)) return;
         var difficulty = Resources.Load<NaWaBaDifficulty>(NaWaBaDifficulty.ResourceFolder + "/" + name);
         if (difficulty != null) GameSession.SelectDifficulty(difficulty);
     }
@@ -268,29 +275,23 @@ public sealed class GameClientSession : MonoBehaviour
     }
 
     // A small line at the top: where the host is (step 1 has no other game display for players).
+    private float mapFadeAt = -10f;
     private void OnGUI()
     {
-        if (Current != Step.InRoom || SceneManager.GetActiveScene().name == MainMenuScene) return;
+        if (HostPhase == "map" || Current != Step.InRoom || SceneManager.GetActiveScene().name == MainMenuScene) return;
         NaWaBaGUI.Begin();
-        if (HostPhase == "stage")
+        if (HostPhase == "lobby" && Time.unscaledTime - mapFadeAt < 4f)
         {
-            // In a stage the top centre is the stage's own line (time, round ...; multiplayer test
-            // 2026-12-09: this covered it): the room code sits just above the turn panel instead
-            // (GameTurnPanel, bottom right; it says WATCHING / PLAYING itself).
-            if (StageSceneLoader.ResultShowing || NaWaBaSettings.IsOpen ||
-                (GameStageClient.Instance != null && GameStageClient.Instance.ResultShowing)) return;
-            float w = NaWaBaGUI.W, h = NaWaBaGUI.H;
-            var pill = new Rect(w - 300f, h - 150f - 48f, 284f, 40f);
-            NaWaBaGUI.Panel(pill, UITone.Inset);
-            NaWaBaGUI.Label(new Rect(pill.x + 12f, pill.y, pill.width - 24f, pill.height - 4f),
-                $"{Loc.T("ROOM")} {RoomCode}", 17, NaWaBaUIArt.Hint);
+            GUI.depth = -90;
+            NaWaBaGUI.Fill(new Rect(0, 0, NaWaBaGUI.W, NaWaBaGUI.H),
+                new Color(0, 0, 0, Mathf.Clamp01((Time.unscaledTime - mapFadeAt) / .4f)));
             return;
         }
-        string where = HostPhase == "stage" ? Loc.T("WATCHING THE HOST") :
+        // The stage HUD already displays the room code.
+        if (HostPhase == "stage") return;
+        string where =
             HostPhase == "map" ? Loc.T("HOST IS CHOOSING A REGION") : Loc.T("WAITING FOR THE HOST");
-        // Below the host's stage status pill when there is one.
-        float below = HostPhase == "stage" && GameStageClient.Instance != null ? GameStageClient.Instance.RelayedStatusBottom : 0f;
-        NaWaBaGUI.Status($"{Loc.T("ROOM")} {RoomCode} · {where}", below > 0f ? below + 8f : 18f);
+        NaWaBaGUI.Status($"{Loc.T("ROOM")} {RoomCode} · {where}", 18f);
     }
 
     private void OnDestroy()

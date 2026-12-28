@@ -102,7 +102,11 @@ public class NaWaBaDifficulty : ScriptableObject
     [Tooltip("Crossroads to find the right street at.")]
     [SerializeField, Range(2, 10)] private int cityStreetCrossings = 5;
 
-    [Header("도시 2 · 끝없는 엘리베이터")]
+    [Header("도시 2 · 빛나는 바닥")]
+    [Tooltip("How fast the red goes round the LED floor (1 = as built). Walking time to a zone is always kept.")]
+    [SerializeField, Range(0.3f, 2f)] private float cityLedSpeed = 1f;
+
+    [Header("끝없는 엘리베이터 (2026-12-28부터 진행 목록에서 뺌)")]
     [Tooltip("Speed of the sliding file cabinets (1 = as built).")]
     [SerializeField, Range(0.3f, 2f)] private float cityCabinetSpeed = 1f;
     [Tooltip("Seconds a carried power core lasts before it runs out (2026-12-07).")]
@@ -157,6 +161,7 @@ public class NaWaBaDifficulty : ScriptableObject
     public int FalseMirrorPasses => falseMirrorPasses;
     public float FalseMirrorDelay => falseMirrorDelay;
     public int CityStreetCrossings => cityStreetCrossings;
+    public float CityLedSpeed => cityLedSpeed;
     public float CityCabinetSpeed => cityCabinetSpeed;
     public float CityCoreSeconds => cityCoreSeconds;
     public float CityVaultSpeed => cityVaultSpeed;

@@ -12,7 +12,7 @@ using UnityEngine.UI;
 // and ramps over its stairs. The player walks around on it as the chosen character (the camera works as in the
 // stages: click = mouse look, ESC frees the mouse) and does everything by stepping on pads:
 //   · the mirror on the port side changes the character (< / >),
-//   · the three flags on the starboard side pick the difficulty,
+//   · the three flags beside the set-sail pad on the fore deck pick the difficulty,
 //   · the pad at the bow sets sail (same as the START button),
 //   · the pad at the stern gangway goes back to the main menu (same as BACK),
 //   · pedestals along the rails show something from every game (snowball, lamp buttons that
@@ -537,8 +537,8 @@ public static class LobbyShipBuilder
     // ---------- stations ----------
 
     // Positions are in model cm (they spread out with the ship); pads, mirrors and labels keep a
-    // person's size. Main deck: character mirror (port) and difficulty flags (starboard) between
-    // the beam and the bow ramps. Fore deck: set sail. Stern deck: back to the main menu, by the wheel.
+    // person's size. Main deck: character mirror (port) between
+    // the beam and the bow ramps. Fore deck: set sail, difficulty flags beside it. Stern deck: back to the main menu, by the wheel.
     private static Vector3 P(float xCm, float y, float zCm) => new Vector3(xCm * K, y, zCm * K);
 
     private static void BuildStations(Transform t)
@@ -558,20 +558,7 @@ public static class LobbyShipBuilder
         Label(s, "<", prev + Vector3.up * 1.2f, -90f, 5f, Color.white, false);
         Label(s, ">", next + Vector3.up * 1.2f, -90f, 5f, Color.white, false);
 
-        // Difficulty flags (starboard side), 2.1 m apart.
-        string[] levels = { "Easy", "Normal", "Hard" };
-        string[] keys = { "EASY", "NORMAL", "HARD" };
-        Color[] colours = { new Color(0.35f, 0.8f, 0.4f), new Color(1f, 0.78f, 0.25f), new Color(0.92f, 0.32f, 0.3f) };
-        Vector3 flags = P(150f, 0f, -75f);
-        Label(s, "DIFFICULTY", flags + new Vector3(-0.2f, 4.1f, 0f), 90f, 3f, NaWaBaUIArt.Gold);
-        for (int i = 0; i < 3; i++)
-        {
-            Vector3 at = flags + new Vector3(-1.3f, 0f, (i - 1) * 2.1f);
-            Pad(s, $"Difficulty {levels[i]}", at, 0.75f, colours[i], LobbyStation.Kind.Difficulty, levels[i]);
-            ForestBuildKit.Box("Flag Pole", s, at + new Vector3(1.3f, 1.3f, 0f), new Vector3(0.12f, 2.6f, 0.12f), m.dark, false);
-            ForestBuildKit.Box("Flag Cloth", s, at + new Vector3(1.3f, 2.25f, 0.5f), new Vector3(0.05f, 0.7f, 0.9f), Paint(colours[i], levels[i]), false);
-            Label(s, keys[i], at + Vector3.up * 1.2f, 90f, 2.8f, Color.white);
-        }
+        BuildDifficulty(s);
 
         // Set sail on the fore deck, back to the main menu on the stern deck.
         Pad(s, "Set Sail", P(0f, ForeY, 280f), 1.3f, new Color(0.35f, 0.85f, 0.45f), LobbyStation.Kind.Start, "");
@@ -592,6 +579,59 @@ public static class LobbyShipBuilder
         Label(s, "STEP ON THE PADS", P(0f, 5.0f, 150f), 0f, 2.6f, NaWaBaUIArt.Gold, true, true, 12f);
         Label(s, "CLICK: MOUSE LOOK · WASD: WALK · SPACE: JUMP · ESC: FREE THE MOUSE", P(0f, 4.3f, 150f), 0f, 1.7f,
             Color.white, true, true, 12f);
+    }
+
+    // Difficulty flags on the fore deck, in a row 3.6 m in front of the set-sail pad (stern side),
+    // centred (2026-12-21, user request: pick the difficulty right before setting off). Not beside
+    // it: the Vault / ??? exhibits stand at x +-6.8 m there, leaving no room for three pads.
+    // Easy · Normal · Hard read left to right walking towards the bow; the poles stand on the bow
+    // side of the pads. The deck there (z 235 cm) is free from x -11.8 to +10.2 m (LobbyShipDeck).
+    private static readonly string[] DifficultyLevels = { "Easy", "Normal", "Hard" };
+    private static readonly string[] DifficultyKeys = { "EASY", "NORMAL", "HARD" };
+    private static readonly string[] DifficultyObjects =
+        { "Difficulty Easy", "Difficulty Normal", "Difficulty Hard", "Flag Pole", "Flag Cloth",
+          "Label DIFFICULTY", "Label EASY", "Label NORMAL", "Label HARD" };
+
+    private static void BuildDifficulty(Transform s)
+    {
+        Color[] colours = { new Color(0.35f, 0.8f, 0.4f), new Color(1f, 0.78f, 0.25f), new Color(0.92f, 0.32f, 0.3f) };
+        Vector3 sail = P(0f, ForeY, 280f);
+        Label(s, "DIFFICULTY", sail + new Vector3(0f, 3.7f, -2.5f), 0f, 3f, NaWaBaUIArt.Gold);
+        for (int i = 0; i < 3; i++)
+        {
+            Vector3 at = sail + new Vector3((i - 1) * 2.1f, 0f, -3.6f);
+            Pad(s, $"Difficulty {DifficultyLevels[i]}", at, 0.75f, colours[i], LobbyStation.Kind.Difficulty, DifficultyLevels[i]);
+            ForestBuildKit.Box("Flag Pole", s, at + new Vector3(0f, 1.3f, 1.1f), new Vector3(0.12f, 2.6f, 0.12f), m.dark, false);
+            ForestBuildKit.Box("Flag Cloth", s, at + new Vector3(-0.5f, 2.25f, 1.1f), new Vector3(0.9f, 0.7f, 0.05f), Paint(colours[i], DifficultyLevels[i]), false);
+            Label(s, DifficultyKeys[i], at + Vector3.up * 1.2f, 0f, 2.8f, Color.white);
+        }
+    }
+
+    // Moves only the difficulty flags of the built lobby next to the set-sail pad, without rebuilding
+    // the ship (everything else, including what was moved by hand, stays).
+    [MenuItem("NaWaBa/로비 난이도 발판을 출발 옆으로 (Lobby)")]
+    private static void MoveDifficultyToStart()
+    {
+        if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+        Scene lobby = EditorSceneManager.OpenScene(LobbyScene, OpenSceneMode.Single);
+        GameObject ship = ForestBuildKit.FindRoot(lobby, ShipName);
+        Transform stations = ship != null ? ship.transform.Find("Stations") : null;
+        if (stations == null)
+        {
+            EditorUtility.DisplayDialog("NaWaBa 로비", "로비에 하늘 배(Stations)가 없습니다. 먼저 '로비 하늘 배 만들기'를 실행하세요.", "확인");
+            return;
+        }
+        ForestBuildKit.UndoName = "Move Lobby Difficulty";
+        ForestBuildKit.ClearCaches();
+        LoadMats();
+        var old = new List<GameObject>();
+        foreach (Transform child in stations)
+            if (System.Array.IndexOf(DifficultyObjects, child.name) >= 0) old.Add(child.gameObject);
+        foreach (GameObject go in old) Undo.DestroyObjectImmediate(go);
+        BuildDifficulty(stations);
+        EditorSceneManager.MarkSceneDirty(lobby);
+        EditorSceneManager.SaveScene(lobby);
+        EditorUtility.DisplayDialog("NaWaBa 로비", $"난이도 발판을 출발 발판 바로 앞으로 옮겼습니다(예전 것 {old.Count}개 삭제).", "확인");
     }
 
     // Made by the menu "NaWaBa/UI 디자인·언어 적용" (same Korean font as the world text).

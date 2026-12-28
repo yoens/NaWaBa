@@ -21,13 +21,33 @@ public sealed class RemoteAvatar
     private float targetYaw;
     private readonly float followRate;
 
+    // Carried on between samples (2026-12-18, guest play: the camera on the drawn runner shook as
+    // it glided from one ~30 Hz step to the next): the speed measured on the sender's clock moves
+    // the target on until the next sample, at most MaxAhead.
+    private const float MaxAhead = 0.1f;
+    private Vector3 velocity;
+    private float sampleHostTime = -1f;
+
     public RemoteAvatar(float followRate = 14f) { this.followRate = followRate; }
 
-    public void Apply(GameAvatar sample, float now)
+    // hostTime: the sender's clock when the sample was taken (0 = unknown: no carrying on).
+    public void Apply(GameAvatar sample, float now, float hostTime = 0f)
     {
         if (sample == null) return;
-        if (Root == null || character != (sample.character ?? "")) Build(sample);
-        target = sample.Position;
+        bool rebuilt = Root == null || character != (sample.character ?? "");
+        if (rebuilt) Build(sample);
+        Vector3 position = sample.Position;
+        float dt = hostTime - sampleHostTime;
+        if (rebuilt || hostTime <= 0f || sampleHostTime <= 0f || dt <= 0.005f || dt > 0.5f ||
+            Vector3.Distance(position, target) > 6f)
+            velocity = Vector3.zero;
+        else
+        {
+            Vector3 measured = (position - target) / dt;
+            velocity = measured.sqrMagnitude > 40f * 40f ? Vector3.zero : Vector3.Lerp(velocity, measured, 0.75f);
+        }
+        sampleHostTime = hostTime;
+        target = position;
         targetYaw = sample.rotY;
         Nickname = sample.nickname ?? "";
         Last = sample;
@@ -39,8 +59,9 @@ public sealed class RemoteAvatar
         if (Root == null) return;
         float k = 1f - Mathf.Exp(-followRate * dt);
         Transform t = Root.transform;
+        Vector3 ahead = target + velocity * Mathf.Clamp(Time.unscaledTime - SeenAt, 0f, MaxAhead);
         // A respawn / teleport jumps; normal movement glides.
-        Vector3 position = Vector3.Distance(t.position, target) > 6f ? target : Vector3.Lerp(t.position, target, k);
+        Vector3 position = Vector3.Distance(t.position, ahead) > 6f ? ahead : Vector3.Lerp(t.position, ahead, k);
         Quaternion rotation = Quaternion.Slerp(t.rotation, Quaternion.Euler(0f, targetYaw, 0f), k);
         t.SetPositionAndRotation(position, rotation);
         if (driver != null && Last != null) driver.Drive(Last.speed, Last.grounded, Last.vy);

@@ -49,7 +49,7 @@ public class CityStreetsStageController : ForestStageBase
     protected override string StageTitle => "도시 1 · 반복되는 거리";
     protected override string ChapterSubtitle => "밤의 교차로";
     protected override string ChapterStory => "어느 골목으로 가도 다시 같은 교차로. 사람들만 바쁘게 오간다.";
-    protected override string ContinueCaption => "드디어 빌딩 앞 — 로비의 엘리베이터가 기다린다";
+    protected override string ContinueCaption => "드디어 빌딩 앞 — 유리문 안쪽에 엘리베이터가 열려 있다";
     protected override string RegionClearText => "도시의 보물을 찾았다! 지역 클리어";
     protected override string Hint => "";   // 2026-12-07 user: no explanation for this game
 

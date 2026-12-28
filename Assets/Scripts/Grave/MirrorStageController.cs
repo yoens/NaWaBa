@@ -253,7 +253,7 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
             SetStatus(handoff.Label);
             return;
         }
-        if (!IntroPlaying && !Done) RunRecord.AddControlTime(gateway, dt);
+        if (state == State.Playing) RunRecord.AddControlTime(gateway, dt);
         if (messageLeft > 0f) messageLeft -= dt;
 
         switch (state)
@@ -490,7 +490,6 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
             NaWaBaGUI.Status(statusLabel);
         if (state == State.Playing && !handoff.Paused)
             NaWaBaGUI.Hint("WALK INTO A MIRROR: PUSH  ·  JUMP NEXT TO IT: TURN  ·  JUMP ON THE BLUE PLATE: RESET", HintY());
-        if (state == State.Playing && !handoff.Paused) DrawTargetMarker();
         if (state != State.Finished || resultLines == null) return;
 
         switch (NaWaBaGUI.Result("REGION CLEAR!", RunRecord.DisplayLines()))
@@ -529,46 +528,6 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
         hintY = (Screen.height - Mathf.Max(16f, top + 10f)) / NaWaBaGUI.Scale - 44f;
         return hintY;
     }
-
-    // Game players' PCs (this controller is off there): the host says when the marker shows.
-    public bool TargetMarkerShown => initialized && state == State.Playing && !handoff.Paused;
-    public bool ClientTargetMarker { get; set; }
-
-    public void DrawClientTargetMarker()
-    {
-        if (initialized && ClientTargetMarker) DrawTargetMarker();
-    }
-
-    // Screen marker over the crystal of the room being played (kept on the screen edge when the
-    // crystal is off screen), so the goal is clear in the video too.
-    private void DrawTargetMarker()
-    {
-        MirrorTarget goal = null;
-        for (int i = 0; i < PlayedRooms && goal == null; i++)
-            if (rooms[i] != null && !rooms[i].Solved) goal = rooms[i].Target;
-        Camera view = followCamera != null ? followCamera.GetComponent<Camera>() : null;
-        if (view == null) view = Camera.main;
-        if (goal == null || view == null) return;
-
-        Vector3 p = view.WorldToScreenPoint(goal.transform.position + Vector3.up * 2.3f);
-        bool behind = p.z < 0f;
-        float w = NaWaBaGUI.W, h = NaWaBaGUI.H;
-        Vector2 at = NaWaBaGUI.FromScreen(p);
-        if (behind) at = new Vector2(w - at.x, h - at.y);
-        const float margin = 60f;
-        bool clamped = behind || at.x < margin || at.x > w - margin || at.y < margin || at.y > h - margin;
-        at.x = Mathf.Clamp(at.x, margin, w - margin);
-        at.y = Mathf.Clamp(at.y, margin + 40f, h - margin - 30f);
-
-        float pulse = 0.5f + 0.5f * Mathf.Sin(Time.time * 5f);
-        var color = new Color(0.45f, 0.95f, 1f, 0.7f + 0.3f * pulse);
-        string arrow = !clamped ? "V" : at.x <= margin ? "<" : at.x >= w - margin ? ">" : at.y <= margin + 40f ? "^" : "V";
-        var tag = new Rect(at.x - 76f, at.y - 50f - pulse * 6f, 152f, 34f);
-        NaWaBaGUI.Panel(tag, UITone.Panel);
-        NaWaBaGUI.Label(new Rect(tag.x, tag.y, tag.width, tag.height - 5f), Loc.T("LIGHT HERE"), 17, color);
-        NaWaBaGUI.Label(new Rect(at.x - 80f, at.y - 16f - pulse * 6f, 160f, 30f), arrow, 24, color);
-    }
-
 
     private T FindInScene<T>() where T : Component
     {

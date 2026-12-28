@@ -38,6 +38,16 @@ public class VineRope : MonoBehaviour
     private float remoteAngle, remoteHold;
     public float RemoteAngle => remote ? remoteAngle : Angle;
     public float RemoteHold => remote ? remoteHold : HoldAlong;
+    // A game player's PC that swings on the vines itself during its turn (VineRunnerDriver): the
+    // host's rope state is not shown meanwhile (it would pull the local swing back by the delay).
+    public static bool LocalDriven { get; set; }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics() => LocalDriven = false;
+
+    // The host stops showing the runner PC's swing and swings this vine itself again.
+    public void StopRemote() => remote = false;
+
     public void ShowRemote(float angle, float holdAlong)
     {
         if (!remote) { Angle = angle; HoldAlong = holdAlong; }
@@ -91,7 +101,7 @@ public class VineRope : MonoBehaviour
     {
         if (!Held && !Frozen)
             Angle = Mathf.Sin(Time.time * 1.3f + phase) * idleSway * Mathf.Deg2Rad;
-        else if (Held && remote)
+        else if (Held && remote && !LocalDriven)
         {
             float k = 1f - Mathf.Exp(-18f * Time.deltaTime);
             Angle = Mathf.Lerp(Angle, remoteAngle, k);

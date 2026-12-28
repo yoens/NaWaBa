@@ -288,7 +288,7 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
             SetStatus(handoff.Label);
             return;
         }
-        if (!done) RunRecord.AddControlTime(gateway, dt);
+        if (state == State.Running) RunRecord.AddControlTime(gateway, dt);
         if (shake > 0f) shake = Mathf.Max(0f, shake - dt * 2.5f);
 
         switch (state)

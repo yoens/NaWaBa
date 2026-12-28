@@ -100,7 +100,6 @@ public class SnowSlope : MonoBehaviour
         public Transform transform;
         public Rigidbody body;
         public SceneSound roll;
-        public bool passed;
         public float radius, travelled, spin, x;
         public int id;
     }
@@ -132,14 +131,17 @@ public class SnowSlope : MonoBehaviour
         {
             seen.Add(state.id);
             Ball ball = balls.Find(b => b.id == state.id && b.transform != null);
-            if (ball == null)
+            bool spawned = ball == null;
+            if (spawned)
             {
                 ball = CreateBall(state.x, state.radius);
                 ball.id = state.id;
             }
             ball.x = state.x;
             ball.travelled = state.travelled + snowballSpeed * Mathf.Max(0f, lead);
-            Place(ball, Time.deltaTime);
+            // A new trigger must never sweep from the origin through the start pad.
+            Place(ball, spawned ? 0f : Time.deltaTime);
+            if (spawned) ball.transform.position = ball.body.position;
         }
         for (int i = balls.Count - 1; i >= 0; i--)
         {
@@ -461,22 +463,17 @@ public class SnowSlope : MonoBehaviour
 
     private void Place(Ball ball, float dt)
     {
+        // Prediction can outlive the host's last sample while a removal is in flight.
+        if (RemoteBalls) ball.travelled = Mathf.Min(ball.travelled, SlopeLength + ball.radius);
         float r = CurrentRadius(ball);
         ball.transform.localScale = Vector3.one * (r * 2f);
         Vector3 top = Origin + new Vector3(ball.x, Rise, SummitZ);
         Vector3 position = ball.travelled < 0f
             ? top + new Vector3(0f, r, -ball.travelled)          // rolling across the summit
             : top + down * ball.travelled + normal * r;          // rolling down the slope
+        // Rolling only: the pass-by burst was removed (2026-12-21, user request).
         if (dt > 0f && (Running || RemoteBalls))
-        {
             SceneSound.Sustain(ref ball.roll, ball.transform, "Snowball_Roll_Loop", .35f);
-            if (!ball.passed && Target != null && ball.body.position.z >= Target.position.z && position.z < Target.position.z)
-            {
-                ball.passed = true;
-                if (Mathf.Abs(Target.position.x - position.x) <= 6f)
-                    NaWaBaAudio.Cue("Snowball_PassBy", position);
-            }
-        }
         ball.spin += snowballSpeed / Mathf.Max(0.1f, r) * Mathf.Rad2Deg * dt;
         Quaternion rotation = Quaternion.AngleAxis(-ball.spin, Vector3.right);
         if (dt > 0f) { ball.body.MovePosition(position); ball.body.MoveRotation(rotation); }

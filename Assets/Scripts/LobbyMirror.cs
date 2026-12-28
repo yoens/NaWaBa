@@ -47,6 +47,12 @@ public sealed class LobbyMirror : MonoBehaviour
 
     private void Start()
     {
+        // A null graphics device cannot render the reflection target.
+        if (SystemInfo.graphicsDeviceType == UnityEngine.Rendering.GraphicsDeviceType.Null)
+        {
+            enabled = false;
+            return;
+        }
         glass = transform.Find("Glass");
         if (glass == null) { enabled = false; return; }
 

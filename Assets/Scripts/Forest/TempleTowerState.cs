@@ -33,13 +33,17 @@ public sealed class TempleTowerState : IStageStatePart
     public event Action<int,int,int> Changed;
 
     // Light chamber grid: x east, y north, cells -2..2. The beam falls in at Source heading north.
+    // The room is solved when the beam crosses every mirror tile (turned by the mirror, or straight
+    // over a lowered one) and then reaches the eagle (2026-12-18 user: reaching the eagle alone
+    // used to count). Mirror 6 sits at (0,1) (was (-1,1)): with these cells each eagle spot has
+    // exactly one such setting (checked over all 729).
     public static readonly Vector2Int Source = new Vector2Int(0,-3);
     public static readonly Vector2Int[] MirrorCells = {
         new Vector2Int(0,0), new Vector2Int(2,-2), new Vector2Int(1,0),
-        new Vector2Int(2,1), new Vector2Int(1,-2), new Vector2Int(-1,1) };
-    // Where the eagle may stand (each reachable only through several mirrors).
+        new Vector2Int(2,1), new Vector2Int(1,-2), new Vector2Int(0,1) };
+    // Where the eagle may stand: north, west, east, north-east of north.
     public static readonly Vector2Int[] EagleCells = {
-        new Vector2Int(2,3), new Vector2Int(3,1), new Vector2Int(-3,1), new Vector2Int(-1,3) };
+        new Vector2Int(0,3), new Vector2Int(-3,1), new Vector2Int(3,0), new Vector2Int(1,3) };
     public const int MirrorSlash = 0, MirrorBackslash = 1, MirrorDown = 2;
 
     public Vector2Int Eagle => EagleCells[eagle];
@@ -52,7 +56,7 @@ public sealed class TempleTowerState : IStageStatePart
         for (int i = 0; i < 4; i++) s.statues[i] = (s.facing[i] + rng.Next(1,4)) % 4;
         // A start that already lights the eagle would skip the room: keep drawing.
         do { for (int i = 0; i < 6; i++) s.mirrors[i] = rng.Next(3); }
-        while (s.Trace(null) == s.Eagle);
+        while (s.LightDone());
         for (int i = 0; i < 3; i++) s.dials[i] = (s.code[i] + 1) % 4;
         return s;
     }
@@ -117,7 +121,30 @@ public sealed class TempleTowerState : IStageStatePart
         return Source;
     }
 
-    // The first (in counting order) mirror setting that lights the eagle cell.
+    // Solved: the beam crossed every mirror tile and then reached the eagle.
+    public bool LightDone() => LightDone(mirrors, Eagle);
+    public static bool LightDone(int[] states, Vector2Int eagleCell)
+    {
+        var path = new List<Vector2Int>();
+        return Trace(states, path) == eagleCell && TilesOnPath(path) == MirrorCells.Length;
+    }
+
+    // How many mirror tiles the beam crosses now.
+    public int MirrorTilesLit()
+    {
+        var path = new List<Vector2Int>();
+        Trace(path);
+        return TilesOnPath(path);
+    }
+
+    private static int TilesOnPath(List<Vector2Int> path)
+    {
+        int n = 0;
+        foreach (Vector2Int c in MirrorCells) if (path.Contains(c)) n++;
+        return n;
+    }
+
+    // The first (in counting order) mirror setting that solves the room for the eagle cell.
     private static int[] SolveLight(int target)
     {
         var states = new int[MirrorCells.Length];
@@ -125,7 +152,7 @@ public sealed class TempleTowerState : IStageStatePart
         {
             int v = n;
             for (int i = 0; i < states.Length; i++) { states[i] = v % 3; v /= 3; }
-            if (Trace(states, null) == EagleCells[target]) return (int[])states.Clone();
+            if (LightDone(states, EagleCells[target])) return (int[])states.Clone();
         }
         return states;
     }
@@ -211,7 +238,7 @@ public sealed class TempleTowerState : IStageStatePart
         int lit = 0;
         for (int i = 0; i < MirrorCells.Length; i++) if (path.Contains(MirrorCells[i]) && mirrors[i] != MirrorDown) lit++;
         Progress(3, lit);
-        if (exit == Eagle) Solve(2);
+        if (exit == Eagle && TilesOnPath(path) == MirrorCells.Length) Solve(2);
     }
 
     private void Progress(int room, int value)

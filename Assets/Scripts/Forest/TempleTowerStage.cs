@@ -24,7 +24,7 @@ public sealed class TempleTowerStage : ForestStageBase
     protected override bool HoldActor => Riding || treasureLeft > 0;
     private int activeRoom;
     protected override string StageId => "jungle_temple_tower";
-    protected override string StageTitle => "전망탑 신전";
+    protected override string StageTitle => "숲 4 · 전망탑 신전";
     protected override string ChapterSubtitle => "지붕 위에 그려진 길";
     protected override string ChapterStory => treasure != null ? "석문을 지난 물줄기가 두 화로 사이로 흐른다. 그 너머에 전망탑이 서 있다." : "덩굴 너머로 낡은 전망탑이 네 지붕을 내려다본다.";
     protected override string ContinueCaption => "";
@@ -285,8 +285,11 @@ public sealed class TempleTowerStage : ForestStageBase
             {
                 string shape = s.mirrors[n] == TempleTowerState.MirrorSlash ? "/" : s.mirrors[n] == TempleTowerState.MirrorBackslash ? "\\" : Loc.T("내림");
                 Vector2Int exit = s.Trace(null);
-                return exit == s.Eagle ? Loc.F("MIRROR {0}: {1} · LIGHT REACHES THE EAGLE",n + 1,shape)
-                    : Loc.F("MIRROR {0}: {1} · LIGHT ENDS AT THE {2} WALL",n + 1,shape,TempleTowerView.WallName(TempleTowerView.ExitWall(exit)));
+                if (s.LightDone()) return Loc.F("MIRROR {0}: {1} · LIGHT REACHES THE EAGLE",n + 1,shape);
+                int tiles = s.MirrorTilesLit();
+                return exit == s.Eagle ? Loc.F("MIRROR {0}: {1} · LIGHT REACHES THE EAGLE · MIRROR TILES {2}/6",n + 1,shape,tiles)
+                    : Loc.F("MIRROR {0}: {1} · LIGHT ENDS AT THE {2} WALL · MIRROR TILES {3}/6",n + 1,shape,
+                        TempleTowerView.WallName(TempleTowerView.ExitWall(exit)),tiles);
             }
             case TempleDevice.Tablet: return Loc.F("STONE TAKEN: {0}",TempleTowerView.StoneName(n));
             case TempleDevice.Socket:

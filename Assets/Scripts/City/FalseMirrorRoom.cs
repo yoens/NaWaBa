@@ -250,8 +250,10 @@ public class FalseMirrorRoom : MonoBehaviour
         {
             Reflection r = reflections[i];
             if (r == null) continue;
-            if (r.puppet != null && r.puppet.gameObject.activeSelf != (visible && history.Count > 0))
-                r.puppet.gameObject.SetActive(visible && history.Count > 0);
+            // Through the glass (passing): the reflection would step out into the room.
+            bool shown = visible && history.Count > 0 &&
+                         Vector3.Dot(history[history.Count - 1].position, WallNormal(i)) < halfSize;
+            if (r.puppet != null && r.puppet.gameObject.activeSelf != shown) r.puppet.gameObject.SetActive(shown);
             if (visible && history.Count > 0) Drive(r, i);
             for (int k = 0; k < trapdoors.Length; k++)
             {
@@ -285,7 +287,18 @@ public class FalseMirrorRoom : MonoBehaviour
         {
             Reflection r = reflections[i];
             if (r == null) continue;
+            // Copied in its rest pose: a clone keeps the pose it was made in for every bone the idle and
+            // jump clips do not move, and one made mid-stride stood with its limbs bent.
+            Transform[] bones = source.GetComponentsInChildren<Transform>(true);
+            var posed = new (Vector3 at, Quaternion turn, Vector3 size)[bones.Length];
+            for (int b = 0; b < bones.Length; b++) posed[b] = (bones[b].localPosition, bones[b].localRotation, bones[b].localScale);
+            source.WriteDefaultValues();
             GameObject clone = Instantiate(source.gameObject, r.parent, false);
+            for (int b = 0; b < bones.Length; b++)
+            {
+                bones[b].SetLocalPositionAndRotation(posed[b].at, posed[b].turn);
+                bones[b].localScale = posed[b].size;
+            }
             clone.name = "Reflected Character";
             foreach (Collider c in clone.GetComponentsInChildren<Collider>(true)) Destroy(c);
             foreach (Renderer part in clone.GetComponentsInChildren<Renderer>(true)) part.enabled = true;
@@ -296,6 +309,7 @@ public class FalseMirrorRoom : MonoBehaviour
             if (r.animator != null)
             {
                 r.animator.applyRootMotion = false;
+                r.animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;   // right at once when it comes into view
                 r.animator.speed = 0f;   // posed by hand every frame (Drive)
             }
             r.mark = BuildMark(r.puppet);
@@ -435,6 +449,10 @@ public class FalseMirrorRoom : MonoBehaviour
             g.GetPropertyBlock(block);
             block.SetColor("_BaseColor", c);
             block.SetColor("_Color", c);
+            // The shared glass is polished metal: it showed the sky over the reflection, which
+            // looked like a ghost and hid the differences. Here the pane is only a faint tint.
+            block.SetFloat("_Metallic", 0f);
+            block.SetFloat("_Smoothness", 0.2f);
             g.SetPropertyBlock(block);
         }
     }

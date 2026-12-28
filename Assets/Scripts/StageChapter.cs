@@ -6,6 +6,7 @@ using UnityEngine.SceneManagement;
 // the next game fades in from black with a chapter card (title, subtitle, one story line).
 // Drawn with IMGUI on top of everything, so it is in the host's video too.
 // Lives across scene loads (created on first use). Nothing here changes game rules.
+[DefaultExecutionOrder(9000)]
 public class StageChapter : MonoBehaviour
 {
     private const float FadeOutTime = 0.8f;
@@ -25,6 +26,68 @@ public class StageChapter : MonoBehaviour
     private float fadeInStart = -100f;
     private string cardTitle = "", cardSubtitle = "", cardStory = "";
     private float cardStart = -100f;
+
+    private GameRunnerState remote;
+    private float received;
+    private Camera shotCamera;
+    private float savedFov;
+
+    public static void Capture(GameRunnerState state)
+    {
+        var c = instance;
+        if (c != null)
+        {
+            state.fade = c.alpha;
+            state.caption = c.caption;
+            state.captionAge = Now - c.captionStart;
+            state.cardAge = Now - c.cardStart;
+            if (state.cardAge < CardTime && c.cardStart > 0f)
+            {
+                state.card = c.cardTitle;
+                state.subtitle = c.cardSubtitle;
+                state.story = c.cardStory;
+            }
+        }
+        var cam = Camera.main;
+        if (cam == null || !(cam.TryGetComponent<StageIntroCamera>(out var intro) && intro.IsPlaying ||
+            c != null && c.leaving)) return;
+        state.shot = true;
+        state.eye = cam.transform.position;
+        state.rotation = cam.transform.rotation;
+        state.fov = cam.fieldOfView;
+    }
+
+    public static void Mirror(GameRunnerState state)
+    {
+        var c = Instance;
+        c.remote = state;
+        c.received = Now;
+        c.alpha = state.fade;
+        c.caption = state.caption;
+        c.captionStart = Now - state.captionAge;
+        c.cardTitle = state.card;
+        c.cardSubtitle = state.subtitle;
+        c.cardStory = state.story;
+        c.cardStart = Now - state.cardAge;
+    }
+
+    private void LateUpdate()
+    {
+        if (remote == null || !remote.shot || Now - received > 0.5f)
+        {
+            if (shotCamera != null) shotCamera.fieldOfView = savedFov;
+            shotCamera = null;
+            return;
+        }
+        if (shotCamera == null)
+        {
+            shotCamera = Camera.main;
+            if (shotCamera == null) return;
+            savedFov = shotCamera.fieldOfView;
+        }
+        shotCamera.transform.SetPositionAndRotation(remote.eye, remote.rotation);
+        shotCamera.fieldOfView = remote.fov;
+    }
 
     private static float Now => Time.unscaledTime;
 
@@ -100,6 +163,12 @@ public class StageChapter : MonoBehaviour
     private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
     {
         if (mode != LoadSceneMode.Single) return;
+        if (remote != null)
+        {
+            remote = null;
+            cardTitle = "";
+            alpha = 0f;
+        }
         leaving = false;
         caption = "";
         // A stage that called Arrive in OnEnable has set the hold already.
@@ -112,6 +181,13 @@ public class StageChapter : MonoBehaviour
 
     private void Update()
     {
+        if (remote != null)
+        {
+            if (Now - received < 1f) return;
+            remote = null;
+            caption = "";
+            alpha = 0f;
+        }
         if (leaving)
         {
             float k = (Now - (leaveAt - FadeOutTime)) / FadeOutTime;

@@ -20,6 +20,36 @@ public class SpaceCraftRide : MonoBehaviour
     public static bool Docking { get; set; }
     public static float DockRoll { get; set; }   // degrees round the lane (+ = anticlockwise seen from behind)
 
+    // Game players' PCs (2026-12-18, guest play: the docking view shook): the host's roll arrives
+    // ~20 times a second in steps (SpaceDebrisVisualSync); DockRoll turns to it smoothly here, carried
+    // on by its measured rate between steps.
+    private static bool remoteRoll, wasDocking;
+    private static float remoteRollValue, remoteRollRate, remoteRollAt;
+    private static int rolledFrame = -1;
+
+    public static void ShowRemoteRoll(float degrees)
+    {
+        float now = Time.unscaledTime, dt = now - remoteRollAt;
+        remoteRollRate = remoteRoll && dt > 0.01f && dt < 0.5f
+            ? Mathf.Lerp(remoteRollRate, Mathf.Clamp(Mathf.DeltaAngle(remoteRollValue, degrees) / dt, -180f, 180f), 0.5f)
+            : 0f;
+        if (!remoteRoll) DockRoll = degrees;
+        remoteRoll = true;
+        remoteRollValue = degrees;
+        remoteRollAt = now;
+    }
+
+    private static void EaseRemoteRoll()
+    {
+        if (!remoteRoll || rolledFrame == Time.frameCount) return;
+        rolledFrame = Time.frameCount;
+        if (Docking && !wasDocking) DockRoll = remoteRollValue;   // docking began: from where the host is
+        wasDocking = Docking;
+        float target = remoteRollValue + remoteRollRate * Mathf.Clamp(Time.unscaledTime - remoteRollAt, 0f, 0.1f);
+        float k = 1f - Mathf.Exp(-14f * Time.deltaTime);
+        DockRoll = Mathf.Repeat(DockRoll + Mathf.DeltaAngle(DockRoll, target) * k, 360f);
+    }
+
     private Vector3 last;
     private float roll, pitchTilt, glow;
     private bool started;
@@ -33,6 +63,9 @@ public class SpaceCraftRide : MonoBehaviour
     {
         Docking = false;
         DockRoll = 0f;
+        remoteRoll = wasDocking = false;
+        remoteRollRate = 0f;
+        rolledFrame = -1;
     }
 
     public void Configure(float seat, Transform engineFlame)
@@ -58,6 +91,7 @@ public class SpaceCraftRide : MonoBehaviour
 
     internal void Follow()
     {
+        EaseRemoteRoll();
         Transform who = ShownCharacter.Current;
         if (who == null) return;
         Vector3 at = who.position;

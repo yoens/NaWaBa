@@ -242,7 +242,7 @@ public class KeepStageController : MonoBehaviour, IStageFlow, ITrapStage
             SetStatus(handoff.Label);
             return;
         }
-        if (running) RunRecord.AddControlTime(gateway, dt);
+        if (running && state == State.Playing) RunRecord.AddControlTime(gateway, dt);
         if (safeLeft > 0f) safeLeft -= dt;
         if (running && (state == State.Playing || state == State.Hit))
         {

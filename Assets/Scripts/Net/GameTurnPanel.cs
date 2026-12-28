@@ -90,7 +90,9 @@ public sealed class GameTurnPanel : MonoBehaviour
             case "round_cleared": case "run_complete": return Loc.T("CLEAR! · WATCHING");
             case "host_removed": return Loc.T("THE HOST REMOVED THE REQUEST");
             case "": case null: return "";
-            default: return Loc.T("TURN ENDED") + " (" + reason + ")";
+            default:
+                Debug.Log("[NaWaBa Game] turn ended: " + reason);
+                return Loc.T("TURN ENDED");
         }
     }
 
@@ -157,9 +159,8 @@ public sealed class GameTurnPanel : MonoBehaviour
         }
 
         if (!InStage) return;
-        // My own turn: bottom right.
-        var panel = new Rect(w - 300f, h - 150f, 284f, 136f);
-        NaWaBaGUI.Panel(panel);
+        // Reserve the bottom strip for the action, leaving the stage hint unobstructed.
+        var action = new Rect(w - 144f, h - 46f, 132f, 38f);
         string state;
         string button = null;
         UITone tone = UITone.Primary;
@@ -188,8 +189,20 @@ public sealed class GameTurnPanel : MonoBehaviour
                 break;
         }
         if (mine != Mine.Idle && now < messageUntil && message.Length > 0 && mine != Mine.Granted) state = message;
-        NaWaBaGUI.Label(new Rect(panel.x + 12f, panel.y + 10f, panel.width - 24f, 56f), state, 18, NaWaBaUIArt.Text);
-        if (button != null && NaWaBaGUI.Button(new Rect(panel.x + 12f, panel.y + 74f, panel.width - 24f, 50f), button, tone, 18))
+        if (mine == Mine.Waiting || mine == Mine.Asking || mine == Mine.Granted ||
+            (now < messageUntil && message.Length > 0))
+        {
+            var notice = new Rect(w - 292f, 48f, 280f, 48f);
+            NaWaBaGUI.Panel(notice);
+            NaWaBaGUI.Label(notice, state, 16, NaWaBaUIArt.Text);
+        }
+        if (mine == Mine.Playing && GameStageClient.Instance != null && GameStageClient.Instance.NeedsPointer)
+        {
+            var hint = new Rect(12f, h - 46f, Mathf.Min(240f, w * .36f), 38f);
+            NaWaBaGUI.Panel(hint);
+            NaWaBaGUI.Label(hint, Loc.Korean ? "화면 클릭: 조작 시작" : "Click: take control", 15, NaWaBaUIArt.Hint);
+        }
+        if (button != null && NaWaBaGUI.Button(action, button, tone, 16))
         {
             if (mine == Mine.Idle) Request();
             else if (mine == Mine.Waiting || mine == Mine.Asking) { mine = Mine.Idle; Act("cancel"); }

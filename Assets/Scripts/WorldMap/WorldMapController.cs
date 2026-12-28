@@ -2,12 +2,7 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
-// World map (scene "WorldMap"): a small diorama of the regions. Single and multi player both
-// come here from the lobby. The host picks an unlocked region (mouse click or arrows + Enter)
-// and the run starts at that region's first stage. After a region's result screen the map
-// opens again and plays the unlock of the next region once.
-// Multiplayer: only the host chooses; web participants see the "map" status. Remote approval
-// is blocked here (no stage, no video sender); the request list stays for the next stage.
+// Everyone can chart a route. Only the host starts it or changes saved data.
 public class WorldMapController : MonoBehaviour
 {
     [SerializeField] private Camera mapCamera;
@@ -33,7 +28,47 @@ public class WorldMapController : MonoBehaviour
     private readonly List<WorldMapRegion> regions = new List<WorldMapRegion>();
     private NaWaBaStageList list;
     private RemoteInputGateway gateway;
-    private int selected;
+    private int selected, leg;
+    private string navigator = "";
+    private float[] hostTimes;
+    private GameChart pending;
+
+    private int Index => list == null || selected >= regions.Count ? -1 :
+        list.stages.FindIndex(x => x.region == regions[selected].RegionIndex) + leg;
+
+    public void Publish(string peer = null)
+    {
+        var host = GameHostNet.Instance;
+        if (host == null || Index < 0 || !host.AnyoneInStage) return;
+        var chart = host.Stamp(new GameChart { index = Index, navigator = navigator,
+            times = list.stages.ConvertAll(x => RunRecord.Best(x.sceneName)).ToArray() });
+        if (peer == null) host.Transport.Broadcast(chart.ToJson(), MessageClass.Reliable);
+        else host.Transport.Send(peer, chart.ToJson(), MessageClass.Reliable);
+    }
+
+    public void Receive(GameChart chart) => pending = chart;
+
+    public void Propose(int index, string name)
+    {
+        if (Busy || list == null || index < 0 || index >= list.stages.Count) return;
+        var stage = list.stages[index];
+        int island = regions.FindIndex(r => r.RegionIndex == stage.region);
+        if (island < 0 || !StageSceneLoader.CanLoad(stage.sceneName)) return;
+        Select(island, false);
+        leg = index - list.stages.FindIndex(x => x.region == stage.region);
+        navigator = name;
+        if (!GameSession.IsGamePlayer) Publish();
+    }
+
+    private void Choose(int slot)
+    {
+        int count = list.StageCountOfRegion(regions[selected].RegionIndex);
+        if (count == 0) return;
+        leg = (slot + count) % count;
+        navigator = "";
+        NaWaBaAudio.Play(NaWaBaSfx.UiMove);
+        if (!GameSession.IsGamePlayer) Publish();
+    }
     private int unlockingRegion = -1;
     private float unlockWait;
     private bool loading, confirmReset;
@@ -76,6 +111,8 @@ public class WorldMapController : MonoBehaviour
 
     private void Start()
     {
+        Cursor.lockState = CursorLockMode.None;
+        Cursor.visible = true;
         if (mapCamera == null) mapCamera = Camera.main;
         list = NaWaBaStageList.Instance;
         foreach (WorldMapRegion region in FindObjectsByType<WorldMapRegion>(FindObjectsSortMode.None))
@@ -101,9 +138,10 @@ public class WorldMapController : MonoBehaviour
             region.ShowLocked(!WorldProgress.IsUnlocked(region.RegionIndex) || region.RegionIndex == justUnlocked);
 
         int focus = justUnlocked >= 0 ? justUnlocked
-            : WorldProgress.LastRegion >= 0 ? WorldProgress.LastRegion : HighestPlayable();
+            : WorldProgress.LastRegion >= 0 ? WorldProgress.LastRegion : 0;
         selected = Mathf.Max(0, regions.FindIndex(r => r.RegionIndex == focus));
         selectedAt = Time.unscaledTime;
+        Publish();
         if (justUnlocked >= 0 && selected < regions.Count && regions[selected].RegionIndex == justUnlocked)
         {
             unlockingRegion = justUnlocked;
@@ -171,6 +209,12 @@ public class WorldMapController : MonoBehaviour
         {
             UpdateUnlock(dt);
             return;
+        }
+        if (pending != null)
+        {
+            hostTimes = pending.times;
+            Propose(pending.index, pending.navigator);
+            pending = null;
         }
         HandleInput();
     }
@@ -434,12 +478,14 @@ public class WorldMapController : MonoBehaviour
 
     private void HandleInput()
     {
-        if (NaWaBaSettings.IsOpen || GameSession.IsGamePlayer) return;
+        if (NaWaBaSettings.IsOpen || selected >= regions.Count) return;
         Keyboard keyboard = Keyboard.current;
         if (keyboard != null)
         {
             if (keyboard.leftArrowKey.wasPressedThisFrame || keyboard.aKey.wasPressedThisFrame) Select(selected - 1);
             if (keyboard.rightArrowKey.wasPressedThisFrame || keyboard.dKey.wasPressedThisFrame) Select(selected + 1);
+            if (keyboard.upArrowKey.wasPressedThisFrame || keyboard.wKey.wasPressedThisFrame) Choose(leg - 1);
+            if (keyboard.downArrowKey.wasPressedThisFrame || keyboard.sKey.wasPressedThisFrame) Choose(leg + 1);
             if (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame ||
                 keyboard.spaceKey.wasPressedThisFrame)
                 StartSelected();
@@ -447,13 +493,16 @@ public class WorldMapController : MonoBehaviour
         if (tableView) ClickIsland();
     }
 
-    private void Select(int index)
+    private void Select(int index, bool publish = true)
     {
         if (regions.Count == 0) return;
         int before = selected;
         selected = Mathf.Clamp(index, 0, regions.Count - 1);
         if (selected != before)
         {
+            leg = 0;
+            navigator = "";
+            if (publish && !GameSession.IsGamePlayer) Publish();
             selectedAt = Time.unscaledTime;
             AimIslandCamera();
             if (tableShip != null)
@@ -477,6 +526,13 @@ public class WorldMapController : MonoBehaviour
             return;
         }
         NaWaBaAudio.Play(NaWaBaSfx.UiClick);
+        if (GameSession.IsGamePlayer)
+        {
+            var client = GameClientSession.Instance;
+            client.Transport.Send("host", new GameChart { index = Index, runId = client.Gate.RunId,
+                stageEpoch = client.Gate.StageEpoch }.ToJson(), MessageClass.Reliable);
+            return;
+        }
         loading = true;
         WorldProgress.LastRegion = region;
         RunRecord.BeginRun();
@@ -498,7 +554,11 @@ public class WorldMapController : MonoBehaviour
     private string PlayableScene(int region)
     {
         if (list == null || !WorldProgress.IsUnlocked(region) || region >= list.RegionCount) return "";
-        string scene = list.FirstSceneOfRegion(region);
+        int first = list.stages.FindIndex(x => x.region == region);
+        if (first < 0) return "";
+        int index = selected < regions.Count && regions[selected].RegionIndex == region ? first + leg : first;
+        if (index >= list.stages.Count || list.stages[index].region != region) return "";
+        string scene = list.stages[index].sceneName;
         return StageSceneLoader.CanLoad(scene) ? scene : "";
     }
 
@@ -518,7 +578,7 @@ public class WorldMapController : MonoBehaviour
     {
         if (!WorldProgress.IsUnlocked(region) || region == unlockingRegion) return "LOCKED";
         if (string.IsNullOrEmpty(PlayableScene(region))) return "COMING SOON";
-        return WorldProgress.IsCleared(region) ? "CLEAR" : "OPEN";
+        return "OPEN";
     }
 
     private void OnGUI()
@@ -560,7 +620,7 @@ public class WorldMapController : MonoBehaviour
         NaWaBaGUI.Label(new Rect(ribbon.x, ribbon.y, ribbon.width, ribbon.height - NaWaBaUIArt.Depth), mapTitle, 30, VoyageChart.Ink, shadow: false);
 
         string difficulty = GameSession.Difficulty != null ? Loc.T(GameSession.Difficulty.DisplayName) : "-";
-        string mode = Loc.T(GameSession.Mode == GameMode.Multiplayer ? "MULTI" : "SINGLE");
+        string mode = Loc.T(GameSession.Mode != GameMode.SinglePlayer ? "MULTI" : "SINGLE");
         string info = $"{mode} · {difficulty}";
         string server = gateway == null ? "" :
             Loc.F("Server: {0} / Room: {1} / Guests: {2} / Waiting: {3}",
@@ -589,7 +649,7 @@ public class WorldMapController : MonoBehaviour
 
     private void DrawRegionLabels()
     {
-        bool interactive = !Busy && !GameSession.IsGamePlayer && !NaWaBaSettings.IsOpen;
+        bool interactive = !Busy && !NaWaBaSettings.IsOpen;
         if (Event.current.type == EventType.Repaint) labelHits.Clear();
         for (int i = 0; i < regions.Count; i++)
         {
@@ -622,9 +682,10 @@ public class WorldMapController : MonoBehaviour
     private void DrawPanel()
     {
         float w = VoyageChart.W, h = VoyageChart.H;
-        float width = Mathf.Min(780f, w - 32f), height = 170f;
+        float width = Mathf.Min(780f, w - 32f), height = 216f;
         panelRect = new Rect((w - width) / 2f, h - height - 20f, width, height);
-        string keys = Loc.T("←/→ 선택 · ENTER 시작 · 클릭으로도 선택");
+        string keys = Loc.Korean ? "← → 섬 선택   ·   ↑ ↓ 게임 선택   ·   ENTER " + (GameSession.IsGamePlayer ? "항로 제안" : "출발")
+            : "← → Island   ·   ↑ ↓ Game   ·   ENTER " + (GameSession.IsGamePlayer ? "Suggest" : "Depart");
         if (tableView)
         {
             float kw = NaWaBaGUI.Measure(keys, 16).x + 40f;
@@ -658,19 +719,31 @@ public class WorldMapController : MonoBehaviour
             NaWaBaGUI.Fill(tagRect, tag == "LOCKED" ? VoyageChart.Red : VoyageChart.Ink);
             NaWaBaGUI.Label(new Rect(tagRect.x, tagRect.y, tagRect.width, tagRect.height - 5f), shownTag, 14, Color.white);
         }
-        string line = list != null && region < list.RegionCount ? Loc.T(list.RegionDescription(region)) : "";
-        if (tag == "LOCKED") line = Loc.T("앞 지역을 클리어하면 열립니다.");
-        else if (tag == "COMING SOON") line = string.IsNullOrEmpty(line) ? Loc.T("준비 중인 지역입니다.") : Loc.F("{0} (coming soon)", line);
-        else if (list != null) line = Loc.F("{0}  ·  {1} games", line, list.StageCountOfRegion(region));
-        NaWaBaGUI.Label(new Rect(textLeft, panelRect.y + 52, textWidth, 26), line, 18, VoyageChart.Ink, TextAnchor.MiddleLeft, false, false);
+        if (Index >= 0 && Index < list.stages.Count && list.stages[Index].region == region)
+        {
+            float best = GameSession.IsGamePlayer ? (hostTimes != null && Index < hostTimes.Length ? hostTimes[Index] : 0f)
+                : RunRecord.Best(list.stages[Index].sceneName);
+            string line = (string.IsNullOrEmpty(navigator) ? "" : navigator + "  ·  ") +
+                (Loc.Korean ? "최고 기록  " : "Best  ") + (best > 0 ? RunRecord.Clock(best) : "--:--.--");
+            NaWaBaGUI.Label(new Rect(textLeft, panelRect.y + 50, textWidth, 26), line, 18, VoyageChart.Ink, TextAnchor.MiddleLeft, false, false);
+            int count = list.StageCountOfRegion(region);
+            float step = (width - 44f) / count;
+            GUI.enabled = !Busy && !NaWaBaSettings.IsOpen;
+            for (int i = 0; i < count; i++)
+            {
+                var stage = list.stages[Index - leg + i];
+                if (VoyageChart.Button(new Rect(panelRect.x + 26 + step * i, panelRect.y + 86, step - 8, 44),
+                    Loc.StageName(stage.title.Substring(stage.title.IndexOf('·') + 1).Trim()), i == leg ? UITone.Success : UITone.Neutral, 16)) Choose(i);
+            }
+        }
 
         float y = panelRect.yMax - 72f, bw = (width - 52f - 32f) / 3f;
         float x0 = panelRect.x + 26f;
         bool playable = !string.IsNullOrEmpty(PlayableScene(region));
-        bool canChoose = !Busy && !GameSession.IsGamePlayer && !NaWaBaSettings.IsOpen;
+        bool canChoose = !Busy && !NaWaBaSettings.IsOpen;
         GUI.enabled = playable && canChoose;
-        if (VoyageChart.Button(new Rect(x0, y, bw, 52), Loc.T("START"), playable ? UITone.Success : UITone.Neutral, 22)) StartSelected();
-        GUI.enabled = canChoose;
+        if (VoyageChart.Button(new Rect(x0, y, bw, 52), GameSession.IsGamePlayer ? (Loc.Korean ? "항로 제안" : "SUGGEST") : Loc.T("START"), playable ? UITone.Success : UITone.Neutral, 22)) StartSelected();
+        GUI.enabled = canChoose && !GameSession.IsGamePlayer;
         if (VoyageChart.Button(new Rect(x0 + bw + 16f, y, bw, 52), Loc.T("LOBBY"), UITone.Neutral, 20)) ReturnToLobby();
         if (!confirmReset)
         {

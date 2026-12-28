@@ -12,8 +12,8 @@ public static class WorldProgress
     private const string TreasuresKey = "NaWaBa.Treasures";
     public static int TreasureMask => PlayerPrefs.GetInt(TreasuresKey, (1 << Mathf.Min(ClearedCount, 5)) - 1) & 31;
 
-    public static bool IsCleared(int region) => region >= 0 && region < ClearedCount;
-    public static bool IsUnlocked(int region) => region >= 0 && region <= ClearedCount;
+    public static bool IsCleared(int region) => region >= 0 && region < 5 && (TreasureMask & (1 << region)) != 0;
+    public static bool IsUnlocked(int region) => region >= 0;
 
     // Set when a clear opened a new region; the world map plays the unlock once and consumes it.
     public static int JustUnlocked { get; private set; } = -1;
@@ -35,7 +35,7 @@ public static class WorldProgress
         }
         PlayerPrefs.SetInt(ClearedKey, region + 1);
         PlayerPrefs.Save();
-        JustUnlocked = region + 1;
+        JustUnlocked = -1;
     }
 
     public static int ConsumeJustUnlocked()

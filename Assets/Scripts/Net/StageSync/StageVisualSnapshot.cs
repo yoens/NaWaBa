@@ -83,9 +83,14 @@ internal abstract class StageVisualSnapshot : IStageVisualSync
         return new string(buffer);
     }
 
+    // true = show every field this time, also unchanged ones (e.g. after this PC drew some itself).
+    protected virtual bool ShowEverything => false;
+
     public void Apply(string state)
     {
-        if (state == null || state.Length != length || state[0] != tag || state == previous) return;
+        if (state == null || state.Length != length || state[0] != tag) return;
+        bool all = ShowEverything;
+        if (state == previous && !all) return;
         int offset = 1;
         foreach (var field in fields)
         {
@@ -96,7 +101,7 @@ internal abstract class StageVisualSnapshot : IStageVisualSync
         offset = 1;
         foreach (var field in fields)
         {
-            if (previous == null || field.refresh ||
+            if (all || previous == null || field.refresh ||
                 string.CompareOrdinal(previous, offset, state, offset, field.width) != 0)
                 field.show(Decode(state, offset, field.width));
             offset += field.width;

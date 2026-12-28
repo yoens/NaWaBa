@@ -372,7 +372,7 @@ public class RiverStageController : MonoBehaviour, IStageFlow
             SetStatus(handoff.Label);
             return;
         }
-        if (!Done && ArrivalFrame == 0) RunRecord.AddControlTime(gateway, dt);
+        if (state == State.Running && ArrivalFrame == 0) RunRecord.AddControlTime(gateway, dt);
         if (shake > 0f) shake = Mathf.Max(0f, shake - dt * 2.5f);
         if (hitFlash > 0f) hitFlash = Mathf.Max(0f, hitFlash - dt * 2f);
         bobClock += dt;
@@ -384,8 +384,15 @@ public class RiverStageController : MonoBehaviour, IStageFlow
                 SetStatus("(SPACE: SKIP)");
                 break;
             case State.Ready:
-                timer -= dt;
                 PlaceBoat(dt, false);
+                // The title card covers the river: the countdown starts once it is gone.
+                if (StageChapter.Showing)
+                {
+                    timer = readyTime;
+                    SetStatus("READY");
+                    break;
+                }
+                timer -= dt;
                 // The countdown card in the middle shows the number; the top line stays short.
                 SetStatus(timer > 0f ? "READY" : "GO!");
                 int number = Mathf.CeilToInt(timer);
@@ -1133,8 +1140,8 @@ public class RiverStageController : MonoBehaviour, IStageFlow
 
     private void DrawReady()
     {
+        if (StageChapter.Showing) return;
         float w = NaWaBaGUI.W;
-        // Below the chapter card (which may still be fading out after a skipped intro).
         float cw = Mathf.Min(720f, w - 40f);
         var card = new Rect((w - cw) / 2f, NaWaBaGUI.H * 0.44f, cw, 135f);
         NaWaBaGUI.Panel(card);

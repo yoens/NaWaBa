@@ -17,6 +17,11 @@ using UnityEngine;
 // the game is cleared in the safe courtyard at the ruin entrance.
 // Control can change hands at any time (the swing / jump stops meanwhile and goes on after).
 // Difficulty: how close a vine must be to catch you (vineGrabReach).
+// A game player as the runner (2026-12-18, guest play: "slow to respond on the vines"): their PC
+// catches, swings, lets go and flies itself (ClientUpdate, VineRunnerDriver - no round trip on the
+// keys, like the river boat) and reports it (ReportFromRunner); the host's character follows the
+// reported pose, the host shows the rope and keeps checkpoints, falls and the clear. If their turn
+// ends mid-swing the host carries on from the last report.
 [DefaultExecutionOrder(-100)]
 public class VineStageController : ForestStageBase
 {
@@ -81,6 +86,17 @@ public class VineStageController : ForestStageBase
     private RigidbodyInterpolation savedInterpolation;
     private const int GroundMask = 1 << 6;
 
+    // Whose keys move the swing: the host's input (this controller running) or, on a game
+    // player's PC, the keys handed in by ClientUpdate.
+    private bool clientMode;
+    private Vector2 clientMove;
+    private bool clientJump;
+
+    // Host: the runner PC's last vine report (while the character follows a game player's PC).
+    private GameVineState runnerVine = new GameVineState();
+    private VineRope runnerRope;
+    private bool wasMirrored;
+
     protected override string StageId => "vine";
     protected override string StageTitle => "숲 2 · 덩굴 협곡";
     protected override string ChapterSubtitle => "덩굴이 걸린 협곡";
@@ -89,7 +105,10 @@ public class VineStageController : ForestStageBase
     protected override string Hint => mode == Mode.Hanging
         ? "W / S: SWING FORWARD / BACK  ·  A / D: CLIMB UP / DOWN  ·  JUMP: LET GO (AT THE FRONT)"
         : "JUMP AT A VINE: CATCH  ·  W / S: SWING  ·  A / D: CLIMB  ·  JUMP: LET GO";
+    protected override bool CountingPlay => true;
     protected override bool HoldActor => mode != Mode.Walking;
+    // Checkpoints and the clear count on foot (a game player's flight passes through them).
+    private bool RunnerOnFoot => !actor.Mirrored || runnerVine.mode == 0;
 
     protected override string PlayingStatus =>
         checkpointOrder > 0 ? Loc.F("CHECKPOINT {0}", checkpointOrder) : "VINE CANYON";
@@ -182,7 +201,8 @@ public class VineStageController : ForestStageBase
             case Mode.Walking:
                 released = null;
                 actor.ScriptedVelocity = null;
-                if (!actor.IsGrounded) TryGrab(actorBody != null ? actorBody.linearVelocity : Vector3.zero);
+                // A game player's PC catches the vines itself (ReportFromRunner).
+                if (!actor.Mirrored && !actor.IsGrounded) TryGrab(actorBody != null ? actorBody.linearVelocity : Vector3.zero);
                 break;
             case Mode.Hanging:
                 Swing(dt);
@@ -194,6 +214,225 @@ public class VineStageController : ForestStageBase
         if (courseRoot != null && actor.transform.position.y < courseRoot.position.y - fallDepth)
             FallBack();
     }
+
+    // ---------- input (this controller's or a game player's PC's) ----------
+
+    private Vector2 MoveNow() =>
+        clientMode ? clientMove : PlayerCanAct ? inputRouter.ReadMove() : Vector2.zero;
+
+    private bool TakeJump()
+    {
+        if (!clientMode) return PlayerCanAct && inputRouter.ConsumeJump();
+        bool jump = clientJump;
+        clientJump = false;
+        return jump;
+    }
+
+    private Vector3 WishNow()
+    {
+        if (!clientMode) return WishDirection();
+        if (followCamera == null) return Vector3.zero;
+        Vector2 move = Vector2.ClampMagnitude(clientMove, 1f);
+        return followCamera.PlanarRotation * new Vector3(move.x, 0f, move.y);
+    }
+
+    // ---------- the host: a game player's PC swings ----------
+
+    protected override void Update()
+    {
+        if (actor != null && Initialized)
+        {
+            bool mirrored = actor.Mirrored;
+            if (mirrored && !wasMirrored) ForgetRunner();
+            else if (!mirrored && wasMirrored) CarryOnFromRunner();
+            wasMirrored = mirrored;
+        }
+        base.Update();
+    }
+
+    // The runner's PC: where it is on the vines (host only, while the character follows it).
+    public void ReportFromRunner(GameVineState v)
+    {
+        if (!Initialized || !enabled || v == null || !actor.Mirrored || mode != Mode.Walking) return;
+        if (v.mode < 0 || v.mode > 2 || v.vine < -1 || v.vine >= vines.Count || v.released < -1 || v.released >= vines.Count ||
+            !Finite(v.angle) || !Finite(v.hold) || !Finite(v.omega) || !Finite(v.vx) || !Finite(v.vy) || !Finite(v.vz)) return;
+        VineRope rope = v.mode == 1 && v.vine >= 0 ? vines[v.vine] : null;
+        if (rope != runnerRope)
+        {
+            if (runnerRope != null)
+            {
+                runnerRope.Held = false;
+                runnerRope.StopRemote();
+                if (rope == null && v.mode == 2) PlayReleaseSound();
+            }
+            if (rope != null) PlayGrabSound();
+            runnerRope = rope;
+        }
+        float max = maxSwingAngle * Mathf.Deg2Rad;
+        runnerVine = new GameVineState {
+            mode = v.mode, vine = rope != null ? v.vine : -1, released = v.released,
+            angle = Mathf.Clamp(v.angle, -max, max),
+            hold = rope != null ? Mathf.Clamp(v.hold, Mathf.Min(highestGrip, rope.Length), rope.Length) : 0f,
+            omega = Mathf.Clamp(v.omega, -4f, 4f),
+            vx = Mathf.Clamp(v.vx, -40f, 40f), vy = Mathf.Clamp(v.vy, -40f, 40f), vz = Mathf.Clamp(v.vz, -40f, 40f)
+        };
+        if (rope != null)
+        {
+            rope.Held = true;
+            rope.ShowRemote(runnerVine.angle, runnerVine.hold);   // glides between reports
+        }
+    }
+
+    private void ForgetRunner()
+    {
+        if (runnerRope != null)
+        {
+            runnerRope.Held = false;
+            runnerRope.StopRemote();
+        }
+        runnerRope = null;
+        runnerVine = new GameVineState();
+    }
+
+    // The game player's turn ended (handed on, taken back, left) while they swung or flew: the
+    // host goes on from their last report instead of dropping the character.
+    private void CarryOnFromRunner()
+    {
+        GameVineState v = runnerVine;
+        VineRope rope = runnerRope;
+        ForgetRunner();
+        if (mode != Mode.Walking) return;
+        if (v.mode == 1 && rope != null)
+        {
+            held = rope;
+            released = null;
+            held.Held = true;
+            holdLength = v.hold;
+            held.HoldAlong = holdLength;
+            held.Angle = v.angle;
+            omega = v.omega;
+            mode = Mode.Hanging;
+            actor.Frozen = true;
+            PlaceOnVine();
+        }
+        else if (v.mode == 2)
+        {
+            released = v.released >= 0 ? vines[v.released] : null;
+            StartFlying(new Vector3(v.vx, v.vy, v.vz));
+        }
+    }
+
+    // ---------- a game player's PC (the controller itself is off there: VineRunnerDriver) ----------
+
+    public void ClientBegin()
+    {
+        if (actorBody != null)
+        {
+            savedInterpolation = actorBody.interpolation;
+            actorBody.interpolation = RigidbodyInterpolation.None;
+        }
+    }
+
+    public void ClientEnd()
+    {
+        ClientStop();
+        if (actorBody != null) actorBody.interpolation = savedInterpolation;
+    }
+
+    // Each frame. myTurn: this PC plays now; hostMoves: the host moves the character meanwhile
+    // (a pause, or a swing begun before the turn) - the local swing waits.
+    public void ClientUpdate(float dt, bool myTurn, bool hostMoves, Vector2 move, bool jump)
+    {
+        if (!Initialized || actor == null) return;
+        if (!myTurn)
+        {
+            if (clientMode) ClientStop();
+            return;
+        }
+        if (!clientMode)
+        {
+            clientMode = true;
+            mode = Mode.Walking;
+            held = null;
+            released = null;
+        }
+        bool local = !hostMoves;
+        if (local && !VineRope.LocalDriven)
+            foreach (VineRope v in vines) if (v != null && v != held) v.Held = false;   // the host's held vine
+        VineRope.LocalDriven = local;
+        if (!local) return;
+        clientMove = move;
+        clientJump = jump;
+        actor.JumpInputTakenByStage = mode == Mode.Hanging;
+        switch (mode)
+        {
+            case Mode.Walking:
+                released = null;
+                if (actor.Frozen) break;
+                actor.ScriptedVelocity = null;
+                if (!actor.IsGrounded) TryGrab(actorBody != null ? actorBody.linearVelocity : Vector3.zero);
+                break;
+            case Mode.Hanging:
+                actor.Frozen = true;
+                Swing(dt);
+                break;
+            case Mode.Flying:
+                actor.Frozen = true;
+                Fly(dt);
+                break;
+        }
+        clientJump = false;
+        // Far below: stop flying here; the host sees the fall and sends the character back.
+        if (mode != Mode.Walking && courseRoot != null && actor.transform.position.y < courseRoot.position.y - fallDepth)
+            ClientDrop();
+    }
+
+    // The host moves the local character: a respawn (far) drops the swing; the end of a pause
+    // (the same place) keeps it.
+    public void ClientTeleporting(Vector3 to)
+    {
+        if (!clientMode || mode == Mode.Walking || actor == null) return;
+        if (Vector3.Distance(actor.transform.position, to) > 3f) ClientDrop();
+    }
+
+    // What goes to the host with the keys (null when this PC does not swing now).
+    public GameVineState RunnerVine
+    {
+        get
+        {
+            if (!clientMode || !VineRope.LocalDriven) return null;
+            return new GameVineState {
+                mode = mode == Mode.Hanging ? 1 : mode == Mode.Flying ? 2 : 0,
+                vine = mode == Mode.Hanging && held != null ? vines.IndexOf(held) : -1,
+                released = released != null ? vines.IndexOf(released) : -1,
+                angle = held != null ? held.Angle : 0f, hold = holdLength, omega = omega,
+                vx = flyVelocity.x, vy = flyVelocity.y, vz = flyVelocity.z
+            };
+        }
+    }
+
+    private void ClientDrop(bool resumeWalking = true)
+    {
+        if (held != null) held.Held = false;
+        held = null;
+        released = null;
+        mode = Mode.Walking;
+        actor.ScriptedVelocity = null;
+        actor.ScriptedGrounded = true;
+        actor.JumpInputTakenByStage = false;
+        // GameStageClient already froze the hidden spectator body when the turn ended.
+        if (resumeWalking) actor.Frozen = false;
+    }
+
+    private void ClientStop()
+    {
+        if (actor != null && mode != Mode.Walking) ClientDrop(false);
+        if (actor != null) actor.JumpInputTakenByStage = false;
+        clientMode = false;
+        VineRope.LocalDriven = false;
+    }
+
+    private static bool Finite(float f) => !float.IsNaN(f) && !float.IsInfinity(f);
 
     private Vector3 Hands => actor.transform.position + Vector3.up * handHeight;
 
@@ -235,7 +474,7 @@ public class VineStageController : ForestStageBase
 
         // A / D (left / right): climb up (shorter) / down. A shorter pendulum keeps its angular
         // momentum (L²ω), so climbing up speeds the swing up, like on a real swing.
-        Vector2 move = PlayerCanAct ? inputRouter.ReadMove() : Vector2.zero;
+        Vector2 move = MoveNow();
         float climb = -move.x;
         if (Mathf.Abs(climb) > 0.2f)
         {
@@ -261,7 +500,7 @@ public class VineStageController : ForestStageBase
         held.Angle = theta;
         PlaceOnVine();
 
-        if (PlayerCanAct && inputRouter.ConsumeJump())
+        if (TakeJump())
         {
             Vector3 tangent = held.Forward * Mathf.Cos(theta) + Vector3.up * Mathf.Sin(theta);
             Vector3 v = tangent * (omega * holdLength) + Vector3.up * releaseBoost;
@@ -301,7 +540,7 @@ public class VineStageController : ForestStageBase
     private void Fly(float dt)
     {
         // Steering: along the flight it can brake or add a little, sideways only up to a limit.
-        Vector3 wish = WishDirection();
+        Vector3 wish = WishNow();
         Vector3 planar = new Vector3(flyVelocity.x, 0f, flyVelocity.z);
         Vector3 along = planar.sqrMagnitude > 0.01f ? planar.normalized : Facing;
         Vector3 side = Vector3.Cross(Vector3.up, along);
@@ -363,6 +602,7 @@ public class VineStageController : ForestStageBase
 
     private void FallBack()
     {
+        ForgetRunner();
         if (held != null) held.Held = false;
         held = null;
         mode = Mode.Walking;
@@ -385,7 +625,7 @@ public class VineStageController : ForestStageBase
     // Called by VineCheckpoint.
     public bool ReachCheckpoint(VineCheckpoint checkpoint)
     {
-        if (phase != Phase.Playing || mode != Mode.Walking || checkpoint.Order <= checkpointOrder) return false;
+        if (phase != Phase.Playing || mode != Mode.Walking || !RunnerOnFoot || checkpoint.Order <= checkpointOrder) return false;
         checkpointOrder = checkpoint.Order;
         actor.SetRespawnPoint(checkpoint.RespawnPosition, checkpoint.transform.rotation);
         Show(Loc.F("CHECKPOINT {0}", checkpointOrder));
@@ -398,7 +638,7 @@ public class VineStageController : ForestStageBase
     // Called by VineTrigger.
     public void OnTrigger(VineTrigger trigger)
     {
-        if (phase != Phase.Playing || mode != Mode.Walking || handoff.Paused) return;
+        if (phase != Phase.Playing || mode != Mode.Walking || !RunnerOnFoot || handoff.Paused) return;
         if (trigger.Type == VineTrigger.Kind.Reveal)
         {
             if (revealed) return;

@@ -42,6 +42,7 @@ MonoBehaviour:
   falseMirrorPasses: 5
   falseMirrorDelay: 0.9
   cityStreetCrossings: 5
+  cityLedSpeed: 1
   cityCabinetSpeed: 1
   cityCoreSeconds: 35
   cityVaultSpeed: 1

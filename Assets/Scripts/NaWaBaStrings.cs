@@ -222,6 +222,11 @@ public static class NaWaBaStrings
         ("AVOID THE GHOSTS!\n(SPACE: SKIP)", "유령을 피해라!\n(SPACE: 건너뛰기)"),
         ("BOO!", "으악!"),
 
+        // ---------- lobby: video for web guests ----------
+        ("Video: {0}", "영상: {0}"),
+        ("Video: {0} (new setting: next room)", "영상: {0} (바꾼 설정은 다음 방부터)"),
+        ("Window is smaller than {0}p", "게임 창이 {0}p보다 작습니다"),
+
         // ---------- graveyard 2 ----------
         ("REMEMBER!", "기억하세요!"),
         ("FORK {0}/{1}", "갈림길 {0}/{1}"),
@@ -229,14 +234,12 @@ public static class NaWaBaStrings
         ("BLOCKED!", "막혔다!"),
 
         // ---------- graveyard 3 ----------
-        ("LIGHT THE CRYSTALS!\n(SPACE: SKIP)", "수정을 밝혀라!\n(SPACE: 건너뛰기)"),
         ("THE WAY UP IS OPEN!", "위로 가는 길이 열렸다!"),
         ("MIRROR ROOM {0}/{1}", "거울 방 {0}/{1}"),
         ("MIRRORS RESET", "거울 원위치"),
         ("THE DOOR OPENS!", "문이 열린다!"),
         ("WALK INTO A MIRROR: PUSH  ·  JUMP NEXT TO IT: TURN  ·  JUMP ON THE BLUE PLATE: RESET",
             "거울로 걸어가기: 밀기  ·  옆에서 점프: 돌리기  ·  파란 판에 점프: 원위치"),
-        ("LIGHT HERE", "여기를 밝혀라"),
 
         // ---------- forest 1 ----------
         ("RIDE THE RAPIDS!\n(SPACE: SKIP)", "급류를 타고 내려가자!\n(SPACE: 건너뛰기)"),
@@ -290,6 +293,12 @@ public static class NaWaBaStrings
         ("NO LIVES LEFT - BACK TO THE FIRST MIRROR", "목숨을 모두 잃었다 - 첫 거울부터 다시"),
 
         // ---------- city 1, 2, 4 ----------
+        ("GREEN FLOOR: SAFE  ·  RED FLOOR: BACK TO THE ELEVATOR", "초록 바닥: 안전  ·  빨간 바닥: 이 층 엘리베이터로"),
+        ("FLOOR {0}/{1}  ·  ELEVATOR {2} m", "{0}/{1}층  ·  엘리베이터까지 {2} m"),
+        ("FLOOR {0}/{1}  ·  GOING UP", "{0}/{1}층  ·  올라가는 중"),
+        ("RED FLOOR! BACK TO THE ELEVATOR", "빨간 바닥! 엘리베이터에서 다시"),
+        ("CHECKPOINT ROOFTOP!", "체크포인트 옥상!"),
+        ("YOU FELL! BACK TO THE CHECKPOINT ROOFTOP", "떨어졌다! 체크포인트 옥상에서 다시"),
         ("WALK INTO THE ELEVATOR: NEXT FLOOR", "엘리베이터로 걸어 들어가기: 다음 층"),
         ("WALK INTO THE CORE: PICK UP  ·  JUMP ONTO A PEDESTAL: PUT IN", "코어에 닿기: 들기  ·  받침대에 점프 착지: 꽂기"),
         ("CORE {0}%", "코어 {0}%"),
@@ -526,6 +535,7 @@ public static class NaWaBaStrings
         ("Light has reached the eagle's eye.", "독수리의 눈에 빛이 들어왔다."),
         // ---------- jungle temple prototype B (watchtower) ----------
         ("Watchtower temple", "전망탑 신전"),
+        ("Forest 4 · Watchtower Temple", "숲 4 · 전망탑 신전"),
         ("Paths painted on the roofs", "지붕 위에 그려진 길"),
         ("Beyond the vines an old watchtower looks down on four roofs.", "덩굴 너머로 낡은 전망탑이 네 지붕을 내려다본다."),
         ("Watchtower altar", "전망탑 제단"),
@@ -563,6 +573,8 @@ public static class NaWaBaStrings
         ("lowered", "내림"),
         ("MIRROR {0}: {1} · LIGHT REACHES THE EAGLE", "거울 {0}: {1} · 빛이 독수리에 닿았다"),
         ("MIRROR {0}: {1} · LIGHT ENDS AT THE {2} WALL", "거울 {0}: {1} · 빛이 {2} 벽에 닿는다"),
+        ("MIRROR {0}: {1} · LIGHT ENDS AT THE {2} WALL · MIRROR TILES {3}/6", "거울 {0}: {1} · 빛이 {2} 벽에 닿는다 · 지난 거울 칸 {3}/6"),
+        ("MIRROR {0}: {1} · LIGHT REACHES THE EAGLE · MIRROR TILES {2}/6", "거울 {0}: {1} · 빛이 독수리에 닿았다 · 지난 거울 칸 {2}/6"),
         ("{0} TABLET TAKEN", "{0} 석판을 들었다"),
         ("TABLET SET {0}/3", "석판을 제단에 끼웠다 {0}/3"),
         ("The seal dials are free to turn.", "봉인 문의 다이얼이 풀렸다."),

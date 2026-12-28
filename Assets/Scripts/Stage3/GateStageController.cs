@@ -245,7 +245,7 @@ public class GateStageController : MonoBehaviour, IStageFlow
             SetStatus(handoff.Label);
             return;
         }
-        if (!done && !IntroPlaying) RunRecord.AddControlTime(gateway, dt);
+        if (state == State.Input || state == State.Open) RunRecord.AddControlTime(gateway, dt);
 
         switch (state)
         {

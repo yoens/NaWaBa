@@ -218,6 +218,7 @@ public sealed class GameHostTurns : MonoBehaviour
         mirroredActor = actor;
         mirroredActor.SetMirrored(true);
         mirroredActor.Teleported += OnTeleported;
+        ClimbCameraController.ViewReset += OnViewReset;
     }
 
     private void StopMirror()
@@ -228,6 +229,7 @@ public sealed class GameHostTurns : MonoBehaviour
             mirroredActor.SetMirrored(false);
             SetVisual(mirroredActor, null);   // the host's own character again
         }
+        ClimbCameraController.ViewReset -= OnViewReset;
         shownCharacter = null;
         mirroredActor = null;
         mirroredPlayer = "";
@@ -256,8 +258,24 @@ public sealed class GameHostTurns : MonoBehaviour
     {
         if (mirroredPlayer.Length == 0) return;
         teleportSeq++;
+        teleportFrame = Time.frameCount;
+        teleportYaw = rotation.eulerAngles.y;
         net.Transport.Send(mirroredPlayer, net.Stamp(new GameTeleport {
             teleportSeq = teleportSeq, x = position.x, y = position.y, z = position.z, yaw = rotation.eulerAngles.y
+        }).ToJson(), MessageClass.Reliable);
+    }
+
+    private int teleportFrame = -1;
+    private float teleportYaw;
+
+    // The stage turned the host's camera behind the player (after a fall, a fail ...): the runner's too.
+    private void OnViewReset(ClimbCameraController view)
+    {
+        if (mirroredPlayer.Length == 0) return;
+        // Right after a respawn the followed transform may still have the old direction.
+        float yaw = teleportFrame == Time.frameCount ? teleportYaw : view.Yaw;
+        net.Transport.Send(mirroredPlayer, net.Stamp(new GameTeleport {
+            teleportSeq = teleportSeq, yaw = yaw, viewOnly = true
         }).ToJson(), MessageClass.Reliable);
     }
 
@@ -274,6 +292,13 @@ public sealed class GameHostTurns : MonoBehaviour
         {
             RiverStageController river = SceneIndex.Get<RiverStageController>(0);
             if (river != null && river.isActiveAndEnabled) river.ReportFromRunner(input.boat);
+        }
+        // The vine their PC swings on (2026-12-18): the host shows the rope and keeps the rules.
+        if (input.hasVine && input.vine != null && peer.id == mirroredPlayer && mirroredActor != null &&
+            input.teleportSeq >= teleportSeq)
+        {
+            VineStageController vine = SceneIndex.Get<VineStageController>(0);
+            if (vine != null && vine.isActiveAndEnabled) vine.ReportFromRunner(input.vine);
         }
         GameAvatar body = input.hasBody ? input.body : null;
         if (body == null || mirroredActor == null || peer.id != mirroredPlayer || input.teleportSeq < teleportSeq) return;
@@ -324,7 +349,11 @@ public sealed class GameHostTurns : MonoBehaviour
             case "trap": SceneIndex.Get<TrapHazard>(contact.index)?.HitFromRunner(); break;
             case "ghost": SceneIndex.Get<GraveGhost>(contact.index)?.HitFromRunner(); break;
             case "snowball": SceneIndex.Get<SnowSlope>(contact.index)?.HitFromRunner(); break;
-            case "fell": mirroredActor.ReportedFall(); break;
+            case "led": SceneIndex.Get<LedFloor>(contact.index)?.HitFromRunner(); break;
+            case "fell":
+                // Sent before my last teleport arrived there: that fall was already answered.
+                if (contact.teleportSeq < 0 || contact.teleportSeq >= teleportSeq) mirroredActor.ReportedFall();
+                break;
         }
     }
 

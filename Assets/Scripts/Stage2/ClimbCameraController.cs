@@ -21,6 +21,7 @@ public class ClimbCameraController : MonoBehaviour
     [SerializeField] private float remoteLookSpeed = 120f;
     [Tooltip("Lobby: never lock the mouse; turn with the right mouse button held, or Q / E.")]
     [SerializeField] private bool freeCursor;
+    public bool FreeCursor => freeCursor;
     [SerializeField] private float keyTurnSpeed = 110f;
     // 원격 조작자가 R/F로 카메라를 위아래로 기울이는 속도(도/초)
     [SerializeField] private float remotePitchSpeed = 70f;
@@ -31,8 +32,9 @@ public class ClimbCameraController : MonoBehaviour
     private float defaultPitch;
 
     private float yaw;
-    private Camera lens;
-    internal GravityRoom ClosedGravityRoom { get; set; }
+    internal bool GravityCamera { get; set; }
+    // 0 = pulled in front of obstacles as everywhere, 1 = at its full distance through them.
+    internal float OpenView { get; set; }
     internal Vector3 FollowPivot => target.position + Vector3.up * targetHeight;
 
     // The camera's turn: a game player's PC sends its own, the host shows the same direction (so the
@@ -84,7 +86,6 @@ public class ClimbCameraController : MonoBehaviour
             return;
         }
 
-        lens = GetComponent<Camera>();
         yaw = target.eulerAngles.y;
         pitch = Mathf.Clamp(pitch, MinPitch, MaxPitch);
         defaultPitch = pitch;
@@ -186,22 +187,69 @@ public class ClimbCameraController : MonoBehaviour
         if (target == null) return;
         yaw = target.eulerAngles.y;
         pitch = defaultPitch;
+        ViewReset?.Invoke(this);
     }
+
+    // The host's stage turned its camera back behind the player: a game player who is the runner
+    // looks through their own camera, so it is told to them (GameHostTurns -> LookAlong).
+    public static event System.Action<ClimbCameraController> ViewReset;
+
+    public void LookAlong(float direction)
+    {
+        yaw = Mathf.Repeat(direction, 360f);
+        pitch = defaultPitch;
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    private static void ResetStatics() => ViewReset = null;
 
     // Where the follow camera wants to be this frame (the intro camera ends here).
     public void GetFollowPose(out Vector3 position, out Quaternion cameraRotation)
     {
         Vector3 pivot = FollowPivot;
+        NormalFollowPose(pivot, out position, out cameraRotation);
+        if (OpenView <= 0f) return;
 
-        Quaternion rotation = Quaternion.Euler(pitch, yaw, 0f);
+        // Inside a gravity room nothing pulls the camera in (GravitySeeThrough makes what is in the
+        // way see-through); it only stays above the runner's feet.
+        Quaternion open = Quaternion.Euler(pitch, yaw, 0f);
+        Vector3 back = open * Vector3.back;
+        float range = distance;
+        if (back.y < 0f) range = Mathf.Min(range, Mathf.Max(0.5f, (targetHeight - 0.3f) / -back.y));
+        float weight = Mathf.SmoothStep(0f, 1f, OpenView);
+        position = Vector3.Lerp(position, pivot + back * range, weight);
+        cameraRotation = Quaternion.Slerp(cameraRotation, open, weight);
+    }
+
+    private void NormalFollowPose(Vector3 pivot, out Vector3 position, out Quaternion cameraRotation)
+    {
+        FollowPoseAt(pivot, Quaternion.Euler(pitch, yaw, 0f), distance, out position, out cameraRotation);
+        if (!GravityCamera) return;
+
+        // Close to a hatch, look down over the runner instead of through their head.
+        // Test the raised ray against the same walls.
+        float clearance = Vector3.Distance(pivot, position);
+        if (clearance >= 2.4f) return;
+        float blend = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(2.4f, 0.8f, clearance));
+        float tilt = Mathf.Lerp(pitch, 76f, blend);
+        FollowPoseAt(pivot, Quaternion.Euler(tilt, yaw, 0f), Mathf.Min(distance, 3f), out Vector3 raised, out Quaternion view);
+        if ((raised - pivot).sqrMagnitude > clearance * clearance)
+        {
+            position = raised;
+            cameraRotation = view;
+        }
+    }
+
+    private void FollowPoseAt(Vector3 pivot, Quaternion rotation, float range, out Vector3 position, out Quaternion cameraRotation)
+    {
         Vector3 backward = rotation * Vector3.back;
 
-        float actualDistance = distance;
+        float actualDistance = range;
 
         // The followed character's own colliders never pull the camera in (the keep's mask also
         // takes the Default layer, where its walls and the player are). Hits the ball already
         // overlaps at the start report distance 0 and are skipped, as Physics.SphereCast does.
-        int count = Physics.SphereCastNonAlloc(pivot, collisionRadius, backward, obstacleHits, distance,
+        int count = Physics.SphereCastNonAlloc(pivot, collisionRadius, backward, obstacleHits, range,
             obstacleMask, QueryTriggerInteraction.Ignore);
         for (int i = 0; i < count; i++)
         {
@@ -214,28 +262,8 @@ public class ClimbCameraController : MonoBehaviour
 
         position = pivot + backward * actualDistance;
         cameraRotation = rotation;
-        if (ClosedGravityRoom != null && lens != null)
-        {
-            // Use the current animated transform, even between physics updates. Keep all four
-            // near-plane corners inside when the carried character is against a wall or ceiling.
-            float near = lens.nearClipPlane;
-            float height = near * Mathf.Tan(lens.fieldOfView * 0.5f * Mathf.Deg2Rad);
-            float radius = Mathf.Sqrt(near * near + height * height * (1f + lens.aspect * lens.aspect));
-            float extent = Mathf.Max(0f, ClosedGravityRoom.Half - radius - 0.05f);
-            Transform room = ClosedGravityRoom.transform;
-            Vector3 start = room.InverseTransformPoint(pivot);
-            start = new Vector3(Mathf.Clamp(start.x, -extent, extent), Mathf.Clamp(start.y, -extent, extent),
-                Mathf.Clamp(start.z, -extent, extent));
-            Vector3 dir = room.InverseTransformDirection(backward);
-            for (int axis = 0; axis < 3; axis++)
-            {
-                if (Mathf.Abs(dir[axis]) < 0.0001f) continue;
-                float wall = dir[axis] > 0f ? extent : -extent;
-                actualDistance = Mathf.Min(actualDistance, (wall - start[axis]) / dir[axis]);
-            }
-            position = room.TransformPoint(start + dir * actualDistance);
-        }
     }
+
     private void ReleaseCursor()
     {
         Cursor.lockState = CursorLockMode.None;

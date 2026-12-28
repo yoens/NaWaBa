@@ -4,6 +4,8 @@ using UnityEngine;
 // host's runner_state (~30 Hz), drawn with RemoteAvatar, and the scene's follow camera on it
 // (each player can still turn the camera, D5). Created per stage scene by GameClientSession.
 // Hazards, doors and puzzles are not synced yet: they show as on this PC (later steps).
+// Runs before the cameras (and the craft / rooms that read ShownCharacter) so they see this frame's pose.
+[DefaultExecutionOrder(-50)]
 public sealed class RunnerView : MonoBehaviour
 {
     public static RunnerView Instance { get; private set; }
@@ -30,7 +32,7 @@ public sealed class RunnerView : MonoBehaviour
         followCamera = FindFirstObjectByType<ClimbCameraController>(FindObjectsInactive.Include);
     }
 
-    public void Apply(GameAvatar sample) => runner.Apply(sample, Time.unscaledTime);
+    public void Apply(GameAvatar sample, float hostTime = 0f) => runner.Apply(sample, Time.unscaledTime, hostTime);
 
     private void LateUpdate()
     {
@@ -50,6 +52,11 @@ public sealed class RunnerView : MonoBehaviour
     private void OnGUI()
     {
         if (runner.Root == null || Hidden) return;
+        // Not over the result screen.
+        if (GameStageClient.Instance != null && GameStageClient.Instance.ResultShowing) return;
+        // My turn, shown from the host's flight: I am the pilot.
+        if (GameStageClient.Instance != null && GameStageClient.Instance.State != GameStageClient.Turn.None &&
+            NameTag.HiddenForPilot) return;
         NaWaBaGUI.Begin();
         string name = string.IsNullOrEmpty(runner.Nickname) ? Loc.T("HOST") : runner.Nickname;
         NameTag.Draw(runner.Root.transform, name, NaWaBaUIArt.Gold);

@@ -84,6 +84,7 @@ public class SpaceDebrisStageController : ForestStageBase
     protected override string Hint => flight == Flight.Flying
         ? "W / S: UP / DOWN  ·  A / D: LEFT / RIGHT  ·  SPACE: ENGINE ON / OFF"
         : "A / D: ROLL  ·  SPACE: PUSH IN / HOLD";
+    protected override bool CountingPlay => !IsDocked;
     protected override bool HoldActor => true;
 
     private bool Docking => flight != Flight.Flying;

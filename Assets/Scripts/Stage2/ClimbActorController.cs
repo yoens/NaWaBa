@@ -97,6 +97,14 @@ public class ClimbActorController : MonoBehaviour
     // 맵 밖으로 떨어져 시작점(또는 체크포인트)으로 돌아갈 때 (기여 기록용).
     public event Action Fell;
 
+    // The runner's own PC (a game player's turn): the host decides where a fall leads, so the
+    // character stops where it fell and waits for the host's teleport instead of going to a
+    // respawn point of its own first. Fell is raised again every FallRetry seconds until then
+    // (the host drops reports while the game is paused).
+    public bool HoldFalls { get; set; }
+    private const float FallRetry = 1f;
+    private float fallReportedAt = -1f;
+
     // Jump pressed while the player could act (stages that use jump for something else too,
     // e.g. turning a mirror, listen here; the jump itself still happens).
     public event Action JumpPressed;
@@ -272,6 +280,7 @@ public class ClimbActorController : MonoBehaviour
         body.position = position;
         body.rotation = rotation;
         transform.SetPositionAndRotation(position, rotation);
+        fallReportedAt = -1f;
         groundContacts.Clear();
         jumpRequested = false;
         ignoreGroundUntil = Time.fixedTime + 0.1f;
@@ -368,6 +377,15 @@ public class ClimbActorController : MonoBehaviour
 
         if (body.position.y < fallResetY)
         {
+            if (HoldFalls)
+            {
+                body.useGravity = false;   // set again by the next normal step
+                if (!body.isKinematic) body.linearVelocity = Vector3.zero;
+                if (fallReportedAt >= 0f && Time.unscaledTime - fallReportedAt < FallRetry) return;
+                fallReportedAt = Time.unscaledTime;
+                Fell?.Invoke();
+                return;
+            }
             ResetPosition();
             Fell?.Invoke();
             return;

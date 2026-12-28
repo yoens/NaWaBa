@@ -85,7 +85,7 @@ public class MultiplayerLobbyController : MonoBehaviour
         if (qualityLabel != null)
         {
             NaWaBaVideoQuality.Preset selected = NaWaBaVideoQuality.Selected;
-            string text = "Video: " + selected.label;
+            string text = Loc.F("Video: {0}", selected.label);
             if (qualityLabel.text != text) qualityLabel.text = text;
         }
 
@@ -111,9 +111,9 @@ public class MultiplayerLobbyController : MonoBehaviour
     {
         NaWaBaVideoQuality.Preset selected = NaWaBaVideoQuality.Selected;
         if (NaWaBaVideoQuality.Locked && NaWaBaVideoQuality.Active.id != selected.id)
-            return "\nVideo: " + NaWaBaVideoQuality.Active.label + " (new setting: next room)";
+            return "\n" + Loc.F("Video: {0} (new setting: next room)", NaWaBaVideoQuality.Active.label);
         if (NaWaBaVideoQuality.WindowSmallerThan(selected))
-            return "\nWindow is smaller than " + selected.height + "p";
+            return "\n" + Loc.F("Window is smaller than {0}p", selected.height);
         return "";
     }
 

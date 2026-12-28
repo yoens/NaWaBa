@@ -45,6 +45,28 @@ public class MirrorPiece : MonoBehaviour
         if (pane != null) pane.localRotation = PaneTurn;
     }
 
+    // The shared glass is clear polished metal: in the cave it showed the blue sky. Here the pane
+    // is a plain silver sheet lit by the cave's own lights (the city scenes keep the shared look).
+    private void PaintGlass()
+    {
+        if (pane == null) return;
+        var block = new MaterialPropertyBlock();
+        foreach (Renderer face in pane.GetComponentsInChildren<Renderer>(true))
+        {
+            if (!face.name.StartsWith("Glass")) continue;
+            face.GetPropertyBlock(block);
+            block.SetColor("_BaseColor", GlassColor);
+            block.SetColor("_Color", GlassColor);
+            block.SetFloat("_Metallic", 0f);
+            block.SetFloat("_Smoothness", 0.3f);
+            face.SetPropertyBlock(block);
+        }
+    }
+
+    private static readonly Color GlassColor = new Color(0.72f, 0.76f, 0.8f, 0.9f);
+
+    private void Awake() => PaintGlass();
+
     public void Bind(MirrorRoom owner, Vector2Int at)
     {
         room = owner;

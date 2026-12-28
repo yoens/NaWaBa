@@ -236,7 +236,7 @@ public class GraveStageController : MonoBehaviour, IStageFlow
             SetStatus(handoff.Label);
             return;
         }
-        if (!IntroPlaying && !done) RunRecord.AddControlTime(gateway, dt);
+        if (state == State.Playing && !arriving) RunRecord.AddControlTime(gateway, dt);
         if (safeLeft > 0f) safeLeft -= dt;
 
         switch (state)

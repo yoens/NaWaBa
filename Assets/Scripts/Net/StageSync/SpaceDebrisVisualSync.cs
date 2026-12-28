@@ -16,7 +16,7 @@ internal sealed class SpaceDebrisVisualSync : StageVisualSnapshot
     {
         Flag(() => SpaceCraftRide.Docking, f => SpaceCraftRide.Docking = f);
         Field(3599, () => Mathf.RoundToInt(Mathf.Repeat(SpaceCraftRide.DockRoll, 360f) * 10f) % 3600,
-            n => SpaceCraftRide.DockRoll = n / 10f);
+            n => SpaceCraftRide.ShowRemoteRoll(n / 10f));   // turned to smoothly (no steps)
         // The map arrival (the sky ship brings the craft, GraveShipArrival): its frame, so the
         // camera here plays the same shot while the host flies the craft off the deck.
         var stage = SceneIndex.Get<SpaceDebrisStageController>(0);

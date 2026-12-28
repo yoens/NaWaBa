@@ -25,7 +25,13 @@ internal sealed class FalseMirrorVisualSync : StageVisualSnapshot
         Field(40, () => Mathf.Clamp(Mathf.RoundToInt(room.DelaySeconds * 10f), 0, 40), n => room.DelaySeconds = n / 10f);
         Field(4, () => room.TrapWall + 1, n => room.TrapWall = n - 1);
         Field(255, () => Mathf.RoundToInt(Mathf.Clamp01(room.TrapOpen) * 255f), n => room.TrapOpen = n / 255f);
-        Field(4, () => room.GlowWall + 1, n => room.GlowWall = n - 1);
+        Field(4, () => room.GlowWall + 1, n =>
+        {
+            room.GlowWall = n - 1;
+            // The host opens the true mirror's glass while the runner walks through: open here too,
+            // or the following camera is pushed to the dark side of the glass.
+            for (int i = 0; i < 4; i++) room.SetGlassSolid(i, i != room.GlowWall || i != room.TrueWall);
+        });
         Field(255, () => Mathf.RoundToInt(Mathf.Clamp01(room.Glow) * 255f), n => room.Glow = n / 255f);
     }
 }

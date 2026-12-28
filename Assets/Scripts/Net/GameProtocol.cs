@@ -15,7 +15,7 @@ public static class GameProtocol
     {
         get
         {
-            var text = new StringBuilder(Version + "-");
+            var text = new StringBuilder(Version + "-chart2-");
             foreach (char c in Application.version ?? "")
                 text.Append(char.IsLetterOrDigit(c) && c < 128 || c == '.' || c == '_' || c == '+' || c == '-' ? c : '_');
             string build = text.ToString();
@@ -143,6 +143,7 @@ public class GameLobbyRoster : GameMessage
 {
     public const string Type = "lobby_roster";
     public GameAvatar[] avatars;
+    public string difficulty;
     public int treasureMask;
     public GameLobbyRoster() { t = Type; }
 }
@@ -152,13 +153,32 @@ public class GameLobbyRoster : GameMessage
 // Host -> players, ~30 Hz while a stage is played (state, stream "runner"). The character the
 // host PC computes (the host or a web guest is playing). Hazards are not in it yet (later steps).
 [Serializable]
+public class GameChart : GameMessage
+{
+    public const string Type = "chart";
+    public int index;
+    public string navigator;
+    public float[] times;
+    public GameChart() { t = Type; }
+}
+
+[Serializable]
 public class GameRunnerState : GameMessage
 {
+    public string card, subtitle, story, caption;
+    public float cardAge, captionAge, fade;
+    public bool shot;
+    public Vector3 eye;
+    public Quaternion rotation;
+    public float fov;
     public const string Type = "runner_state";
     public GameAvatar runner;
     // true: the character walks by physics (or follows the runner's PC); false: the host's stage
     // moves it itself (boat, vine, crypt run, frozen) - the runner's PC then shows it from here.
     public bool free;
+    // The host's clock when this sample was taken (0 = unknown, older build): the watchers' PCs
+    // measure the runner's speed with it and carry the drawn character on between samples.
+    public float hostTime;
     public GameRunnerState() { t = Type; }
 }
 
@@ -234,7 +254,21 @@ public class GameRunnerInput : GameMessage
     // The river boat while this PC steers it (2026-12-02: the runner's PC moves the boat too).
     public bool hasBoat;
     public GameBoatState boat;
+    // The vine canyon while this PC swings on the vines itself (2026-12-18: the runner's PC moves
+    // the character on the vines too, like the boat; the host shows the rope and keeps the rules).
+    public bool hasVine;
+    public GameVineState vine;
     public GameRunnerInput() { t = Type; }
+}
+
+// The runner's PC in the vine canyon (VineStageController): on foot (0), hanging (1) or flying
+// after letting go (2); the vine held (-1 = none) and the one just let go of, the swing angle
+// (radians), where the hands are (m from the anchor), the swing speed (rad/s), the flight speed.
+[Serializable]
+public class GameVineState
+{
+    public int mode, vine = -1, released = -1;
+    public float angle, hold, omega, vx, vy, vz;
 }
 
 // The river boat as the runner's PC has it (RiverStageController): the try it belongs to, the
@@ -253,6 +287,8 @@ public class GameTeleport : GameMessage
     public const string Type = "teleport";
     public int teleportSeq;
     public float x, y, z, yaw;
+    // true: do not move, only turn the runner's camera to yaw (the host's stage reset its camera).
+    public bool viewOnly;
     public GameTeleport() { t = Type; }
 }
 
@@ -263,6 +299,7 @@ public class GameRunnerContact : GameMessage
     public const string Type = "runner_contact";
     public string kind;             // trap / ghost / snowball / river (boat touched an obstacle) / fell
     public int index;               // SceneIndex of the hazard (-1 for fell)
+    public int teleportSeq = -1;    // last teleport seen there: a repeated "fell" is not counted twice
     public GameRunnerContact() { t = Type; }
 }
 

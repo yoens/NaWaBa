@@ -100,6 +100,7 @@ public class SpacewalkStageController : ForestStageBase
     protected override string Hint => recoveryLeft >= 0f ? "" : mode == Mode.Flying
         ? "JUMP: BRAKE  ·  LEFT/RIGHT + JUMP: DIVERT TO MARKED HOLD"
         : "TURN THE VIEW: PICK A HANDHOLD  ·  JUMP: START THE PUSH  ·  JUMP AGAIN: LET GO";
+    protected override bool CountingPlay => !emerging && recoveryLeft < 0f && mode != Mode.Reeling && mode != Mode.Slipping;
     protected override bool HoldActor => true;
 
     private float Power => Mathf.PingPong(chargeT / chargeRise, 1f);

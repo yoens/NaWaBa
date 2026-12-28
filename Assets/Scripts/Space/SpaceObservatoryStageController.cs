@@ -59,6 +59,7 @@ public class SpaceObservatoryStageController : ForestStageBase
     protected override string ChapterStory => "격벽 너머로 긴 관측창이 펼쳐진다. 별빛이 흐르는 유리 아래, 성도에는 아직 빈 좌표 하나가 남아 있다.";
     protected override string ContinueCaption => "쌍등 신호 포착 · 외벽 에어록 개방";
     protected override string Hint => solved == Patterns.Length ? "ENTER THE AIRLOCK: GO OUTSIDE" : inScope ? "WASD: AIM  ·  HOLD A STAR IN THE CROSSHAIR: RECORD  ·  JUMP: STEP OFF" : "WALK ONTO THE TELESCOPE: LOOK THROUGH IT";
+    protected override bool CountingPlay => !arriving;
     protected override bool HoldActor => inScope || arriving;
 
     private StarPattern[] Patterns => telescope.Patterns;
@@ -88,6 +89,18 @@ public class SpaceObservatoryStageController : ForestStageBase
         TrapClock.Time = 0f;
         TrapClock.Delta = 0f;
         arriving = StageSceneLoader.ContinuingFrom == "Stage_Gravity";
+        // A direct start needs clearance behind the actor for the follow camera.
+        // Keep the threshold position for the continuous walk from the gravity room.
+        if (!arriving && !GameSession.IsGamePlayer)
+        {
+            Transform deck = telescope.transform.parent;
+            Vector3 start = deck.InverseTransformPoint(actor.transform.position);
+            if (start.z < 4f)
+            {
+                start.z = 4f;
+                actor.transform.position = deck.TransformPoint(start);
+            }
+        }
         ShowEntry(arriving ? 1f : 0f, false);
         foreach (StarPattern pattern in Patterns) pattern.Prepare(telescope.Eye);
         UpdateSurvey();

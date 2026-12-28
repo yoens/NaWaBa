@@ -5,7 +5,7 @@ using UnityEngine;
 using UnityEngine.Rendering;
 
 // Shared pieces for the city game builders (도시 = code region 3):
-//   CityStreetsBuilder (1 반복되는 거리), CityElevatorBuilder (2 끝없는 엘리베이터),
+//   CityStreetsBuilder (1 반복되는 거리), LedFloorBuilder (2 빛나는 바닥),
 //   FalseMirrorBuilder (3 거짓 거울), CityVaultBuilder (4 움직이는 보물고).
 // Begin = ForestBuildKit.Begin for a city scene (Assets/Scenes/Stage4, copied from a forest
 // stage), then the city games are put in their order in NaWaBaStages (each builder can run first).
@@ -18,15 +18,16 @@ public static class CityBuildKit
 
     public static readonly string[] SourceScenes =
     {
-        "Assets/Scenes/Stage3/Stage_Vault.unity", "Assets/Scenes/Stage3/Stage_Aqueduct.unity", "Assets/Scenes/Stage1/Stage_Gate.unity",
+        // A clean city scene first: Stage_Vault now holds the jungle temple.
+        "Assets/Scenes/Stage4/Stage_FalseMirror.unity", "Assets/Scenes/Stage3/Stage_Vault.unity", "Assets/Scenes/Stage3/Stage_Aqueduct.unity", "Assets/Scenes/Stage1/Stage_Gate.unity",
     };
 
     // The city games in play order (scene names).
-    public static readonly string[] PlayOrder = { "Stage_CityStreets", "Stage_Elevator", "Stage_FalseMirror", "Stage_CityVault" };
+    public static readonly string[] PlayOrder = { "Stage_CityStreets", "Stage_LedFloor", "Stage_FalseMirror", "Stage_CityVault" };
 
     // Roots of every city builder: removed from a copied scene.
     public static readonly string[] CityRoots =
-        { "CityStreets (built)", "CityElevator (built)", "FalseMirror (built)", "CityVault (built)", "Cave Ceiling (built)" };
+        { "CityStreets (built)", "CityElevator (built)", "LedFloor (built)", "FalseMirror (built)", "CityVault (built)", "Cave Ceiling (built)", "Jungle Temple B (built)" };
 
     public static ClimbActorController Begin<T>(string sceneName, string title, string rootName, string dialogTitle)
         where T : MonoBehaviour, IStageFlow
@@ -59,6 +60,7 @@ public static class CityBuildKit
     // The city games in PlayOrder, wherever each was registered (the stage list and the Build Profile).
     public static void OrderRegion()
     {
+        RetireElevator();
         var list = AssetDatabase.LoadAssetAtPath<NaWaBaStageList>("Assets/Resources/NaWaBaStages.asset");
         if (list != null)
         {
@@ -85,6 +87,23 @@ public static class CityBuildKit
         for (int k = 0; k < bSlots.Count; k++)
             if (scenes[bSlots[k]].path != bSorted[k].path) { scenes[bSlots[k]] = bSorted[k]; bChanged = true; }
         if (bChanged) EditorBuildSettings.scenes = scenes.ToArray();
+    }
+
+    // 2026-12-28 (user): the LED floor replaces the endless elevator. Once Stage_LedFloor exists the
+    // elevator leaves the stage list and the Build Profile; its scene and scripts are kept.
+    private static void RetireElevator()
+    {
+        const string old = "Stage_Elevator";
+        var list = AssetDatabase.LoadAssetAtPath<NaWaBaStageList>("Assets/Resources/NaWaBaStages.asset");
+        if (list == null || list.IndexOf("Stage_LedFloor") < 0) return;
+        if (list.stages.RemoveAll(s => s != null && s.sceneName == old) > 0)
+        {
+            EditorUtility.SetDirty(list);
+            AssetDatabase.SaveAssets();
+        }
+        var scenes = EditorBuildSettings.scenes.ToList();
+        if (scenes.RemoveAll(s => System.IO.Path.GetFileNameWithoutExtension(s.path) == old) > 0)
+            EditorBuildSettings.scenes = scenes.ToArray();
     }
 
     public static Material Mat(string name, Color color) => ClimbCourseBuilder.MaterialAsset(name, color);

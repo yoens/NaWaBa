@@ -65,6 +65,9 @@ public class LobbyController : MonoBehaviour
     // (WorldMapController: table, the map unfolding, the islands).
     private System.Collections.IEnumerator OpenMap(string scene)
     {
+        var host = GameHostNet.Instance;
+        if (host != null)
+            host.Transport.Broadcast(host.Stamp(new GameChart { index = -1 }).ToJson(), MessageClass.Reliable);
         NaWaBaAudio.Cue("Lobby_Latch_Press");
         dimmed = 0f;
         while (dimmed < 1f)

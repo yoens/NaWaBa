@@ -5,9 +5,7 @@ using UnityEngine.SceneManagement;
 // Host side of game players (NAWABA_SPEC_GameMultiplayer_v2 step 1). Lives on the multiplayer
 // session root (MultiplayerHostSession) beside the gateway, so it survives scene changes.
 // - hello: same game build -> welcome (what to load); otherwise reject + removed (build_mismatch).
-// - Every scene load is a new stageEpoch: players follow with load_stage. While the host is in the
-//   lobby, on the world map or between runs, players wait in the lobby walking around (decided
-//   2026-12-01); a stage scene is loaded by everyone.
+// - Players follow the host through the lobby, chart and stage scenes.
 // - A new run (a stage entered from the lobby / map) gets a new runId and runSeed.
 [DisallowMultipleComponent]
 public sealed class GameHostNet : MonoBehaviour
@@ -35,7 +33,7 @@ public sealed class GameHostNet : MonoBehaviour
 
     // ---------- the lobby roster (step 1e) ----------
     // Everyone walking in the lobby: the host's own character while it is in the lobby, and each
-    // player's latest lobby_state. Relayed ~12 Hz, also while the host is on the world map.
+    // player's latest lobby_state. Relayed ~12 Hz, while everyone is in the lobby.
     private sealed class LobbyEntry { public GameAvatar avatar; public long seq; public float at; }
     private readonly System.Collections.Generic.Dictionary<string, LobbyEntry> lobby =
         new System.Collections.Generic.Dictionary<string, LobbyEntry>();
@@ -61,15 +59,21 @@ public sealed class GameHostNet : MonoBehaviour
         return list;
     }
 
+    private long rosterSeq;
+
     private void TickRoster()
     {
-        if (transport == null || Time.unscaledTime < nextRosterAt) return;
+        if (Phase != "lobby" || transport == null || Time.unscaledTime < nextRosterAt) return;
         nextRosterAt = Time.unscaledTime + LobbyPresence.SendInterval;
         bool anyoneInLobby = false;
         foreach (GamePeerRegistry.Peer peer in Peers.All)
             if (peer.accepted && peer.loadedScene == LobbyScene) anyoneInLobby = true;
         if (!anyoneInLobby) return;
-        transport.Broadcast(new GameLobbyRoster { avatars = LobbyAvatars().ToArray(), treasureMask = WorldProgress.TreasureMask }.ToJson(),
+        transport.Broadcast(Stamp(new GameLobbyRoster {
+            avatars = LobbyAvatars().ToArray(), treasureMask = WorldProgress.TreasureMask,
+            difficulty = GameSession.Difficulty != null ? GameSession.Difficulty.name : "",
+            seq = ++rosterSeq
+        }).ToJson(),
             MessageClass.State, "lobby");
     }
 
@@ -167,8 +171,10 @@ public sealed class GameHostNet : MonoBehaviour
         // Who plays: a web guest or game player (their nickname) or the host.
         string name = gateway.HasAuthority ? gateway.PlayerName : GameSession.HostDisplayName;
         GameAvatar runner = RemoteAvatar.Sample(stageActor, "runner", name);
-        transport.Broadcast(Stamp(new GameRunnerState { runner = runner, free = !stageActor.Frozen,
-            seq = ++runnerSeq }).ToJson(), MessageClass.State, "runner");
+        var sample = new GameRunnerState { runner = runner, free = !stageActor.Frozen,
+            hostTime = Time.unscaledTime, seq = ++runnerSeq };
+        StageChapter.Capture(sample);
+        transport.Broadcast(Stamp(sample).ToJson(), MessageClass.State, "runner");
     }
 
     // ---------- scenes ----------
@@ -197,7 +203,7 @@ public sealed class GameHostNet : MonoBehaviour
         else
         {
             Phase = sceneName == StageSceneLoader.MapScene ? "map" : "lobby";
-            PlayerScene = LobbyScene;
+            PlayerScene = Phase == "map" ? sceneName : LobbyScene;
         }
     }
 
@@ -244,6 +250,14 @@ public sealed class GameHostNet : MonoBehaviour
         if (peer == null || head == null) return;
         if (head.t == GameHello.Type) { OnHello(peer, GameProtocol.Parse<GameHello>(json)); return; }
         if (!peer.accepted) return;   // nothing counts before the build check
+        if (head.t == GameChart.Type)
+        {
+            var pick = GameProtocol.Parse<GameChart>(json);
+            if (Phase == "map" && peer.loadedEpoch == StageEpoch && pick != null &&
+                pick.stageEpoch == StageEpoch && pick.runId == RunId)
+                FindFirstObjectByType<WorldMapController>()?.Propose(pick.index, peer.nickname);
+            return;
+        }
         if (head.t == GameLobbyState.Type)
         {
             OnLobbyState(peer, GameProtocol.Parse<GameLobbyState>(json));
@@ -256,6 +270,7 @@ public sealed class GameHostNet : MonoBehaviour
             if (loaded == null || loaded.runId != RunId || loaded.stageEpoch != StageEpoch) return;
             peer.loadedEpoch = loaded.stageEpoch;
             peer.loadedScene = loaded.scene ?? "";
+            if (Phase == "map") FindFirstObjectByType<WorldMapController>()?.Publish(peer.id);
             Debug.Log($"[NaWaBa Game] {peer.nickname} loaded {peer.loadedScene} (epoch {peer.loadedEpoch})", this);
             return;
         }
@@ -292,6 +307,8 @@ public sealed class GameHostNet : MonoBehaviour
         // host plays) - the web guests' picture shows it too.
         if (Phase == "stage" && StageActor != null && !StageSceneLoader.ResultShowing)
         {
+            // This screen is the pilot's when the host or a web guest (who sees this picture) plays.
+            if (NameTag.HiddenForPilot && (gateway == null || !gateway.IsPlayerTurn)) return;
             NaWaBaGUI.Begin();
             string runner = gateway != null && gateway.HasAuthority && !string.IsNullOrEmpty(gateway.PlayerName)
                 ? gateway.PlayerName : GameSession.HostDisplayName;
