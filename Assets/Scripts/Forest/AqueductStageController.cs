@@ -134,7 +134,7 @@ public class AqueductStageController : ForestStageBase
         Vector3 p = actor.transform.position;
         foreach (AqueductGrid g in grids)
         {
-            if (g.Solved || !Played(g)) continue;
+            if (g.Solved || !Played(g) || (g.Gate != null && g.Gate.ShownOpen)) continue;
             foreach (AqueductPipe pipe in g.Pieces)
             {
                 if (!pipe.Rotatable) continue;
@@ -153,7 +153,15 @@ public class AqueductStageController : ForestStageBase
     {
         if (phase != Phase.Playing || handoff.Paused || IntroPlaying) return;
         AqueductPipe pipe = Nearest();
-        if (pipe != null) pipe.Grid.TryTurn(pipe);
+        if (pipe != null && pipe.Grid.TryTurn(pipe)) LearnHint(Hint);
+    }
+
+    // Game player's PC during its turn (this controller is off there; the host turns the piece).
+    internal void PredictTurnSound()
+    {
+        AqueductPipe pipe = Nearest();
+        // Every wheel turning: the section is done (or about to be); the host decides.
+        if (pipe != null && !pipe.Grid.EveryWheelTurns) StageSound.Predict(NaWaBaSfx.Rotate, pipe.transform.position);
     }
 
     public void OnGridReset(AqueductGrid grid)
@@ -171,13 +179,13 @@ public class AqueductStageController : ForestStageBase
             doorOpened = true;
             if (greatDoor != null) greatDoor.Open();
             Show("THE WHEELS TURN... THE STONE DOOR OPENS!", 3f);
-            NaWaBaAudio.Play(NaWaBaSfx.Checkpoint);
+            StageSound.Play(NaWaBaSfx.Checkpoint);
             Report("checkpoint", $"{player.Name} 마지막 물길을 이었다! 석문이 열립니다");
         }
         else
         {
             Show("THE WHEEL TURNS! A GATE OPENS", 2.5f);
-            NaWaBaAudio.Play(NaWaBaSfx.Checkpoint);
+            StageSound.Play(NaWaBaSfx.Checkpoint);
             Report("checkpoint", $"{player.Name} 물레 작동! ({grid.Label})");
         }
         Debug.Log($"[Aqueduct] {grid.name} solved by {player.Name}", this);

@@ -14,14 +14,14 @@ using UnityEngine;
 // its SnowObstacle component to stop snowballs). With no built objects the level is built
 // when the scene starts, as before.
 //
-// With the Kenney prefabs assigned, the ground is covered with snow blocks, the walls are
-// block walls, rocks and crates on the slope stop snowballs (hide behind them!), and trees,
-// a flag and signs dress the scene. Without prefabs simple shapes are used instead.
+// With the Kenney prefabs assigned the walls are block walls, rocks on the slope stop snowballs and
+// shelter from the avalanches (SnowAvalanche, 2026-12-29), and trees, a flag and signs dress the
+// scene. Without prefabs simple shapes are used instead.
 public class SnowSlope : MonoBehaviour
 {
     [Header("Shape (metres / degrees)")]
     [SerializeField, Min(4f)] private float laneWidth = 14f;        // between the walls
-    [SerializeField, Min(10f)] private float run = 55f;             // horizontal length of the slope
+    [SerializeField, Min(10f)] private float run = 105f;            // horizontal length of the slope
     [SerializeField, Range(5f, 30f)] private float angle = 15f;
     [SerializeField, Min(4f)] private float padDepth = 9f;          // start area (safe)
     [SerializeField, Min(6f)] private float summitDepth = 12f;
@@ -42,12 +42,9 @@ public class SnowSlope : MonoBehaviour
              "across it before going down - so players see them coming. 0 = right at the edge.")]
     [SerializeField, Min(0f)] private float spawnBehindTop = 8f;
 
-    [Header("Obstacles on the slope (block snowballs, can be climbed)")]
-    [SerializeField] private GameObject[] obstaclePrefabs;          // rocks, crates, barrels ...
-    [SerializeField, Min(3f)] private float obstacleSpacing = 9f;   // metres between rows (along the slope)
-    [SerializeField] private Vector2 obstacleSize = new Vector2(1.6f, 2.6f);
-    [SerializeField, Range(0, 3)] private int maxObstaclesPerRow = 2;
-    [SerializeField] private int layoutSeed = 7;                    // same layout every time
+    [Header("Rocks on the slope (places: RockPlaces below)")]
+    [SerializeField] private GameObject[] obstaclePrefabs;          // the first one is the rock
+    [SerializeField] private int layoutSeed = 7;                    // same scenery every time
 
     [Header("Kenney look (optional)")]
     [SerializeField] private GameObject groundTilePrefab;           // e.g. block-snow-large
@@ -71,15 +68,21 @@ public class SnowSlope : MonoBehaviour
     [SerializeField] private bool useFog = true;
     [SerializeField] private Color fogColor = new Color(0.78f, 0.86f, 0.95f);
 
-    // Fired by snowballs and the summit area. The stage controller decides what happens.
+    // Fired by snowballs, the avalanche and the summit area. The stage controller decides what happens.
     public event Action PlayerHit;
+    public event Action SweptAway;
     public event Action ReachedSummit;
 
     public bool Running { get; set; }
     public float Rise => run * Mathf.Tan(angle * Mathf.Deg2Rad);
     public float SlopeStartZ => padDepth * 0.5f;
     public float SummitZ => SlopeStartZ + run;
-    private float SlopeLength => run / Mathf.Cos(angle * Mathf.Deg2Rad);
+    public float SlopeLength => run / Mathf.Cos(angle * Mathf.Deg2Rad);
+    public const float SafeShare = 0.18f;    // the lowest part: snowballs only, no avalanche
+    public const float SteepShare = 0.62f;   // from here up the avalanches come more often
+    // Made when first asked for: the stage controller wakes before the slope.
+    public SnowAvalanche Avalanche => avalanche ??= gameObject.AddComponent<SnowAvalanche>();
+    private SnowAvalanche avalanche;
 
     private readonly List<Ball> balls = new List<Ball>();
     private readonly List<Blocker> blockers = new List<Blocker>();
@@ -117,8 +120,10 @@ public class SnowSlope : MonoBehaviour
         into.Clear();
         foreach (Ball ball in balls)
             if (ball.transform != null)
-                into.Add(new BallState { id = ball.id, x = ball.x, radius = ball.radius, travelled = ball.travelled });
+                into.Add(new BallState { id = ball.id, x = Short(ball.x), radius = Short(ball.radius), travelled = Short(ball.travelled) });
     }
+
+    private static float Short(float value) => Mathf.Round(value * 100f) / 100f;   // short text
 
     public float BallSpeed => snowballSpeed;
 
@@ -157,23 +162,72 @@ public class SnowSlope : MonoBehaviour
         if (Running) PlayerHit?.Invoke();
     }
 
-    // An obstacle in slope coordinates: lane x range and distance range from the top edge.
-    private struct Blocker
+    // The avalanche caught the runner (seen on the runner's PC).
+    internal void Sweep()
     {
+        if (Running) SweptAway?.Invoke();
+    }
+
+    // A rock in slope coordinates: lane x range and distance range from the top edge.
+    internal sealed class Blocker
+    {
+        public SnowObstacle rock;
         public float xMin, xMax, fromTop, toTop;
+        public bool Standing => rock != null && !rock.Broken;
+    }
+    internal IReadOnlyList<Blocker> Rocks => blockers;
+
+    // A world point on the slope: metres down from the top edge, across the lane, above the snow.
+    public float FromTop(Vector3 world) => Vector3.Dot(world - TopEdge, down);
+    public float Across(Vector3 world) => world.x - Origin.x;
+    public float Above(Vector3 world) => Vector3.Dot(world - TopEdge, normal);
+    public Vector3 SurfacePoint(float across, float fromTop) => TopEdge + Vector3.right * across + down * fromTop;
+    public Quaternion Tilt => tilt;
+    public Vector3 Normal => normal;
+    public float SideWidth => sideWidth;
+    private Vector3 TopEdge => Origin + new Vector3(0f, Rise, SummitZ);
+
+    // The rock this point is close behind (downhill of), or null.
+    internal Blocker ShelterAt(Vector3 world)
+    {
+        float x = Across(world), s = FromTop(world);
+        foreach (Blocker b in blockers)
+            if (b.Standing && x > b.xMin - 0.15f && x < b.xMax + 0.15f && s > b.toTop - 0.5f && s < b.toTop + 3f) return b;
+        return null;
+    }
+
+    // Where someone sliding down from here goes across the lane: beside a rock right below them.
+    public float SlideAcross(Vector3 from)
+    {
+        float x = Across(from), s = FromTop(from), edge = laneWidth * 0.5f - 0.7f;
+        foreach (Blocker b in blockers)
+        {
+            if (!b.Standing || x < b.xMin - 0.4f || x > b.xMax + 0.4f || b.fromTop < s - 0.5f || b.fromTop > s + 3f) continue;
+            float left = b.xMin - 0.8f, right = b.xMax + 0.8f;
+            bool goLeft = right > edge || left >= -edge && x - left < right - x;
+            return Mathf.Clamp(goLeft ? left : right, -edge, edge);
+        }
+        return x;
+    }
+
+    // How far (m from the top) they come in that lane: the next rock stops them.
+    public float SlideEnd(float x, float s, float metres)
+    {
+        float end = Mathf.Min(s + metres, SlopeLength - 0.5f);
+        foreach (Blocker b in blockers)
+            if (b.Standing && x > b.xMin - 0.4f && x < b.xMax + 0.4f && b.fromTop > s) end = Mathf.Min(end, b.fromTop - 0.6f);
+        return Mathf.Max(end, Mathf.Min(s, SlopeLength - 0.5f));
     }
 
     [Header("Snowball patterns (difficulty overrides these)")]
-    [SerializeField, Range(0f, 1f)] private float rowChance;
     [SerializeField, Range(0f, 1f)] private float aimedChance;
 
     // Aimed snowballs roll toward this (the player). Set by the stage controller.
     public Transform Target { get; set; }
 
-    public void ConfigurePatterns(float doubleChance, float row, float aimed)
+    public void ConfigurePatterns(float doubleChance, float aimed)
     {
         doubleSpawnChance = Mathf.Clamp01(doubleChance);
-        rowChance = Mathf.Clamp01(row);
         aimedChance = Mathf.Clamp01(aimed);
     }
 
@@ -229,6 +283,7 @@ public class SnowSlope : MonoBehaviour
         }
         Physics.SyncTransforms();
         CollectBlockers();
+        Avalanche.Init(this);
         foreach (SnowSlopeTrigger trigger in buildRoot.GetComponentsInChildren<SnowSlopeTrigger>(true))
             trigger.Init(this, trigger.TriggerKind);
         ApplyFog();
@@ -288,10 +343,13 @@ public class SnowSlope : MonoBehaviour
             float depth = Mathf.Max(b.extents.z, 0.3f);
             blockers.Add(new Blocker
             {
+                rock = obstacle,
                 xMin = local.x - b.extents.x, xMax = local.x + b.extents.x,
                 fromTop = fromTop - depth, toTop = fromTop + depth
             });
         }
+        // The same order on every PC (the host sends the rocks' state by number).
+        blockers.Sort((a, b) => a.fromTop != b.fromTop ? a.fromTop.CompareTo(b.fromTop) : a.xMin.CompareTo(b.xMin));
     }
 
     private Transform Group(string name)
@@ -333,12 +391,7 @@ public class SnowSlope : MonoBehaviour
         if (spawnTimer >= spawnInterval)
         {
             spawnTimer = 0f;
-            if (UnityEngine.Random.value < rowChance) SpawnRow();
-            else
-            {
-                Spawn(UnityEngine.Random.value < aimedChance);
-                if (UnityEngine.Random.value < doubleSpawnChance) Spawn(false);
-            }
+            SpawnPattern();
         }
 
         for (int i = balls.Count - 1; i >= 0; i--)
@@ -347,6 +400,13 @@ public class SnowSlope : MonoBehaviour
             if (ball.transform == null) { balls.RemoveAt(i); continue; }
             float before = ball.travelled;
             ball.travelled += snowballSpeed * dt;
+            // Well past the player: nobody meets it any more.
+            if (Target != null && ball.travelled > FromTop(Target.position) + PastPlayer)
+            {
+                Destroy(ball.transform.gameObject);
+                balls.RemoveAt(i);
+                continue;
+            }
             if (ball.travelled > SlopeLength + ball.radius || HitsBlocker(ball, before))
             {
                 // Reached the start pad (a safe area) or smashed into an obstacle.
@@ -371,6 +431,7 @@ public class SnowSlope : MonoBehaviour
         float r = CurrentRadius(ball);
         foreach (Blocker b in blockers)
         {
+            if (!b.Standing) continue;
             if (ball.x + r * 0.6f < b.xMin || ball.x - r * 0.6f > b.xMax) continue;
             // The front of the ball reached the obstacle's uphill face this step.
             float front = ball.travelled + r * 0.5f;
@@ -384,7 +445,12 @@ public class SnowSlope : MonoBehaviour
         Vector3 at = ball.transform.position;
         float r = CurrentRadius(ball);
         Destroy(ball.transform.gameObject);
-        for (int i = 0; i < 6; i++)
+        Burst(at, r, 6, BallMaterial());
+    }
+
+    internal void Burst(Vector3 at, float r, int count, Material material)
+    {
+        for (int i = 0; i < count; i++)
         {
             GameObject chunk = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             chunk.name = "SnowChunk";
@@ -393,7 +459,7 @@ public class SnowSlope : MonoBehaviour
             chunk.transform.position = at + UnityEngine.Random.insideUnitSphere * r * 0.5f;
             chunk.transform.localScale = Vector3.one * (r * UnityEngine.Random.Range(0.25f, 0.45f));
             Renderer renderer = chunk.GetComponent<Renderer>();
-            if (renderer != null) renderer.sharedMaterial = BallMaterial();
+            if (renderer != null) renderer.sharedMaterial = material;
             Rigidbody body = chunk.AddComponent<Rigidbody>();
             body.linearVelocity = (normal * 2.5f + UnityEngine.Random.insideUnitSphere * 2.5f);
             Destroy(chunk, 0.7f);
@@ -412,24 +478,43 @@ public class SnowSlope : MonoBehaviour
         SpawnAt(x, radius);
     }
 
-    // A row across the whole lane with one gap (about 3 m) to slip through.
-    private void SpawnRow()
-    {
-        float radius = Mathf.Lerp(snowballRadius.x, snowballRadius.y, 0.5f);
-        float limit = Mathf.Max(0f, laneWidth * 0.5f - radius - 0.1f);
-        float gapCenter = UnityEngine.Random.Range(-limit + 1.5f, limit - 1.5f);
-        float step = radius * 2f + 0.5f;
-        for (float x = -limit; x <= limit + 0.01f; x += step)
-            if (Mathf.Abs(x - gapCenter) > 1.5f) SpawnAt(x, radius);
-    }
-
     private void SpawnAt(float x, float radius)
     {
+        if (balls.Count >= MostBalls) return;
         Ball ball = CreateBall(x, radius);
         ball.id = ++nextBallId;
-        ball.travelled = -Mathf.Min(spawnBehindTop, summitDepth - 1f);
+        if (spawnFrom.HasValue) ball.travelled = spawnFrom.Value;
         Place(ball, 0f);
         ball.transform.position = ball.body.position;
+    }
+
+    private const float PastPlayer = 18f;
+    private const int MostBalls = 44;            // their list must fit in a world message
+    private float? spawnFrom;                    // null = behind the top edge
+
+    // Snowballs that are already this far down.
+    internal void SpawnOnSlope(float fromTop)
+    {
+        spawnFrom = fromTop;
+        SpawnPattern();
+        spawnFrom = null;
+    }
+
+    private void SpawnPattern()
+    {
+        Spawn(UnityEngine.Random.value < aimedChance);
+        if (UnityEngine.Random.value < doubleSpawnChance) Spawn(false);
+    }
+
+    internal float BallGap => snowballSpeed * spawnInterval;   // metres between two spawns
+
+    // A new try: whole rocks, no avalanche, and snowballs already on their way down.
+    public void BeginTry()
+    {
+        ClearSnowballs();
+        foreach (Blocker b in blockers) b.rock.Show(0, false);
+        Avalanche.Clear();
+        for (float s = SlopeLength - 34f; s > 0f; s -= BallGap) SpawnOnSlope(s);
     }
 
     private Ball CreateBall(float x, float radius)
@@ -591,45 +676,44 @@ public class SnowSlope : MonoBehaviour
         BuildTrees(totalWidth);
     }
 
-    // Rows of rocks / crates on the slope. A row never closes the lane.
+    // The rocks to hide behind: metres from the bottom of a 145 m slope and across the lane. Below
+    // SafeShare no avalanche comes; then two rocks a row; near the top one, from side to side.
+    private static readonly Vector2[] RockPlaces =
+    {
+        new Vector2(-4f, 10f), new Vector2(4f, 16f), new Vector2(-1f, 23f),
+        new Vector2(-5f, 31f), new Vector2(4.5f, 32f), new Vector2(0f, 40f), new Vector2(6.5f, 41f),
+        new Vector2(-6f, 48f), new Vector2(3f, 49.5f), new Vector2(-1.5f, 57f), new Vector2(6f, 58f),
+        new Vector2(-6.5f, 65.5f), new Vector2(1.5f, 66f), new Vector2(-2.5f, 74f), new Vector2(5.5f, 75f),
+        new Vector2(-5.5f, 82.5f), new Vector2(2f, 83f),
+        new Vector2(6f, 91f), new Vector2(-0.5f, 99f), new Vector2(-6f, 107f), new Vector2(1.5f, 115f),
+        new Vector2(-4f, 123f), new Vector2(3.5f, 130.5f), new Vector2(-2f, 137f)
+    };
+
     private void BuildObstacles()
     {
-        if (maxObstaclesPerRow <= 0) return;
-        float slopeLength = SlopeLength;
-        float half = laneWidth * 0.5f;
-        for (float fromBottom = 7f; fromBottom < slopeLength - 6f; fromBottom += obstacleSpacing)
+        float along = SlopeLength / 145f, across = laneWidth / 18f;
+        foreach (Vector2 place in RockPlaces)
+            PlaceObstacle(place.x * across, place.y * along, Rand(2.5f, 3f));
+        // Two flags where the avalanches stop.
+        if (flagPrefab == null) return;
+        foreach (float side in new[] { -1f, 1f })
         {
-            int count = 1 + layoutRandom.Next(maxObstaclesPerRow);
-            var used = new List<Vector2>();
-            for (int i = 0; i < count; i++)
-            {
-                float size = Mathf.Lerp(obstacleSize.x, obstacleSize.y, (float)layoutRandom.NextDouble());
-                float x = 0f;
-                bool placed = false;
-                for (int attempt = 0; attempt < 8 && !placed; attempt++)
-                {
-                    x = Mathf.Lerp(-half + size * 0.5f + 0.3f, half - size * 0.5f - 0.3f, (float)layoutRandom.NextDouble());
-                    placed = true;
-                    foreach (Vector2 other in used)
-                        if (Mathf.Abs(other.x - x) < (other.y + size) * 0.5f + 2.5f) placed = false;
-                }
-                if (!placed) continue;
-                used.Add(new Vector2(x, size));
-                float s = fromBottom + (float)layoutRandom.NextDouble() * 2f;
-                PlaceObstacle(x, s, size);
-            }
+            GameObject flag = Model(flagPrefab, 0f, false, out _, 2.6f);
+            flag.name = "Avalanche Limit";
+            flag.transform.localPosition = new Vector3(side * (laneWidth * 0.5f - 0.7f), 0f, SlopeStartZ) + up * (SlopeLength * SafeShare);
         }
     }
 
     private void PlaceObstacle(float x, float fromBottom, float size)
     {
         Vector3 surface = new Vector3(x, 0f, SlopeStartZ) + up * fromBottom;
-        GameObject prefab = Pick(obstaclePrefabs);
+        GameObject prefab = obstaclePrefabs != null && obstaclePrefabs.Length > 0 ? obstaclePrefabs[0] : null;
         GameObject obstacle;
         if (prefab != null)
         {
             obstacle = Model(prefab, size, true, out _);
-            obstacle.transform.localRotation = tilt * Quaternion.Euler(0f, (float)layoutRandom.NextDouble() * 360f, 0f);
+            // Almost square to the slope: the sheltered strip is as wide as the rock looks.
+            obstacle.transform.localRotation = tilt * Quaternion.Euler(0f, (Rand(0f, 1f) < 0.5f ? 180f : 0f) + Rand(-10f, 10f), 0f);
         }
         else
         {
@@ -669,7 +753,7 @@ public class SnowSlope : MonoBehaviour
         {
             GameObject prefab = i < 2 ? Pick(sideRockPrefabs) : Pick(treePrefabs);
             if (prefab == null) continue;
-            GameObject prop = Model(prefab, 0f, false, out _, i < 2 ? 2.5f : 3.2f);
+            GameObject prop = i < 2 ? Model(prefab, 3f, false, out _) : Model(prefab, 0f, false, out _, 3.2f);
             prop.transform.localPosition = basePoint + spots[i];
             prop.transform.localRotation = Quaternion.Euler(0f, i * 70f, 0f);
         }
@@ -712,7 +796,7 @@ public class SnowSlope : MonoBehaviour
                 float zz = z + Rand(-1f, 1f);
                 bool rock = Rand(0f, 1f) < 0.25f && sideRockPrefabs != null && sideRockPrefabs.Length > 0;
                 GameObject prop = rock
-                    ? Model(Pick(sideRockPrefabs), 0f, false, out _, Rand(1.2f, 2.4f))
+                    ? Model(Pick(sideRockPrefabs), Rand(1.6f, 3f), false, out _)   // by width: some are flat
                     : CreateTree();
                 foreach (Collider c in prop.GetComponentsInChildren<Collider>()) Strip(c);
                 prop.transform.SetParent(currentGroup, false);

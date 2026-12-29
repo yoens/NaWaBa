@@ -25,8 +25,23 @@ public interface IClientHud
     bool ReplacesRelayedHud { get; }
 }
 
+// A stage where the runner's own press is heard at once on their PC (StageSound.Predict).
+public interface ILocalPress
+{
+    void OnLocalJump();
+    void OnLocalInteract();
+}
+
 public static class StageVisualSync
 {
+    // Game player's PC during its turn: a jump (or E) was just pressed here.
+    public static void LocalPress(bool jump)
+    {
+        if (!(Current is ILocalPress stage)) return;
+        try { if (jump) stage.OnLocalJump(); else stage.OnLocalInteract(); }
+        catch (Exception error) { Debug.LogException(error); }
+    }
+
     // The current stage draws its whole HUD itself on game players' PCs.
     public static bool ClientHudReplacesRelayed => Current is IClientHud hud && hud.ReplacesRelayedHud;
 

@@ -349,6 +349,7 @@ public sealed class GameHostTurns : MonoBehaviour
             case "trap": SceneIndex.Get<TrapHazard>(contact.index)?.HitFromRunner(); break;
             case "ghost": SceneIndex.Get<GraveGhost>(contact.index)?.HitFromRunner(); break;
             case "snowball": SceneIndex.Get<SnowSlope>(contact.index)?.HitFromRunner(); break;
+            case "avalanche": SceneIndex.Get<SnowSlope>(contact.index)?.Sweep(); break;
             case "led": SceneIndex.Get<LedFloor>(contact.index)?.HitFromRunner(); break;
             case "fell":
                 // Sent before my last teleport arrived there: that fall was already answered.
@@ -416,12 +417,33 @@ public sealed class GameHostTurns : MonoBehaviour
     {
         // The stage HUD's hints / banners go to game players watching or playing this stage.
         NaWaBaGUI.Relaying = net.Phase == "stage" && net.AnyoneInStage;
+        StageSound.Relaying = NaWaBaGUI.Relaying;
         TickHandover();
         TickWorld();
         // The turn ended (Take Back, handed on, left, all clear): the character walks here again.
         if (mirroredPlayer.Length > 0 && (!gateway.IsPlayerTurn || gateway.TurnPlayerId != mirroredPlayer ||
             mirroredActor == null))
             StopMirror();
+    }
+
+    // This frame's stage sounds, at most ten batches a second (the server closes a sender of too
+    // many reliable messages); the first one after a quiet moment goes out at once.
+    private const float SoundInterval = 0.1f;
+    private float nextSoundAt;
+    private int soundEpoch = -1;
+
+    private void LateUpdate()
+    {
+        if (soundEpoch != net.StageEpoch)
+        {
+            soundEpoch = net.StageEpoch;
+            StageSound.ClearQueue();   // of the scene that is gone
+        }
+        if (net.Transport == null || Time.unscaledTime < nextSoundAt) return;
+        StageSound.Item[] items = StageSound.TakeQueued(GameSoundCue.MaxItems);
+        if (items == null) return;
+        nextSoundAt = Time.unscaledTime + SoundInterval;
+        net.Transport.Broadcast(net.Stamp(new GameSoundCue { items = items }).ToJson(), MessageClass.Reliable);
     }
 
     private void Send(string playerId, GameMessage message)

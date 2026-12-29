@@ -63,6 +63,9 @@ public abstract class ForestStageBase : MonoBehaviour, IStageFlow
     protected abstract string ContinueCaption { get; }        // shown while leaving for the next game
     protected virtual string RegionClearText => "숲의 보물을 찾았다! 지역 클리어";
     protected virtual string Hint => "";
+    // The player has done what this line says: it goes faint until someone else takes over.
+    private readonly ControlHintFade hintFade = new ControlHintFade();
+    protected void LearnHint(string line) => hintFade.Learn(line);
     protected virtual string IntroStatus => "(SPACE: SKIP)";
     protected bool IsSinglePlayer => GameSession.Mode != GameMode.Multiplayer;   // a game player (MultiplayerClient) plays locally too
     protected bool Done => phase == Phase.Advancing || phase == Phase.Returning || phase == Phase.Finished;
@@ -400,6 +403,7 @@ public abstract class ForestStageBase : MonoBehaviour, IStageFlow
             return;
         }
         handoff.OnStarted();
+        hintFade.Forget();
         Debug.Log($"[{StageId}] 원격 조작 시작: " + gateway.PlayerName, this);
     }
 
@@ -407,6 +411,7 @@ public abstract class ForestStageBase : MonoBehaviour, IStageFlow
     {
         if (Done) handoff.Reset();
         else handoff.OnEnded();
+        hintFade.Forget();
         inputRouter.UseLocalInput();
     }
 
@@ -427,7 +432,8 @@ public abstract class ForestStageBase : MonoBehaviour, IStageFlow
             NaWaBaGUI.Status(statusLabel);
         if (phase == Phase.Playing && !handoff.Paused)
         {
-            NaWaBaGUI.Hint(Hint);
+            string hint = Hint;
+            NaWaBaGUI.Hint(hint, -1f, hintFade.Faint(hint));
             DrawGameGUI();
         }
         if (phase != Phase.Finished || resultLines == null) return;

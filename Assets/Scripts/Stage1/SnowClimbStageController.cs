@@ -30,7 +30,17 @@ public class SnowClimbStageController : MonoBehaviour, IStageFlow
     private const string BaseStageName = "1 · 눈덩이 피하며 오르기";
     private const string StageControls = "move,jump,look";
 
-    private enum StageState { Intro, Ready, Playing, Failed, Cleared, Advancing }
+    // Sliding: a snowball knocked the player down the slope; it ends a few metres lower (2026-12-29).
+    private enum StageState { Intro, Ready, Playing, Failed, Cleared, Advancing, Sliding }
+
+    private const string ShelterHint = "BEHIND A ROCK: THE AVALANCHE PASSES";
+    private readonly ControlHintFade hintFade = new ControlHintFade();
+    private const float SlideMetres = 10f, SlideSpeed = 11f;     // after a snowball
+    private const float SweepMetres = 32f, SweepSpeed = 24f;     // with the avalanche
+    private const float SafeAfterSlide = 1.2f;
+    private float slideFrom, slideTo, slideAcross, slideAcrossTo, slideLift, slideTime, slideLasts, safeUntil;
+    private bool swept;
+    private Rigidbody actorBody;
 
     private StageState state;
     private StageHandoff handoff;
@@ -85,6 +95,7 @@ public class SnowClimbStageController : MonoBehaviour, IStageFlow
         if (retryButton != null) retryLabel = retryButton.GetComponentInChildren<TMP_Text>();
         handoff = new StageHandoff(usesPersistentGateway ? gateway : null, hostResumeDelay);
         slope.Target = actor.transform;
+        actorBody = actor.GetComponent<Rigidbody>();
         ApplyDifficulty();
 
         // The world map begins the run; this only covers starting the scene directly.
@@ -97,13 +108,14 @@ public class SnowClimbStageController : MonoBehaviour, IStageFlow
         NaWaBaDifficulty difficulty = GameSession.Difficulty;
         if (difficulty == null) return;
         slope.Configure(difficulty.SpawnInterval, difficulty.SpawnHalfWidth, difficulty.SnowballSpeed);
-        slope.ConfigurePatterns(difficulty.DoubleChance, difficulty.RowChance, difficulty.AimedChance);
+        slope.ConfigurePatterns(difficulty.DoubleChance, difficulty.AimedChance);
+        slope.Avalanche.Configure(difficulty.AvalancheQuiet, difficulty.AvalancheWarning, difficulty.AvalancheRockHits);
         summitMeters = difficulty.SummitMeters;
         if (!string.IsNullOrEmpty(difficulty.WebLabel))
             stageName = $"{BaseStageName} ({difficulty.WebLabel})";
         Debug.Log($"[Snow] difficulty {difficulty.DisplayName}: every {difficulty.SpawnInterval:0.##}s, " +
             $"speed {difficulty.SnowballSpeed:0.#}, double {difficulty.DoubleChance:0.##}, " +
-            $"row {difficulty.RowChance:0.##}, aimed {difficulty.AimedChance:0.##}", this);
+            $"aimed {difficulty.AimedChance:0.##}", this);
     }
 
     private void OnEnable()
@@ -111,6 +123,7 @@ public class SnowClimbStageController : MonoBehaviour, IStageFlow
         if (!initialized) return;
 
         slope.PlayerHit += OnPlayerHit;
+        slope.SweptAway += OnSweptAway;
         slope.ReachedSummit += OnReachedSummit;
         actor.Fell += OnFell;
         if (retryButton != null) retryButton.onClick.AddListener(OnRetryClicked);
@@ -155,6 +168,8 @@ public class SnowClimbStageController : MonoBehaviour, IStageFlow
         if (slope != null)
         {
             slope.PlayerHit -= OnPlayerHit;
+            slope.SweptAway -= OnSweptAway;
+            slope.Avalanche.Moving = false;
             slope.ReachedSummit -= OnReachedSummit;
             slope.Running = false;
         }
@@ -177,6 +192,7 @@ public class SnowClimbStageController : MonoBehaviour, IStageFlow
         if (intro != null) intro.Skip();
         if (actor != null)
         {
+            actor.ScriptedVelocity = null;
             actor.Frozen = false;
             actor.InputLocked = false;
         }
@@ -217,11 +233,15 @@ public class SnowClimbStageController : MonoBehaviour, IStageFlow
         bool paused = handoff.Paused && state != StageState.Advancing;
         bool running = state == StageState.Playing && !paused && !IntroPlaying;
         actor.Frozen = !running;
-        slope.Running = running;
+        slope.Running = running || state == StageState.Sliding && !paused;
+        slope.Avalanche.Moving = !paused && !IntroPlaying &&
+            (state == StageState.Playing || state == StageState.Sliding || state == StageState.Failed);
+        if (slope.Avalanche.Survived > 0) hintFade.Learn(ShelterHint);
 
         if (paused && state != StageState.Intro)
         {
             SetStatus(handoff.Label);
+            if (state == StageState.Sliding || state == StageState.Failed) actor.ScriptedVelocity = Vector3.zero;
             return;
         }
 
@@ -237,9 +257,15 @@ public class SnowClimbStageController : MonoBehaviour, IStageFlow
                 RunRecord.AddControlTime(gateway, deltaTime);
                 SetStatus(Loc.F("ALT {0}m", Mathf.RoundToInt(slope.Progress(actor.transform.position) * summitMeters)));
                 break;
+            case StageState.Sliding:
+                RunRecord.AddControlTime(gateway, deltaTime);
+                SetStatus("KNOCKED DOWN!");
+                if (Slide(deltaTime)) EndSlide();
+                break;
             case StageState.Failed:
+                if (swept) Slide(deltaTime);
                 retryLeft -= deltaTime;
-                SetStatus(Loc.F("HIT!\nRESTART IN {0}", Mathf.Max(1, Mathf.CeilToInt(retryLeft))));
+                SetStatus(Loc.F("SWEPT AWAY!\nRESTART IN {0}", Mathf.Max(1, Mathf.CeilToInt(retryLeft))));
                 if (retryLeft <= 0f) StartRound();
                 break;
             case StageState.Cleared:
@@ -253,23 +279,79 @@ public class SnowClimbStageController : MonoBehaviour, IStageFlow
 
     private void StartRound()
     {
-        slope.ClearSnowballs();
+        swept = false;
+        actor.ScriptedVelocity = null;
         actor.RespawnAtStart();
+        slope.BeginTry();
+        safeUntil = 0f;
         if (followCamera != null) followCamera.ResetBehindTarget();
         state = StageState.Playing;
     }
 
     private void OnPlayerHit()
     {
-        if (state != StageState.Playing || handoff.Paused) return;
+        if (state != StageState.Playing || handoff.Paused || Time.time < safeUntil) return;
+        RunRecord.Player player = RunRecord.NoteFall(gateway);
+        state = StageState.Sliding;
+        actor.Frozen = true;
+        BeginSlide(SlideMetres, SlideSpeed);
+        Debug.Log($"[Snow] HIT by snowball: {player.Name}, down {slideTo - slideFrom:0.0} m", this);
+        if (Multiplayer) gateway.ReportRunEvent("fell", $"{player.Name} 눈덩이에 맞아 미끄러졌다!");
+    }
+
+    private void OnSweptAway()
+    {
+        if (state != StageState.Playing || handoff.Paused || Time.time < safeUntil) return;
         RunRecord.Player player = RunRecord.NoteFail(gateway);
         state = StageState.Failed;
         retryLeft = retryDelay;
         slope.Running = false;
         actor.Frozen = true;
-        Debug.Log("[Snow] HIT by snowball: " + player.Name, this);
+        swept = true;
+        BeginSlide(SweepMetres, SweepSpeed);
+        Debug.Log("[Snow] SWEPT AWAY: " + player.Name, this);
         if (Multiplayer)
-            gateway.ReportRunEvent("failed", $"{player.Name} 눈덩이에 맞음! {retryDelay:0}초 후 아래에서 다시 시작");
+            gateway.ReportRunEvent("failed", $"{player.Name} 눈사태에 휩쓸림! {retryDelay:0}초 후 아래에서 다시 시작");
+    }
+
+    // ---------- sliding down (the host moves the character, also a game player's) ----------
+
+    private void BeginSlide(float metres, float speed)
+    {
+        Vector3 at = actor.transform.position;
+        slideFrom = slope.FromTop(at);
+        // The avalanche carries over the rocks; after a snowball the next rock stops the slide.
+        slideAcross = slope.Across(at);
+        slideAcrossTo = swept ? slideAcross : slope.SlideAcross(at);
+        slideTo = swept ? Mathf.Min(slideFrom + metres, slope.SlopeLength - 0.5f) : slope.SlideEnd(slideAcrossTo, slideFrom, metres);
+        slideTo = Mathf.Max(slideTo, slideFrom);
+        slideLift = slope.Above(at);
+        slideTime = 0f;
+        slideLasts = 0.35f + (slideTo - slideFrom) / speed;
+    }
+
+    // True when it has come to rest.
+    private bool Slide(float dt)
+    {
+        slideTime += dt;
+        float t = Mathf.Clamp01(slideTime / slideLasts), eased = 1f - (1f - t) * (1f - t);
+        Vector3 before = actor.transform.position;
+        Vector3 to = slope.SurfacePoint(Mathf.Lerp(slideAcross, slideAcrossTo, t * 5f), Mathf.Lerp(slideFrom, slideTo, eased)) +
+            slope.Normal * Mathf.Lerp(slideLift, 0.03f, Mathf.Clamp01(t * 3f));
+        actor.transform.position = to;
+        if (actorBody != null) actorBody.position = to;
+        actor.ScriptedVelocity = t < 1f ? (to - before) / Mathf.Max(0.0001f, dt) : Vector3.zero;
+        actor.ScriptedGrounded = t >= 1f;
+        return t >= 1f;
+    }
+
+    private void EndSlide()
+    {
+        actor.ScriptedVelocity = null;
+        actor.ScriptedGrounded = true;
+        actor.PutAt(actor.transform.position + Vector3.up * 0.05f, actor.transform.rotation);
+        safeUntil = Time.time + SafeAfterSlide;
+        state = StageState.Playing;
     }
 
     private void OnFell()
@@ -332,6 +414,7 @@ public class SnowClimbStageController : MonoBehaviour, IStageFlow
             return;
         }
         handoff.OnStarted();
+        hintFade.Forget();
         if (intro != null && intro.IsPlaying) intro.Skip();
         if (state == StageState.Ready) StartRound();
         Debug.Log("[Snow] 원격 조작 시작: " + gateway.PlayerName, this);
@@ -344,6 +427,7 @@ public class SnowClimbStageController : MonoBehaviour, IStageFlow
             handoff.Reset();
         else
             handoff.OnEnded();
+        hintFade.Forget();
         inputRouter.UseLocalInput();
     }
 
@@ -385,8 +469,14 @@ public class SnowClimbStageController : MonoBehaviour, IStageFlow
     private void OnGUI()
     {
         NaWaBaGUI.Begin();
-        if (statusText != null || string.IsNullOrEmpty(statusLabel)) return;
-        NaWaBaGUI.Status(statusLabel);
+        if (!initialized) return;
+        if (statusText == null && !string.IsNullOrEmpty(statusLabel)) NaWaBaGUI.Status(statusLabel);
+        if (state != StageState.Playing && state != StageState.Sliding || handoff.Paused || IntroPlaying) return;
+        // Once the first rumble comes, and until this player has got through one.
+        SnowAvalanche snow = slope.Avalanche;
+        if (snow.Warning || snow.Rolling || snow.Survived > 0)
+            NaWaBaGUI.Hint(ShelterHint, -1f, hintFade.Faint(ShelterHint));
+        if (snow.Coming) NaWaBaGUI.Banner("AVALANCHE!", UITone.Danger, NaWaBaGUI.H * 0.1f + 12f, 50f, 26);
     }
 
     private T FindInScene<T>() where T : Component

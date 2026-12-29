@@ -18,7 +18,7 @@ public sealed class GameClientSession : MonoBehaviour
     public Step Current { get; private set; } = Step.Connecting;
     public string RoomCode { get; private set; } = "";
     public string Nickname { get; private set; } = "";
-    public int TreasureMask { get; private set; }
+    public int Relics { get; private set; }
     public string HostPhase { get; private set; } = "";      // lobby / map / stage
     public GameMessageGate Gate { get; } = new GameMessageGate();
 
@@ -106,6 +106,11 @@ public sealed class GameClientSession : MonoBehaviour
                 if (world == null || !FromCurrentStage(world) || !Gate.AcceptState("host", "world", world)) return;
                 GameStageClient.Instance.ApplyWorld(world);
                 break;
+            case GameSoundCue.Type:
+                if (Current != Step.InRoom || GameStageClient.Instance == null) return;
+                GameSoundCue sound = GameProtocol.Parse<GameSoundCue>(json);
+                if (sound != null && FromCurrentStage(sound)) StageSound.Receive(sound.items);
+                break;
             case GameResultState.Type:
                 if (Current != Step.InRoom || GameStageClient.Instance == null) return;
                 GameResultState result = GameProtocol.Parse<GameResultState>(json);
@@ -137,7 +142,7 @@ public sealed class GameClientSession : MonoBehaviour
                 // Earlier hosts sent unnumbered avatar lists without a difficulty.
                 if (roster.seq > 0 && !Gate.AcceptState("host", "lobby", roster)) return;
                 ApplyDifficulty(roster.difficulty);
-                TreasureMask = roster.treasureMask & 31;
+                Relics = roster.relics & 1023;
                 LobbyPresence.Instance.ApplyRoster(roster.avatars);
                 break;
         }
@@ -168,7 +173,7 @@ public sealed class GameClientSession : MonoBehaviour
         Gate.SetRun(load.runId);
         Gate.SetStageEpoch(load.stageEpoch);
         Gate.SetAuthorityEpoch(load.authorityEpoch);
-        TreasureMask = load.treasureMask & 31;
+        Relics = load.relics & 1023;
         HostPhase = load.phase ?? "";
         ApplyDifficulty(load.difficulty);
         if (!Application.CanStreamedLevelBeLoaded(load.scene))

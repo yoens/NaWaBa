@@ -11,24 +11,17 @@ public sealed class TempleTowerState : IStageStatePart
 {
     public int seed, fire, bag, sockets, solved, pages, escaped, exitOpen, journal, focus = -1;
     public int[] statues = new int[4], mirrors = new int[6], dials = new int[3];
-    // Elephant trunks in the water chamber: 0 lowered (no water), 1 near, 2 middle, 3 far jar.
-    public int[] trunks = new int[3];
-    // Only the host advances the pump and the filling jars during a playing tick.
-    public int pumping = -1;
-    public float pumpTime;
-    public float[] pourTime = new float[3];
-    public float Pressure => Mathf.PingPong(pumpTime * (.75f + .16f * pumping),3f);
-    public int AimedJar => 1 + Mathf.Min(2,Mathf.FloorToInt(Pressure));
-    public void AdvanceWater(float dt)
-    {
-        if (pumping >= 0) pumpTime = Mathf.Repeat(pumpTime + dt,6f / (.75f + .16f * pumping));
-        for (int i=0;i<3;i++)
-            if (trunks[i] != 0) pourTime[i] = Mathf.Min(3.5f,pourTime[i]+dt);
-    }
+    // Water chamber (rules further down). Only the host advances it, during a playing tick.
+    public int pumping = -1;                       // the elephant being steered, -1 none
+    public float aimYaw, aimReach = AimStart;      // where its jet lands: degrees off north, metres from the trunk
+    public float turnSpeed, reachSpeed;            // eased steering, m/s at the landing point
+    public float waterTime, release;               // drifting jars; time left to watch the stone rise
+    public float[] water = new float[9];           // lane * 3 + jar, 0..1
+    public int lanes;                              // bits: stones raised for good
     public int revision, lastDevice, lastValue, hintUses;
     public int[] idle = new int[5], best = new int[5], usedHints = new int[5];
     [NonSerialized] public int[] facing, code, mirrorAnswer;
-    [NonSerialized] public int[] jars;
+    [NonSerialized] public int[] wanted;           // per lane: bits of the jars painted on the roof
     [NonSerialized] public int eagle;
     public event Action<int,int,int> Changed;
 
@@ -67,8 +60,9 @@ public sealed class TempleTowerState : IStageStatePart
         facing = new int[4]; code = new int[3];
         for (int i = 0; i < 4; i++) facing[i] = rng.Next(4);
         for (int i = 0; i < 3; i++) code[i] = rng.Next(4);
-        jars = new int[3];
-        for (int i = 0; i < 3; i++) jars[i] = rng.Next(3);
+        // One jar for the first and third elephant, two for the second.
+        wanted = new int[3];
+        for (int i = 0; i < 3; i++) { int jar = 1 << rng.Next(3); wanted[i] = i == 1 ? 7 & ~jar : jar; }
         eagle = rng.Next(EagleCells.Length);
         mirrorAnswer = SolveLight(eagle);
     }
@@ -79,23 +73,112 @@ public sealed class TempleTowerState : IStageStatePart
         if (string.IsNullOrEmpty(snapshot)) return;
         int previousSeed = seed;
         JsonUtility.FromJsonOverwrite(snapshot,this);
-        if (previousSeed != seed || jars == null) Answers();
+        if (previousSeed != seed || wanted == null) Answers();
     }
 
     public static bool Has(int mask, int i) => (mask & (1 << i)) != 0;
 
-    // ---------- water chamber: elephants pour water into jars ----------
-    // Each elephant's trunk height sends its jet into the near, middle or far jar of its lane; the
-    // right jar (seeded, painted on the roof) raises that lane's stepping stone. The jars and
-    // stones are drawn by the view; the state only knows where each trunk points.
-    public bool StoneUp(int lane) => trunks[lane] == jars[lane] + 1;
+    // ---------- water chamber: the runner steers an elephant's jet into jars ----------
+    // The jet lands where it is aimed and fills the jar under it; every jar of a lane loses water
+    // again while it is not being filled. A lane's stone rises for good once all its wanted jars
+    // (painted on the roof) are above the line at the same time and the others are nearly empty.
+    // 1: standing jars, one wanted. 2: two wanted, one jet. 3: the jars drift sideways.
+    public const float FillSeconds = 2.4f, DriftFillSeconds = 5f, FullLine = .75f, StrayLine = .3f;
+    public const float MinReach = 2.8f, MaxReach = 12.6f, MaxYaw = 42f, AimStart = 7f;
+    private const float AimSpeed = 4.8f, AimEase = 16f, WatchSeconds = 2.6f;
+
+    public bool LaneDone(int lane) => Has(lanes,lane);
+    public bool Jetting => pumping >= 0 && release <= 0;
+
+    // Where a jet aimed like this comes down (local x, z of the temple).
+    public static Vector2 Landing(int lane, float yaw, float reach) =>
+        new Vector2(TempleTowerView.StoneX[lane] + Mathf.Sin(yaw * Mathf.Deg2Rad) * reach, TempleTowerView.TrunkZ + Mathf.Cos(yaw * Mathf.Deg2Rad) * reach);
+
+    // The jar the jet falls into now, -1 none.
+    public int JarUnderJet()
+    {
+        if (!Jetting) return -1;
+        Vector2 at = Landing(pumping,aimYaw,aimReach);
+        for (int j = 0; j < 3; j++)
+            if (Vector2.Distance(at,TempleTowerView.JarAt(pumping,j,waterTime)) < TempleTowerView.JarCatch) return j;
+        return -1;
+    }
+
+    // 0..1 while the lane is being worked on: its lowest wanted jar, held down by water in the others.
+    public float LaneLevel(int lane)
+    {
+        float least = 1, stray = 0;
+        for (int j = 0; j < 3; j++)
+            if (Has(wanted[lane],j)) least = Mathf.Min(least,water[lane * 3 + j] / FullLine);
+            else stray = Mathf.Max(stray,water[lane * 3 + j]);
+        return Mathf.Clamp01(least - stray);
+    }
+
+    // One playing step; steer = the runner's keys (x turn, y nearer / farther). True: a stone was raised.
+    public bool AdvanceWater(float dt, Vector2 steer)
+    {
+        waterTime += dt;
+        if (pumping >= 0 && release > 0)
+        {
+            release -= dt;
+            if (release <= 0) { release = 0; pumping = -1; }
+        }
+        else if (pumping >= 0)
+        {
+            turnSpeed = Mathf.MoveTowards(turnSpeed,steer.x * AimSpeed,AimEase * dt);
+            reachSpeed = Mathf.MoveTowards(reachSpeed,steer.y * AimSpeed,AimEase * dt);
+            // The same speed over the water near and far.
+            aimYaw = Mathf.Clamp(aimYaw + turnSpeed / aimReach * Mathf.Rad2Deg * dt,-MaxYaw,MaxYaw);
+            aimReach = Mathf.Clamp(aimReach + reachSpeed * dt,MinReach,MaxReach);
+        }
+        int under = JarUnderJet();
+        for (int lane = 0; lane < 3; lane++)
+        {
+            if (LaneDone(lane)) continue;
+            for (int j = 0; j < 3; j++)
+            {
+                int i = lane * 3 + j;
+                water[i] = lane == pumping && j == under ? Mathf.Min(1,water[i] + dt / (lane == 2 ? DriftFillSeconds : FillSeconds)) : Mathf.Max(0,water[i] - dt / 12f);
+            }
+        }
+        if (under < 0 || !Ready(pumping)) return false;
+        lanes |= 1 << pumping;
+        for (int j = 0; j < 3; j++) water[pumping * 3 + j] = Has(wanted[pumping],j) ? 1 : 0;
+        release = WatchSeconds;
+        int stones = 0; for (int i = 0; i < 3; i++) if (LaneDone(i)) stones++;
+        Progress(2,stones);
+        lastDevice = (int)TempleDevice.Lever * 10 + pumping; lastValue = 2;
+        revision++; Changed?.Invoke(revision,lastDevice,lastValue);
+        return true;
+    }
+    private bool Ready(int lane)
+    {
+        for (int j = 0; j < 3; j++)
+            if (Has(wanted[lane],j) ? water[lane * 3 + j] < FullLine : water[lane * 3 + j] >= StrayLine) return false;
+        return true;
+    }
+
+    // The keys that bring the jet onto a jar (automatic play in the editor).
+    public Vector2 SteerTo(int jar)
+    {
+        Vector2 d = TempleTowerView.JarAt(pumping,jar,waterTime + .15f) - new Vector2(TempleTowerView.StoneX[pumping],TempleTowerView.TrunkZ);
+        float side = (Mathf.Atan2(d.x,d.y) - aimYaw * Mathf.Deg2Rad) * aimReach, far = d.magnitude - aimReach;
+        return new Vector2(Mathf.Clamp((side - turnSpeed * .1f) * 3,-1,1),Mathf.Clamp((far - reachSpeed * .1f) * 3,-1,1));
+    }
+    // The jar to fill next: the one being filled until it is brim-full, then the emptiest wanted one.
+    public int NextJar()
+    {
+        int under = JarUnderJet(), best = 0; float least = 9;
+        if (under >= 0 && Has(wanted[pumping],under) && water[pumping * 3 + under] < 1) return under;
+        for (int j = 0; j < 3; j++)
+            if (Has(wanted[pumping],j) && water[pumping * 3 + j] < least) { least = water[pumping * 3 + j]; best = j; }
+        return best;
+    }
 
     // The runner stood on the far landing: the crossing is done.
-    public bool JarFull(int lane) => StoneUp(lane) && pourTime[lane] >= 1.6f;
-
     public bool CrossWater()
     {
-        if (fire != 3 || Has(solved,1) || !JarFull(0) || !JarFull(1) || !JarFull(2)) return false;
+        if (fire != 3 || Has(solved,1) || lanes != 7) return false;
         Solve(1);
         lastDevice = (int)TempleDevice.Lever * 10 + 9; lastValue = solved;
         revision++; Changed?.Invoke(revision,lastDevice,lastValue);
@@ -164,7 +247,7 @@ public sealed class TempleTowerState : IStageStatePart
             case TempleDevice.Torch: return !Has(bag,0) && fire != 3;
             case TempleDevice.Brazier: return Has(bag,0) && !Has(fire,n);
             case TempleDevice.Statue: return fire == 3 && !Has(solved,0);
-            case TempleDevice.Lever: return fire == 3 && !Has(solved,1) && !JarFull(n) && (n == 0 || JarFull(n-1));
+            case TempleDevice.Lever: return fire == 3 && !Has(solved,1) && !LaneDone(n) && (n == 0 || LaneDone(n-1));
             case TempleDevice.Mirror: return fire == 3 && !Has(solved,2);
             case TempleDevice.Tablet: return Has(solved,n) && !Has(sockets,n) && !Has(bag,n+1);
             case TempleDevice.Socket: return Has(bag,n+1) && !Has(sockets,n);
@@ -195,16 +278,9 @@ public sealed class TempleTowerState : IStageStatePart
                 for (int i = 0; i < 4; i++) if (statues[i] == facing[i]) correct++;
                 Progress(1,correct); if (correct == 4) Solve(0); break;
             case TempleDevice.Lever:
-                if (pumping != n)
-                {
-                    pumping = n; pumpTime = 0; trunks[n] = 0; pourTime[n] = 0;
-                    value = 0; break;
-                }
-                value = trunks[n] = AimedJar;
-                pumping = -1; pourTime[n] = 0;
-                int stones = 0;
-                for (int i = 0; i < 3; i++) if (StoneUp(i)) stones++;
-                Progress(2,stones); break;
+                if (pumping == n) { pumping = -1; value = 0; break; }
+                pumping = n; release = 0; aimYaw = 0; aimReach = AimStart; turnSpeed = reachSpeed = 0;
+                value = 1; break;
             case TempleDevice.Mirror:
                 value = mirrors[n] = (mirrors[n] + 1) % 3;
                 MirrorChanged(); break;

@@ -29,10 +29,14 @@ public class NaWaBaDifficulty : ScriptableObject
     [Header("Stage 1 · patterns (chance per spawn, 0~1)")]
     [Tooltip("A second snowball at the same time.")]
     [SerializeField, Range(0f, 1f)] private float doubleChance = 0.3f;
-    [Tooltip("A row of snowballs across the lane with one gap to slip through.")]
-    [SerializeField, Range(0f, 1f)] private float rowChance;
     [Tooltip("A snowball aimed at the player's lane position.")]
     [SerializeField, Range(0f, 1f)] private float aimedChance;
+    [Tooltip("Seconds between an avalanche passing the player and the next rumble (upper part: x 0.75).")]
+    [SerializeField, Range(1f, 12f)] private float avalancheQuiet = 4f;
+    [Tooltip("Seconds of rumble before it starts at the summit.")]
+    [SerializeField, Range(0.5f, 6f)] private float avalancheWarning = 2.4f;
+    [Tooltip("Avalanches a rock stops for someone before it breaks.")]
+    [SerializeField, Range(1, 5)] private int avalancheRockHits = 2;
     [Tooltip("Altitude shown at the summit of stage 1 (ALT ...m on screen).")]
     [SerializeField, Min(10f)] private float summitMeters = 300f;
 
@@ -140,8 +144,10 @@ public class NaWaBaDifficulty : ScriptableObject
     public float SpawnInterval => spawnInterval;
     public float SpawnHalfWidth => spawnHalfWidth;
     public float SnowballSpeed => snowballSpeed;
+    public float AvalancheQuiet => avalancheQuiet;
+    public float AvalancheWarning => avalancheWarning;
+    public int AvalancheRockHits => avalancheRockHits;
     public float DoubleChance => doubleChance;
-    public float RowChance => rowChance;
     public float AimedChance => aimedChance;
     public float SummitMeters => summitMeters;
     public RespawnPolicy Respawn => respawn;

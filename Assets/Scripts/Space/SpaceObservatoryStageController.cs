@@ -178,12 +178,13 @@ public class SpaceObservatoryStageController : ForestStageBase
 
     private void EnterScope()
     {
+        LearnHint(Hint);   // walking onto it
         inScope = true;
         aimedPattern = aimedStar = -1;
         alignedFor = 0f;
         telescope.InUse = true;
         actor.JumpInputTakenByStage = true;
-        NaWaBaAudio.Play(NaWaBaSfx.Select);
+        StageSound.Play(NaWaBaSfx.Select);
         PlaceAtSeat();
     }
 
@@ -252,10 +253,11 @@ public class SpaceObservatoryStageController : ForestStageBase
         aimSound?.Silence();
         StarPattern found = Patterns[group];
         found.SetMask(found.FoundMask | (1 << star), true);
-        NaWaBaAudio.PlayTone(star, 0.7f);
+        LearnHint(Hint);
+        StageSound.PlayTone(star, 0.7f);
         if (!found.Complete) return;
         UpdateSurvey();
-        NaWaBaAudio.Play(NaWaBaSfx.Discover);
+        StageSound.Play(NaWaBaSfx.Discover);
         Report("checkpoint", $"{RunRecord.Current(gateway).Name} 별자리 {solved}/{Patterns.Length} 관측");
         if (solved < Patterns.Length)
         {

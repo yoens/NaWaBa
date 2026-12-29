@@ -152,6 +152,8 @@ public class GateStageController : MonoBehaviour, IStageFlow
 
         actor.Frozen = true;
         ClimbCameraController followCamera = FindInScene<ClimbCameraController>();
+        GateView.Begin(followCamera, plates);
+        SeeThroughDecor.Begin(followCamera, "tree");
         StageChapter.Arrive("3 · 성문 열기", "성 앞 마당", "굳게 닫힌 성문 위에 등불이 늘어서 있다.");
         intro = playIntro ? StageIntroCamera.For(followCamera) : null;
         if (intro != null) intro.Play(IntroRoute(), followCamera, OnIntroFinished);
@@ -300,7 +302,7 @@ public class GateStageController : MonoBehaviour, IStageFlow
         if (step >= RoundLength)
         {
             state = State.Input;
-            NaWaBaAudio.Cue("Memory_InputReady");
+            StageSound.Cue("Memory_InputReady");
             inputIndex = 0;
             return;
         }
@@ -334,7 +336,7 @@ public class GateStageController : MonoBehaviour, IStageFlow
         if (inputIndex < RoundLength) return;
 
         RunRecord.Player who = RunRecord.Current(gateway);
-        NaWaBaAudio.Play(NaWaBaSfx.Checkpoint);
+        StageSound.Play(NaWaBaSfx.Checkpoint);
         if (usesPersistentGateway)
             gateway.ReportRunEvent("checkpoint", $"{who.Name} 라운드 {round + 1}/{rounds} 성공!");
         state = State.RoundClear;

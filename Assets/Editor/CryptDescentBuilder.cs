@@ -117,9 +117,6 @@ public static class CryptDescentBuilder
 
                 GameObject gate = Gate(gates, $"Gate {k + 1} {(s < 0 ? "L" : "R")}", o + side * tile, out gateHalf);
                 if (s < 0) left[k] = gate; else right[k] = gate;
-
-                // A ghost hovering in each shaft: the player drops straight through it.
-                Ghost(deco, o + side * (1.95f * tile) + Vector3.down * (drop * 0.45f));
             }
             Lamp(lights, o + Vector3.up * 3f, 8f);
             Lamp(lights, low + Z * (2f * tile) + Vector3.up * 3f, 8f);
@@ -418,16 +415,6 @@ public static class CryptDescentBuilder
         Prop(deco, "coffin", end + new Vector3(-tile * 1.4f, 0f, tile * 1.5f), 90f, propScale);
         Prop(deco, "coffin", end + new Vector3(tile * 1.4f, 0f, tile * 1.5f), -90f, propScale);
         Prop(deco, "candle-multiple", end + new Vector3(0f, 0f, tile * 1.8f), 0f, propScale);
-    }
-
-    private static void Ghost(Transform deco, Vector3 position)
-    {
-        GameObject prefab = Kit(GraveyardFolder, "character-ghost");
-        if (prefab == null) return;
-        float scale = 1.3f / Mathf.Max(0.01f, Measure(prefab).size.y);
-        GameObject ghost = Place(deco, prefab, position, 0f, scale);
-        ghost.name = "Ghost (shaft)";
-        Undo.AddComponent<CryptFloat>(ghost);
     }
 
     private static void Prop(Transform parent, string name, Vector3 bottom, float yaw, float scale)

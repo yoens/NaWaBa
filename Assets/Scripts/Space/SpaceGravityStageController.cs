@@ -174,7 +174,8 @@ public class SpaceGravityStageController : ForestStageBase
                 {
                     RunRecord.Player player = RunRecord.Current(gateway);
                     Report("checkpoint", $"{player.Name} 중력 전환실 {i}/{rooms.Length} 통과");
-                    NaWaBaAudio.Play(NaWaBaSfx.Checkpoint);
+                    LearnHint(Hint);
+                    StageSound.Play(NaWaBaSfx.Checkpoint);
                     Show(Loc.F("ROOM {0}/{1}", i + 1, rooms.Length));
                 }
                 cur = i;
@@ -243,7 +244,7 @@ public class SpaceGravityStageController : ForestStageBase
                 if (button != null) button.Pulse();
                 if (pad.IsReset)
                 {
-                    NaWaBaAudio.Play(NaWaBaSfx.Reset);
+                    StageSound.Play(NaWaBaSfx.Reset);
                     Show("ROOM RESET");
                     StartTurn(Quaternion.identity, Mode.Resetting, button);
                 }
@@ -264,7 +265,7 @@ public class SpaceGravityStageController : ForestStageBase
         carryLocal = carryFrame.InverseTransformPoint(Feet);
         carryCell = Room.CellAt(Body);
         if (how == Mode.Turning) turnsMade++;
-        NaWaBaAudio.PlayAt(NaWaBaSfx.Rotate, Room.transform.position, 1f, 0.7f);
+        StageSound.PlayAt(NaWaBaSfx.Rotate, Room.transform.position, 1f, 0.7f);
         actor.Frozen = true;
         actor.ScriptedVelocity = Vector3.zero;
         actor.ScriptedGrounded = false;
@@ -307,7 +308,7 @@ public class SpaceGravityStageController : ForestStageBase
         Put(at);
         actor.ScriptedVelocity = Vector3.down * fallSpeed;
         if ((at - playerTarget).sqrMagnitude > 0.0001f || moving) return;
-        if (crateThudFrame != Time.frameCount) NaWaBaAudio.PlayAt(NaWaBaSfx.Land, at, 0.8f);   // the thud covers it
+        if (crateThudFrame != Time.frameCount) StageSound.PlayAt(NaWaBaSfx.Land, at, 0.8f);   // the thud covers it
         actor.ScriptedVelocity = null;
         actor.ScriptedGrounded = true;
         mode = Mode.Free;
@@ -386,7 +387,7 @@ public class SpaceGravityStageController : ForestStageBase
         // Crates landing in the same frame make one, slightly louder thud.
         if (landed > 0)
         {
-            NaWaBaAudio.Cue("Crate_Land_Heavy", landedAt / landed, Mathf.Min(1f, .72f + .1f * (landed - 1)));
+            StageSound.Cue("Crate_Land_Heavy", landedAt / landed, Mathf.Min(1f, .72f + .1f * (landed - 1)));
             crateThudFrame = Time.frameCount;
         }
         return moving;
@@ -437,7 +438,7 @@ public class SpaceGravityStageController : ForestStageBase
         }
         crateCells[cur][candidate] = to;
         pushesMade++;
-        NaWaBaAudio.PlayAt(NaWaBaSfx.Push, Room.WorldCentre(to), 1f);
+        StageSound.PlayAt(NaWaBaSfx.Push, Room.WorldCentre(to), 1f);
     }
 
     // ---------- for SpaceGravityVisualSync (host) ----------

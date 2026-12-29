@@ -21,6 +21,8 @@ internal sealed class CryptVisualSync : IStageVisualSync, IClientHud
     {
         this.stage = stage;
         course = SceneIndex.Get<CryptCourse>(0);
+        if (GameSession.IsGamePlayer && stage.ThirdPerson)
+            CryptChaseView.Set(Object.FindFirstObjectByType<ClimbCameraController>(FindObjectsInactive.Include), true);
     }
 
     public string Capture() => stage.HudState + "|" + (course != null ? course.GateState : "");

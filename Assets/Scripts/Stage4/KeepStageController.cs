@@ -173,6 +173,9 @@ public class KeepStageController : MonoBehaviour, IStageFlow, ITrapStage
         ClimbCameraController followCamera = FindInScene<ClimbCameraController>();
         StageChapter.Arrive("4 · 성 안 함정 복도", "보물이 잠든 곳으로", "성 안 깊숙한 복도. 어딘가에 보물이 잠들어 있다.");
         intro = playIntro ? StageIntroCamera.For(followCamera) : null;
+        // Over the walls, looking down into the halls: the route runs straight from checkpoint to
+        // checkpoint, so a low flight went through the walls.
+        if (intro != null) intro.SetShot(16f, 11f, 10f);
         if (intro != null) intro.Play(IntroRoute(), followCamera, OnIntroFinished);
         else OnIntroFinished();
     }
@@ -359,7 +362,7 @@ public class KeepStageController : MonoBehaviour, IStageFlow, ITrapStage
         actor.SetRespawnPoint(checkpoint.RespawnPosition, actor.transform.rotation);
         RunRecord.Player player = RunRecord.Current(gateway);
         Debug.Log($"[Keep] checkpoint {CheckpointNumber()} by {player.Name}", this);
-        NaWaBaAudio.Play(NaWaBaSfx.Checkpoint);
+        StageSound.Play(NaWaBaSfx.Checkpoint);
         if (usesPersistentGateway)
             gateway.ReportRunEvent("checkpoint", $"{player.Name} 체크포인트 {CheckpointNumber()}/{checkpoints.Count} 도착!");
         return true;

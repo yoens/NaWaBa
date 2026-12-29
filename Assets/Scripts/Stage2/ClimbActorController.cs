@@ -528,6 +528,19 @@ public class ClimbActorController : MonoBehaviour
         if (body != null) ResetPosition();
     }
 
+    // The stage put the character down somewhere else (the end of a slide): the runner's PC is told
+    // too. Not a respawn point.
+    public void PutAt(Vector3 position, Quaternion rotation)
+    {
+        if (body == null) return;
+        (Vector3 at, Quaternion facing) = (respawnPosition, respawnRotation);
+        respawnPosition = position;
+        respawnRotation = rotation;
+        ResetPosition();
+        respawnPosition = at;
+        respawnRotation = facing;
+    }
+
     // Back to the start of the stage (also forgets any checkpoint).
     public void RespawnAtStart()
     {

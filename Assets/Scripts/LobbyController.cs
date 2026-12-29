@@ -29,6 +29,9 @@ public class LobbyController : MonoBehaviour
     private void Awake()
     {
         new GameObject("Collected Treasures").AddComponent<DeckTreasures>();
+        VoyageLever.Create();
+        new GameObject("Lobby Stairs").AddComponent<LobbyStairs>();
+        new GameObject("Lobby Weather").AddComponent<LobbyWeather>();
     }
 
     private void Start()

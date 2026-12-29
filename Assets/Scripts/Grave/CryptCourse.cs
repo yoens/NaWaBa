@@ -54,6 +54,7 @@ public class CryptCourse : MonoBehaviour
         foreach (GameObject gate in AllGates())
             if (gate != null) gateBase[gate] = gate.transform.localPosition;
         ResetGates();
+        CryptShaftRocks.Build(this);
     }
 
     private IEnumerable<GameObject> AllGates()
@@ -117,7 +118,7 @@ public class CryptCourse : MonoBehaviour
             Place(gate, Mathf.Clamp01(t));
             if (t >= 1f)
             {
-                NaWaBaAudio.Cue("Gate_Clank_Stop", gate.transform.position);
+                StageSound.Cue("Gate_Clank_Stop", gate.transform.position);
                 closing.RemoveAt(i);
             }
             else closing[i] = (gate, t);

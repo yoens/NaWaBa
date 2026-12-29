@@ -228,6 +228,8 @@ public sealed class GameStageClient : MonoBehaviour
         RunnerContact.Reporter = ReportContact;
         actor.Fell -= OnLocalFall;
         actor.Fell += OnLocalFall;
+        actor.JumpPressed -= OnLocalJump;
+        actor.JumpPressed += OnLocalJump;
         actor.HoldFalls = true;   // the host's teleport brings the character back
         State = Turn.Granted;
         Transport?.Send("host", Stamp(new GameAuthorityReady { grantId = grantId, character = MyCharacter }).ToJson(),
@@ -273,6 +275,7 @@ public sealed class GameStageClient : MonoBehaviour
         if (actor != null)
         {
             actor.Fell -= OnLocalFall;
+            actor.JumpPressed -= OnLocalJump;
             actor.HoldFalls = false;
         }
         SetLocalCharacter(false);
@@ -280,6 +283,11 @@ public sealed class GameStageClient : MonoBehaviour
     }
 
     private void OnLocalFall() => ReportContact("fell", -1);
+
+    private void OnLocalJump()
+    {
+        if (State == Turn.Playing && !hostMoves) StageVisualSync.LocalPress(true);
+    }
 
     private void ReportContact(string kind, int index)
     {
@@ -359,6 +367,7 @@ public sealed class GameStageClient : MonoBehaviour
         // A press caught from the input events counts even when it was released in the same frame
         // (IME): it is sent as held for one message, the host reads the rising edge.
         bool interactTap = InputRouter.TakeLocalInteract(), journalTap = InputRouter.TakeLocalJournal();
+        if (interactTap && !hostMoves) StageVisualSync.LocalPress(false);
         bool actionEdge = interactTap || journalTap || interactSent || journalSent;
         if (!actionEdge && Time.unscaledTime < nextInputAt) return;
         bool interactNow = interactTap, journalNow = journalTap;

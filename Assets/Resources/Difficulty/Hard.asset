@@ -19,8 +19,10 @@ MonoBehaviour:
   spawnHalfWidth: 8.5
   snowballSpeed: 8.5
   doubleChance: 0.35
-  rowChance: 0.2
   aimedChance: 0.35
+  avalancheQuiet: 3
+  avalancheWarning: 1.9
+  avalancheRockHits: 1
   summitMeters: 400
   respawn: 1
   courseName: ClimbCourse_Long

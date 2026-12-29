@@ -102,9 +102,9 @@ public class VineStageController : ForestStageBase
     protected override string ChapterSubtitle => "덩굴이 걸린 협곡";
     protected override string ChapterStory => "급류 끝 선착장. 무너진 다리 대신 나무에 걸린 덩굴만 남아 있다.";
     protected override string ContinueCaption => "닫힌 석문과 멈춘 물레 — 마른 수로가 뻗어 있다";
-    protected override string Hint => mode == Mode.Hanging
-        ? "W / S: SWING FORWARD / BACK  ·  A / D: CLIMB UP / DOWN  ·  JUMP: LET GO (AT THE FRONT)"
-        : "JUMP AT A VINE: CATCH  ·  W / S: SWING  ·  A / D: CLIMB  ·  JUMP: LET GO";
+    private const string HangingHint = "W / S: SWING FORWARD / BACK  ·  A / D: CLIMB UP / DOWN  ·  JUMP: LET GO (AT THE FRONT)";
+    private const string WalkingHint = "JUMP AT A VINE: CATCH  ·  W / S: SWING  ·  A / D: CLIMB  ·  JUMP: LET GO";
+    protected override string Hint => mode == Mode.Hanging ? HangingHint : WalkingHint;
     protected override bool CountingPlay => true;
     protected override bool HoldActor => mode != Mode.Walking;
     // Checkpoints and the clear count on foot (a game player's flight passes through them).
@@ -628,8 +628,10 @@ public class VineStageController : ForestStageBase
         if (phase != Phase.Playing || mode != Mode.Walking || !RunnerOnFoot || checkpoint.Order <= checkpointOrder) return false;
         checkpointOrder = checkpoint.Order;
         actor.SetRespawnPoint(checkpoint.RespawnPosition, checkpoint.transform.rotation);
+        LearnHint(HangingHint);
+        LearnHint(WalkingHint);
         Show(Loc.F("CHECKPOINT {0}", checkpointOrder));
-        NaWaBaAudio.Play(NaWaBaSfx.Checkpoint);
+        StageSound.Play(NaWaBaSfx.Checkpoint);
         RunRecord.Player player = RunRecord.Current(gateway);
         Report("checkpoint", $"{player.Name} 체크포인트 {checkpointOrder} 도착!");
         return true;

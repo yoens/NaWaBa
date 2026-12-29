@@ -305,7 +305,7 @@ public class GraveStageController : MonoBehaviour, IStageFlow
         actor.SetRespawnPoint(checkpoint.RespawnPosition, actor.transform.rotation);
         RunRecord.Player player = RunRecord.Current(gateway);
         Debug.Log($"[Grave] checkpoint {CheckpointNumber()} by {player.Name}", this);
-        NaWaBaAudio.Play(NaWaBaSfx.Checkpoint);
+        StageSound.Play(NaWaBaSfx.Checkpoint);
         if (usesPersistentGateway)
             gateway.ReportRunEvent("checkpoint", $"{player.Name} 체크포인트 {CheckpointNumber()}/{checkpoints.Count} 도착!");
         return true;

@@ -4,6 +4,8 @@ using UnityEngine;
 // around it spinning, a warm light comes up. Used by the last game of a region (stage 4's exit
 // chest, the mirror cave's treasure). The coins are children placed by the builder (their
 // placed position is where they float); they stay hidden until Open().
+// In an island's last game the island's relic (RelicModel) stands in the chest's place (2026-12-29);
+// the chest stays only as the thing to bump into. "Chest" is then the relic.
 public class TreasureChestFx : MonoBehaviour
 {
     [SerializeField] private Transform chest;
@@ -13,6 +15,7 @@ public class TreasureChestFx : MonoBehaviour
     [SerializeField] private float glowIntensity = 4f;
     [SerializeField] private float coinSpin = 240f;
 
+    private Transform bump;   // the replaced chest model: invisible, still solid
     private Vector3 chestScale;
     private Vector3[] coinHome, coinScale, coinFrom;
     private float t = -1f;
@@ -34,6 +37,7 @@ public class TreasureChestFx : MonoBehaviour
 
     private void Awake()
     {
+        ShowRelic();
         if (chest != null) chestScale = chest.localScale;
         coinHome = new Vector3[coins.Length];
         coinScale = new Vector3[coins.Length];
@@ -49,6 +53,37 @@ public class TreasureChestFx : MonoBehaviour
             glow.intensity = 0f;
             glow.enabled = false;
         }
+    }
+
+    private void ShowRelic()
+    {
+        int region = NaWaBaStageList.Instance != null ? NaWaBaStageList.Instance.RegionOf(gameObject.scene.name) : -1;
+        if (chest == null || region < 0 || region >= RelicModel.Count) return;
+        bump = chest;
+        foreach (Renderer r in bump.GetComponentsInChildren<Renderer>()) r.enabled = false;
+        Transform relic = RelicModel.Build(null, region, DeckTreasures.FoundTier(region)).transform;
+        relic.SetPositionAndRotation(bump.position, Quaternion.Euler(0f, transform.eulerAngles.y, 0f));
+        relic.SetParent(bump.parent, true);
+        chest = relic;
+    }
+
+    // The relic's front looks to where people come from. In the castle's corner that is not the
+    // side the chest's marker says: take the most open one.
+    private void Start()
+    {
+        if (bump == null || IsOpen) return;
+        float Clear(Vector3 way) => Physics.Raycast(chest.position + way * 1.1f + Vector3.up * 0.7f, way, out RaycastHit hit, 30f,
+            LayerMask.GetMask("Default", "Ground"), QueryTriggerInteraction.Ignore) ? hit.distance : 30f;
+        Quaternion best = chest.rotation;
+        float room = Clear(best * Vector3.back);
+        if (room >= 4f) return;
+        for (int i = 1; i < 4; i++)
+        {
+            Quaternion turn = chest.rotation * Quaternion.Euler(0f, i * 90f, 0f);
+            float here = Clear(turn * Vector3.back);
+            if (here > room + 0.5f) { room = here; best = turn; }
+        }
+        chest.rotation = best;
     }
 
     public void Open()
@@ -68,6 +103,7 @@ public class TreasureChestFx : MonoBehaviour
         if (!IsOpen) Open();
         if (Collected) return;
         collectAt = t;
+        if (bump != null) foreach (Collider c in bump.GetComponentsInChildren<Collider>()) c.enabled = false;
         if (chest != null) chest.localScale = chestScale;
         coinFrom = new Vector3[coins.Length];
         for (int i = 0; i < coins.Length; i++)

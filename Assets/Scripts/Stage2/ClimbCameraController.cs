@@ -240,6 +240,15 @@ public class ClimbCameraController : MonoBehaviour
         }
     }
 
+    // "position" pulled in to where nothing solid is between it and the pivot.
+    internal Vector3 ClearOfWalls(Vector3 pivot, Vector3 position)
+    {
+        Vector3 way = pivot - position;
+        if (way.sqrMagnitude < 0.0001f) return position;
+        FollowPoseAt(pivot, Quaternion.LookRotation(way), way.magnitude, out Vector3 clear, out _);
+        return clear;
+    }
+
     private void FollowPoseAt(Vector3 pivot, Quaternion rotation, float range, out Vector3 position, out Quaternion cameraRotation)
     {
         Vector3 backward = rotation * Vector3.back;

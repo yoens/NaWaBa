@@ -197,7 +197,8 @@ public class SpaceDebrisStageController : ForestStageBase
         {
             if (pos.z < beacons[i]) break;
             beaconReached = i;
-            NaWaBaAudio.Play(NaWaBaSfx.Checkpoint);
+            LearnHint(Hint);
+            StageSound.Play(NaWaBaSfx.Checkpoint);
             Show(Loc.F("BEACON {0}/{1}", i + 1, beacons.Length));
             RunRecord.Player player = RunRecord.Current(gateway);
             Report("checkpoint", $"{player.Name} 항로 표지 {i + 1}/{beacons.Length} 통과");
@@ -217,7 +218,7 @@ public class SpaceDebrisStageController : ForestStageBase
         if (jump)
         {
             engine = !engine;
-            NaWaBaAudio.PlayShipEngine(engine);
+            StageSound.PlayShipEngine(engine);
         }
         vel.z = engine ? Mathf.MoveTowards(vel.z, maxSpeed, thrust * dt) : Mathf.MoveTowards(vel.z, 0f, brake * dt);
         vel.x = Side(vel.x, move.x, dt);
@@ -275,14 +276,14 @@ public class SpaceDebrisStageController : ForestStageBase
                 {
                     flight = Flight.Pushing;
                     offLine = 0f;
-                    NaWaBaAudio.PlayShipEngine(true);
+                    StageSound.PlayShipEngine(true);
                 }
                 break;
             case Flight.Pushing:
                 if (jump)
                 {
                     flight = Flight.Holding;
-                    NaWaBaAudio.PlayShipEngine(false);
+                    StageSound.PlayShipEngine(false);
                     break;
                 }
                 pos.z += pushSpeed * dt;
@@ -302,7 +303,7 @@ public class SpaceDebrisStageController : ForestStageBase
     {
         hullLeft--;
         bumps++;
-        NaWaBaAudio.Play(NaWaBaSfx.Hit);
+        StageSound.Play(NaWaBaSfx.Hit);
         rollRate += (Random.value < 0.5f ? -1f : 1f) * 25f;
         flight = Flight.Lining;
         if (hullLeft > 0)
@@ -329,7 +330,7 @@ public class SpaceDebrisStageController : ForestStageBase
     {
         hullLeft--;
         safeLeft = safeAfterHit;
-        NaWaBaAudio.Play(NaWaBaSfx.Hit);
+        StageSound.Play(NaWaBaSfx.Hit);
         Vector3 away = course.InverseTransformDirection(centre - hazard.NearestCentre(centre));
         if (away.sqrMagnitude < 0.01f) away = Vector3.back;
         vel = away.normalized * knock;
@@ -347,7 +348,7 @@ public class SpaceDebrisStageController : ForestStageBase
         breaks++;
         RunRecord.Player player = RunRecord.NoteFail(gateway);
         Report("failed", $"{player.Name} 탐사선 고장! 마지막 표지에서 다시");
-        NaWaBaAudio.Play(NaWaBaSfx.Fail);
+        StageSound.Play(NaWaBaSfx.Fail);
         Show("THE CRAFT BROKE! BACK TO THE LAST BEACON", 2.4f);
         hullLeft = hull;
         pos = new Vector3(0f, 0f, beaconReached >= 0 ? beacons[beaconReached] : 0f);

@@ -70,7 +70,7 @@ public sealed class GameHostNet : MonoBehaviour
             if (peer.accepted && peer.loadedScene == LobbyScene) anyoneInLobby = true;
         if (!anyoneInLobby) return;
         transport.Broadcast(Stamp(new GameLobbyRoster {
-            avatars = LobbyAvatars().ToArray(), treasureMask = WorldProgress.TreasureMask,
+            avatars = LobbyAvatars().ToArray(), relics = WorldProgress.Relics,
             difficulty = GameSession.Difficulty != null ? GameSession.Difficulty.name : "",
             seq = ++rosterSeq
         }).ToJson(),
@@ -214,7 +214,7 @@ public sealed class GameHostNet : MonoBehaviour
     }
 
     private GameLoadStage LoadMessage() => Stamp(new GameLoadStage {
-        treasureMask = WorldProgress.TreasureMask, scene = PlayerScene, stageIndex = stageIndex, runSeed = RunSeed, phase = Phase,
+        relics = WorldProgress.Relics, scene = PlayerScene, stageIndex = stageIndex, runSeed = RunSeed, phase = Phase,
         difficulty = GameSession.Difficulty != null ? GameSession.Difficulty.name : ""
     });
 
@@ -255,7 +255,7 @@ public sealed class GameHostNet : MonoBehaviour
             var pick = GameProtocol.Parse<GameChart>(json);
             if (Phase == "map" && peer.loadedEpoch == StageEpoch && pick != null &&
                 pick.stageEpoch == StageEpoch && pick.runId == RunId)
-                FindFirstObjectByType<WorldMapController>()?.Propose(pick.index, peer.nickname);
+                FindFirstObjectByType<WorldMapController>()?.ReceiveOrder(pick, peer);
             return;
         }
         if (head.t == GameLobbyState.Type)

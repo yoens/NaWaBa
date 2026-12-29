@@ -12,6 +12,7 @@ public static class SnowSlopeBuilder
     // Stage 2 starts on a copy of this summit and jumps onto these first platforms.
     private const string CoursePath = "Assets/Data/ClimbCourse_Long.asset";
     private const int PreviewSteps = 4;
+    private const float LongRun = 105f;
 
     // Beyond the summit's open edge: the first platforms of stage 2, clouds below them, and the
     // castle far away - so reaching the summit already shows where the run goes next.
@@ -76,6 +77,14 @@ public static class SnowSlopeBuilder
         Undo.IncrementCurrentGroup();
         int group = Undo.GetCurrentGroup();
         Undo.SetCurrentGroupName("Build Snow Slope");
+        // The avalanche game needs the long slope (2026-12-29); a longer one is kept.
+        var numbers = new SerializedObject(slope);
+        SerializedProperty run = numbers.FindProperty("run");
+        if (run.floatValue < LongRun)
+        {
+            run.floatValue = LongRun;
+            numbers.ApplyModifiedProperties();
+        }
         GameObject root = slope.BuildInEditor();
         BuildNextStageView(slope, root);
         Undo.CollapseUndoOperations(group);
@@ -85,10 +94,10 @@ public static class SnowSlopeBuilder
         int obstacles = root.GetComponentsInChildren<SnowObstacle>().Length;
         bool view = root.transform.Find("NextStageView") != null;
         EditorUtility.DisplayDialog("NaWaBa · 눈 비탈",
-            $"비탈을 만들었습니다. (장애물 {obstacles}개)\n" +
+            $"비탈을 만들었습니다. (바위 {obstacles}개)\n" +
             (view ? "정상 너머로 2스테이지의 첫 발판과 멀리 성이 보입니다.\n\n" : "\n") +
             "Hierarchy의 SnowSlope > SnowSlope (built) 아래 오브젝트를 자유롭게 옮기거나 지우세요.\n" +
-            "• 장애물을 늘리려면 Obstacles 안의 것을 Ctrl+D로 복제\n" +
+            "• 숨을 바위를 늘리려면 Obstacles 안의 것을 Ctrl+D로 복제\n" +
             "• 비탈 길이·폭·각도를 바꾸면 이 메뉴를 다시 실행\n\n씬을 저장(Ctrl+S)하세요.", "OK");
     }
 }

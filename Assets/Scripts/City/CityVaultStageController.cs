@@ -170,7 +170,7 @@ public class CityVaultStageController : ForestStageBase
     private void ReachCheckpoint()
     {
         ShowCheckpoint(true);
-        NaWaBaAudio.Play(NaWaBaSfx.Checkpoint);
+        StageSound.Play(NaWaBaSfx.Checkpoint);
         Show("CHECKPOINT ROOFTOP!", 2f);
         Report("checkpoint", $"{RunRecord.Current(gateway).Name} 체크포인트 옥상 도착!");
     }

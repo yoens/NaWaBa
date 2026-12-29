@@ -326,6 +326,7 @@ public class RiverStageController : MonoBehaviour, IStageFlow
         speed = 0f;
         slowFactor = 1f;
         invulnerable = 0f;
+        leaningOn = null;
         hullLeft = hull;
         elapsed = 0f;
         failedOnTime = false;
@@ -399,12 +400,12 @@ public class RiverStageController : MonoBehaviour, IStageFlow
                 if (timer > 0f && number != countdownShown)
                 {
                     countdownShown = number;   // also ticks again when the countdown restarts
-                    NaWaBaAudio.Play(NaWaBaSfx.Countdown);
+                    StageSound.Play(NaWaBaSfx.Countdown);
                 }
                 if (timer <= 0f)
                 {
                     countdownShown = -1;
-                    NaWaBaAudio.Play(NaWaBaSfx.CountdownGo);
+                    StageSound.Play(NaWaBaSfx.CountdownGo);
                     state = State.Running;
                     speed = RiverCourse.CurrentSpeed;
                     invulnerable = startGrace;
@@ -462,6 +463,7 @@ public class RiverStageController : MonoBehaviour, IStageFlow
         slowFactor = Mathf.MoveTowards(slowFactor, 1f, dt / slowRecover);
         float wanted = RiverCourse.CurrentSpeed * factor * slowFactor * (scraping ? 0.8f : 1f);
         speed = Mathf.MoveTowards(speed, wanted, dt * 9f);
+        if (leanLeft > 0f) leanLeft -= dt;
         if (invulnerable > 0f) invulnerable = Mathf.Max(0f, invulnerable - dt);
 
         Move(dt, move.x);
@@ -471,6 +473,11 @@ public class RiverStageController : MonoBehaviour, IStageFlow
         // Never stuck: whatever it rubs against, the current keeps the boat going.
         if (state == State.Running) speed = Mathf.Max(speed, RiverCourse.CurrentSpeed * 0.35f);
     }
+
+    // The obstacle hit last hurts again only after the boat was clear of it for this long.
+    private const float LeanGap = 2f;
+    private RiverObstacle leaningOn;
+    private float leanLeft;
 
     // Downstream by the speed, sideways by the steering (and the bend's push); changes lane at the ends.
     private void Move(float dt, float steer)
@@ -579,7 +586,15 @@ public class RiverStageController : MonoBehaviour, IStageFlow
                 continue;
             }
             lateralVelocity = sign * sideSpeed * 0.6f;
-            if (invulnerable <= 0f) Hit(o);
+            // Leaning on the obstacle that was just hit: one crash, not another one every time the
+            // short safety runs out.
+            if (o == leaningOn && leanLeft > 0f) leanLeft = LeanGap;
+            else if (invulnerable <= 0f)
+            {
+                leaningOn = o;
+                leanLeft = LeanGap;
+                Hit(o);
+            }
             if (state != State.Running) return;
         }
     }
@@ -992,6 +1007,7 @@ public class RiverStageController : MonoBehaviour, IStageFlow
         if (running && boat != null)
             foreach (RiverFloater floater in floaters)
                 if (floater != null) floater.CheckBoatContact(boat, boatRadius, boatHalfLength);
+        if (running && boat != null) SceneSound.Sustain(ref waterSound, boat, "Boat_Water_Loop", .38f);
         if (runnerSim && (!myTurn || !running || look.tryNumber != simTry)) StopRunnerSim();
         if (!runnerSim && myTurn && running && look.tryNumber != parkedTry) StartRunnerSim();
 
@@ -1042,6 +1058,7 @@ public class RiverStageController : MonoBehaviour, IStageFlow
         lateralVelocity = look.lv;
         speed = look.speed;
         invulnerable = look.invulnerable;
+        leaningOn = null;
         slowFactor = 1f;
         bendPushNow = 0f;
         scraping = false;
@@ -1074,7 +1091,7 @@ public class RiverStageController : MonoBehaviour, IStageFlow
         shake = 0.7f;
         hitFlash = 1f;
         o.Flash();
-        o.PlayImpact();
+        o.PlayImpact(predicted: true);
         RunnerContact.Report("river", o);
     }
 

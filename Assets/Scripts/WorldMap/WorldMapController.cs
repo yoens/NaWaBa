@@ -3,7 +3,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 // Everyone can chart a route. Only the host starts it or changes saved data.
-public class WorldMapController : MonoBehaviour
+public partial class WorldMapController : MonoBehaviour
 {
     [SerializeField] private Camera mapCamera;
     [SerializeField] private Transform selectMarker;
@@ -28,47 +28,43 @@ public class WorldMapController : MonoBehaviour
     private readonly List<WorldMapRegion> regions = new List<WorldMapRegion>();
     private NaWaBaStageList list;
     private RemoteInputGateway gateway;
-    private int selected, leg;
+    private int selected;
     private string navigator = "";
-    private float[] hostTimes;
+    private string[] hostRecords;   // game player's PC: the host's island records
     private GameChart pending;
 
+    // Every island is played from its first game (2026-12-29: no choosing a game).
     private int Index => list == null || selected >= regions.Count ? -1 :
-        list.stages.FindIndex(x => x.region == regions[selected].RegionIndex) + leg;
+        list.stages.FindIndex(x => x.region == regions[selected].RegionIndex);
 
     public void Publish(string peer = null)
     {
         var host = GameHostNet.Instance;
         if (host == null || Index < 0 || !host.AnyoneInStage) return;
         var chart = host.Stamp(new GameChart { index = Index, navigator = navigator,
-            times = list.stages.ConvertAll(x => RunRecord.Best(x.sceneName)).ToArray() });
+            records = string.Join("|", regions.ConvertAll(r => IslandRecords.Raw(r.RegionIndex))) });
+        if (atSea) WriteVoyage(chart);
         if (peer == null) host.Transport.Broadcast(chart.ToJson(), MessageClass.Reliable);
         else host.Transport.Send(peer, chart.ToJson(), MessageClass.Reliable);
     }
 
-    public void Receive(GameChart chart) => pending = chart;
+    public void Receive(GameChart chart)
+    {
+        if (atSea) ReadVoyage(chart);
+        if (!string.IsNullOrEmpty(chart.records)) pending = chart;
+    }
 
     public void Propose(int index, string name)
     {
         if (Busy || list == null || index < 0 || index >= list.stages.Count) return;
         var stage = list.stages[index];
         int island = regions.FindIndex(r => r.RegionIndex == stage.region);
-        if (island < 0 || !StageSceneLoader.CanLoad(stage.sceneName)) return;
+        if (island < 0 || (atSea && !Known(island)) || !StageSceneLoader.CanLoad(stage.sceneName)) return;
         Select(island, false);
-        leg = index - list.stages.FindIndex(x => x.region == stage.region);
         navigator = name;
         if (!GameSession.IsGamePlayer) Publish();
     }
 
-    private void Choose(int slot)
-    {
-        int count = list.StageCountOfRegion(regions[selected].RegionIndex);
-        if (count == 0) return;
-        leg = (slot + count) % count;
-        navigator = "";
-        NaWaBaAudio.Play(NaWaBaSfx.UiMove);
-        if (!GameSession.IsGamePlayer) Publish();
-    }
     private int unlockingRegion = -1;
     private float unlockWait;
     private bool loading, confirmReset;
@@ -141,6 +137,12 @@ public class WorldMapController : MonoBehaviour
             : WorldProgress.LastRegion >= 0 ? WorldProgress.LastRegion : 0;
         selected = Mathf.Max(0, regions.FindIndex(r => r.RegionIndex == focus));
         selectedAt = Time.unscaledTime;
+        if (tableView && tableShip != null && mapCamera != null && regions.Count >= 5)
+        {
+            BeginVoyage();
+            Publish();
+            return;
+        }
         Publish();
         if (justUnlocked >= 0 && selected < regions.Count && regions[selected].RegionIndex == justUnlocked)
         {
@@ -183,6 +185,7 @@ public class WorldMapController : MonoBehaviour
 
     private void OnDestroy()
     {
+        if (atSea) EndVoyage();
         if (islandCamera != null) islandCamera.targetTexture = null;
         if (islandView != null) Destroy(islandView);
         if (islandEtching != null) Destroy(islandEtching);
@@ -197,6 +200,17 @@ public class WorldMapController : MonoBehaviour
         if (gateway != null) gateway.AllowRemoteApproval = false;
         float dt = Time.unscaledDeltaTime;
         // A key or click that skips the opening must not also choose or start a region.
+        if (atSea)
+        {
+            if (pending != null)
+            {
+                hostRecords = pending.records.Split('|');
+                Propose(pending.index, pending.navigator);
+                pending = null;
+            }
+            if (!loading) TickVoyage(dt);
+            return;
+        }
         bool opening = Introducing;
         if (tableView)
         {
@@ -212,7 +226,7 @@ public class WorldMapController : MonoBehaviour
         }
         if (pending != null)
         {
-            hostTimes = pending.times;
+            hostRecords = pending.records.Split('|');
             Propose(pending.index, pending.navigator);
             pending = null;
         }
@@ -484,8 +498,6 @@ public class WorldMapController : MonoBehaviour
         {
             if (keyboard.leftArrowKey.wasPressedThisFrame || keyboard.aKey.wasPressedThisFrame) Select(selected - 1);
             if (keyboard.rightArrowKey.wasPressedThisFrame || keyboard.dKey.wasPressedThisFrame) Select(selected + 1);
-            if (keyboard.upArrowKey.wasPressedThisFrame || keyboard.wKey.wasPressedThisFrame) Choose(leg - 1);
-            if (keyboard.downArrowKey.wasPressedThisFrame || keyboard.sKey.wasPressedThisFrame) Choose(leg + 1);
             if (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame ||
                 keyboard.spaceKey.wasPressedThisFrame)
                 StartSelected();
@@ -496,11 +508,11 @@ public class WorldMapController : MonoBehaviour
     private void Select(int index, bool publish = true)
     {
         if (regions.Count == 0) return;
+        if (atSea && !Known(index)) return;
         int before = selected;
         selected = Mathf.Clamp(index, 0, regions.Count - 1);
         if (selected != before)
         {
-            leg = 0;
             navigator = "";
             if (publish && !GameSession.IsGamePlayer) Publish();
             selectedAt = Time.unscaledTime;
@@ -517,7 +529,7 @@ public class WorldMapController : MonoBehaviour
 
     private void StartSelected()
     {
-        if (Busy || selected >= regions.Count) return;
+        if (Busy || selected >= regions.Count || (atSea && (!docked || overview))) return;
         int region = regions[selected].RegionIndex;
         string scene = PlayableScene(region);
         if (string.IsNullOrEmpty(scene))
@@ -529,7 +541,7 @@ public class WorldMapController : MonoBehaviour
         if (GameSession.IsGamePlayer)
         {
             var client = GameClientSession.Instance;
-            client.Transport.Send("host", new GameChart { index = Index, runId = client.Gate.RunId,
+            client.Transport.Send("host", new GameChart { index = Index, helmEpoch = helmEpoch, runId = client.Gate.RunId,
                 stageEpoch = client.Gate.StageEpoch }.ToJson(), MessageClass.Reliable);
             return;
         }
@@ -553,12 +565,10 @@ public class WorldMapController : MonoBehaviour
 
     private string PlayableScene(int region)
     {
-        if (list == null || !WorldProgress.IsUnlocked(region) || region >= list.RegionCount) return "";
+        if (list == null || !(atSea ? Known(region) : WorldProgress.IsUnlocked(region)) || region >= list.RegionCount) return "";
         int first = list.stages.FindIndex(x => x.region == region);
         if (first < 0) return "";
-        int index = selected < regions.Count && regions[selected].RegionIndex == region ? first + leg : first;
-        if (index >= list.stages.Count || list.stages[index].region != region) return "";
-        string scene = list.stages[index].sceneName;
+        string scene = list.stages[first].sceneName;
         return StageSceneLoader.CanLoad(scene) ? scene : "";
     }
 
@@ -576,7 +586,7 @@ public class WorldMapController : MonoBehaviour
 
     private string StateTag(int region)
     {
-        if (!WorldProgress.IsUnlocked(region) || region == unlockingRegion) return "LOCKED";
+        if (!(atSea ? Known(region) : WorldProgress.IsUnlocked(region)) || region == unlockingRegion) return "LOCKED";
         if (string.IsNullOrEmpty(PlayableScene(region))) return "COMING SOON";
         return "OPEN";
     }
@@ -589,7 +599,8 @@ public class WorldMapController : MonoBehaviour
         if (alpha > 0f)
         {
             GUI.color = new Color(1f, 1f, 1f, alpha);
-            DrawMapGUI();
+            if (atSea) DrawVoyage();
+            else DrawMapGUI();
             GUI.color = Color.white;
         }
         if (intro >= 0f && intro < IntroEnd)
@@ -684,8 +695,10 @@ public class WorldMapController : MonoBehaviour
         float w = VoyageChart.W, h = VoyageChart.H;
         float width = Mathf.Min(780f, w - 32f), height = 216f;
         panelRect = new Rect((w - width) / 2f, h - height - 20f, width, height);
-        string keys = Loc.Korean ? "← → 섬 선택   ·   ↑ ↓ 게임 선택   ·   ENTER " + (GameSession.IsGamePlayer ? "항로 제안" : "출발")
-            : "← → Island   ·   ↑ ↓ Game   ·   ENTER " + (GameSession.IsGamePlayer ? "Suggest" : "Depart");
+        string keys = Loc.Korean ? "← → 섬 선택   ·   ENTER " + (GameSession.IsGamePlayer ? "항로 제안" : "출발")
+            : "← → Island   ·   ENTER " + (GameSession.IsGamePlayer ? "Suggest" : "Depart");
+        if (atSea) keys = Loc.Korean ? "ENTER: " + (GameSession.IsGamePlayer ? "시작 제안" : "시작") + "   ·   M: 지도"
+            : "ENTER: " + (GameSession.IsGamePlayer ? "Suggest starting" : "Start") + "   ·   M: Map";
         if (tableView)
         {
             float kw = NaWaBaGUI.Measure(keys, 16).x + 40f;
@@ -721,20 +734,12 @@ public class WorldMapController : MonoBehaviour
         }
         if (Index >= 0 && Index < list.stages.Count && list.stages[Index].region == region)
         {
-            float best = GameSession.IsGamePlayer ? (hostTimes != null && Index < hostTimes.Length ? hostTimes[Index] : 0f)
-                : RunRecord.Best(list.stages[Index].sceneName);
-            string line = (string.IsNullOrEmpty(navigator) ? "" : navigator + "  ·  ") +
-                (Loc.Korean ? "최고 기록  " : "Best  ") + (best > 0 ? RunRecord.Clock(best) : "--:--.--");
-            NaWaBaGUI.Label(new Rect(textLeft, panelRect.y + 50, textWidth, 26), line, 18, VoyageChart.Ink, TextAnchor.MiddleLeft, false, false);
             int count = list.StageCountOfRegion(region);
-            float step = (width - 44f) / count;
-            GUI.enabled = !Busy && !NaWaBaSettings.IsOpen;
-            for (int i = 0; i < count; i++)
-            {
-                var stage = list.stages[Index - leg + i];
-                if (VoyageChart.Button(new Rect(panelRect.x + 26 + step * i, panelRect.y + 86, step - 8, 44),
-                    Loc.StageName(stage.title.Substring(stage.title.IndexOf('·') + 1).Trim()), i == leg ? UITone.Success : UITone.Neutral, 16)) Choose(i);
-            }
+            string level = IslandRecords.LevelName(IslandRecords.CurrentLevel, true);
+            string line = Loc.Korean ? $"게임 {count}개  ·  1게임부터 차례로  ·  {level} 난이도 기록" : $"{count} games  ·  in order from game 1  ·  {level} records";
+            if (!string.IsNullOrEmpty(navigator)) line = (Loc.Korean ? navigator + "님의 제안" : navigator + "'s suggestion") + "  ·  " + line;
+            NaWaBaGUI.Label(new Rect(textLeft, panelRect.y + 50, textWidth, 26), line, 18, VoyageChart.Ink, TextAnchor.MiddleLeft, false, false);
+            DrawRecords(new Rect(panelRect.x + 26, panelRect.y + 88, width - 52f, 46), region);
         }
 
         float y = panelRect.yMax - 72f, bw = (width - 52f - 32f) / 3f;
@@ -742,7 +747,7 @@ public class WorldMapController : MonoBehaviour
         bool playable = !string.IsNullOrEmpty(PlayableScene(region));
         bool canChoose = !Busy && !NaWaBaSettings.IsOpen;
         GUI.enabled = playable && canChoose;
-        if (VoyageChart.Button(new Rect(x0, y, bw, 52), GameSession.IsGamePlayer ? (Loc.Korean ? "항로 제안" : "SUGGEST") : Loc.T("START"), playable ? UITone.Success : UITone.Neutral, 22)) StartSelected();
+        if (VoyageChart.Button(new Rect(x0, y, bw, 52), GameSession.IsGamePlayer ? (Loc.Korean ? (atSea ? "시작 제안" : "항로 제안") : "SUGGEST") : Loc.T("START"), playable ? UITone.Success : UITone.Neutral, 22)) StartSelected();
         GUI.enabled = canChoose && !GameSession.IsGamePlayer;
         if (VoyageChart.Button(new Rect(x0 + bw + 16f, y, bw, 52), Loc.T("LOBBY"), UITone.Neutral, 20)) ReturnToLobby();
         if (!confirmReset)
@@ -760,8 +765,12 @@ public class WorldMapController : MonoBehaviour
             {
                 NaWaBaAudio.Play(NaWaBaSfx.Reset);
                 WorldProgress.ResetAll();
-                foreach (WorldMapRegion r in regions) r.ShowLocked(!WorldProgress.IsUnlocked(r.RegionIndex));
-                Select(0);
+                if (atSea) ResetVoyage();
+                else
+                {
+                    foreach (WorldMapRegion r in regions) r.ShowLocked(!WorldProgress.IsUnlocked(r.RegionIndex));
+                    Select(0);
+                }
             }
             if (VoyageChart.Button(new Rect(x0 + (bw + 16f) * 2f + half + 8f, y, half, 52), Loc.T("NO"), UITone.Neutral, 18))
             {
@@ -770,5 +779,25 @@ public class WorldMapController : MonoBehaviour
             }
         }
         GUI.enabled = true;
+    }
+
+    // The island's three best total times on the current difficulty (on a game player's PC: the host's).
+    private void DrawRecords(Rect row, int region)
+    {
+        int at = regions.FindIndex(r => r.RegionIndex == region);
+        List<IslandRecords.Entry> best = !GameSession.IsGamePlayer ? IslandRecords.Of(region, IslandRecords.CurrentLevel)
+            : IslandRecords.OfLevel(hostRecords != null && at >= 0 && at < hostRecords.Length ? hostRecords[at] : "", IslandRecords.CurrentLevel);
+        const float gap = 12f;
+        float cell = (row.width - gap * (IslandRecords.Places - 1)) / IslandRecords.Places;
+        Color tint = VoyageChart.Ink;
+        tint.a = 0.09f;
+        for (int i = 0; i < IslandRecords.Places; i++)
+        {
+            var box = new Rect(row.x + (cell + gap) * i, row.y, cell, row.height);
+            NaWaBaGUI.Fill(box, tint);
+            string text = (Loc.Korean ? $"{i + 1}위   " : $"#{i + 1}   ") + (i < best.Count
+                ? IslandRecords.Clock(best[i]) : "--:--.--");
+            NaWaBaGUI.Label(box, text, 18, VoyageChart.Ink, TextAnchor.MiddleCenter, i == 0, false);
+        }
     }
 }

@@ -20,8 +20,11 @@ public class RuinDoor : MonoBehaviour
     public bool Frozen { get; set; }
 
     // WorldSync positions the slab. Its visibility and collision also change at the bottom.
+    public bool ShownOpen { get; private set; }
+
     public void ShowOpen(bool open)
     {
+        ShownOpen = open;
         foreach (Collider part in GetComponentsInChildren<Collider>(true)) part.enabled = !open;
         foreach (Renderer part in GetComponentsInChildren<Renderer>(true)) part.enabled = !open;
     }
@@ -60,7 +63,7 @@ public class RuinDoor : MonoBehaviour
         opening = true;
         if (NaWaBaStageList.Instance?.RegionOf(gameObject.scene.name) == 4)
             NaWaBaAudio.PlaySpaceDoor(true, transform.position);
-        else NaWaBaAudio.PlayAt(NaWaBaSfx.DoorStone, transform.position);
+        else StageSound.PlayAt(NaWaBaSfx.DoorStone, transform.position);
     }
 
     public void Close()
@@ -69,7 +72,7 @@ public class RuinDoor : MonoBehaviour
         if (t > 0f || opening)
         {
             seen = true;
-            NaWaBaAudio.PlayAt(NaWaBaSfx.DoorClose, transform.position);
+            StageSound.PlayAt(NaWaBaSfx.DoorClose, transform.position);
         }
         t = 0f;
         opening = false;

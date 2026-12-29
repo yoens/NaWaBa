@@ -54,7 +54,7 @@ public static class NaWaBaGUI
             switch (item.kind)
             {
                 case 0: Status(item.text, Mathf.Clamp(item.y, 0f, H - 40f)); break;
-                case 1: Hint(item.text, item.y < 0f ? -1f : Mathf.Clamp01(item.y) * H); break;
+                case 1: Hint(item.text, item.y < 0f ? -1f : Mathf.Clamp01(item.y) * H, Mathf.Clamp01(item.height)); break;
                 case 2:
                     UITone tone = System.Enum.IsDefined(typeof(UITone), item.tone) ? (UITone)item.tone : UITone.Panel;
                     Banner(item.text, tone, Mathf.Clamp01(item.y) * H, Mathf.Clamp(item.height, 30f, 200f),
@@ -181,17 +181,22 @@ public static class NaWaBaGUI
         Label(new Rect(rect.x + 20f, rect.y + 6f, rect.width - 40f, height - 18f), text, 26, NaWaBaUIArt.Text);
     }
 
-    // A control hint near the bottom of the screen.
-    public static void Hint(string text, float y = -1f)
+    // A control hint near the bottom of the screen. faint 1 = barely there (ControlHintFade); it
+    // goes to game players in the relayed line's "height".
+    private const float FaintHint = 0.2f;
+    public static void Hint(string text, float y = -1f, float faint = 0f)
     {
         if (string.IsNullOrEmpty(text)) return;
-        Relay(1, text, UITone.Panel, y, 0f, 0);
+        Relay(1, text, UITone.Panel, y, faint, 0);
+        Color old = GUI.color;
+        GUI.color = new Color(old.r, old.g, old.b, old.a * Mathf.Lerp(1f, FaintHint, faint));
         text = Loc.T(text);
         if (y < 0f) y = H - 128f;
         float width = Mathf.Min(W - 32f, Measure(text, 17).x + 48f);
         var rect = new Rect((W - width) / 2f, y, width, 40f);
         Panel(rect, UITone.Inset);
         Label(new Rect(rect.x + 16f, rect.y, rect.width - 32f, rect.height - 4f), text, 17, NaWaBaUIArt.Hint);
+        GUI.color = old;
     }
 
     // A wide ribbon with big text (fail, countdown, new region ...). y = top in GUI units.

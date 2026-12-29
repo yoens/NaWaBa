@@ -157,7 +157,7 @@ public static class TempleTowerAutoPlay
         cam = Object.FindFirstObjectByType<ClimbCameraController>();
         keys = InputSystem.AddDevice<Keyboard>("TowerAutoPlayKeyboard");
         var s = S;
-        Log($"seed {s.seed} facing {string.Join(",",s.facing)} jars {string.Join(",",s.jars)} eagle {s.Eagle} mirrors {string.Join(",",s.mirrors)} " +
+        Log($"seed {s.seed} facing {string.Join(",",s.facing)} jars {string.Join(",",s.wanted)} eagle {s.Eagle} mirrors {string.Join(",",s.mirrors)} " +
             $"answer {string.Join(",",s.mirrorAnswer)} code {string.Join(",",s.code)}");
         pos = view.transform.InverseTransformPoint(actor.transform.position); pos.y = 0;
         yaw = actor.transform.eulerAngles.y;
@@ -197,19 +197,23 @@ public static class TempleTowerAutoPlay
         {
             var handle = Dev(TempleDevice.Lever,k);
             if (k > 0) yield return Go(new Vector3(TempleTowerView.StoneX[k - 1],0,TempleTowerView.StoneZ));
-            Log($"elephant {k}: jar {S.jars[k] + 1}");
+            Log($"elephant {k}: jars {S.wanted[k]}");
             if (k == 0) yield return Use(handle);
             else yield return UseHere(handle);
-            for (int attempt=0; !S.StoneUp(k) && attempt<3; attempt++)
+            // The aim keys, as a player would hold them.
+            float deadline = Time.realtimeSinceStartup + 40;
+            while (!S.LaneDone(k) && Time.realtimeSinceStartup < deadline)
             {
-                if (S.pumping != k) yield return UseHere(handle);
-                float deadline = Time.realtimeSinceStartup+12;
-                while (Mathf.Abs(S.Pressure-S.jars[k]-.5f)>.12f && Time.realtimeSinceStartup<deadline)
-                    yield return null;
-                yield return PressHere(handle);
+                Vector2 steer = S.SteerTo(S.NextJar());
+                var held = new List<Key>();
+                if (steer.x > .3f) held.Add(Key.D); else if (steer.x < -.3f) held.Add(Key.A);
+                if (steer.y > .3f) held.Add(Key.W); else if (steer.y < -.3f) held.Add(Key.S);
+                InputSystem.QueueStateEvent(keys,new KeyboardState(held.ToArray()));
+                yield return null;
             }
-            if (!S.StoneUp(k)) throw new System.InvalidOperationException("Could not time the pump for lane "+k);
-            yield return Face(new Vector3(TempleTowerView.StoneX[k],0,TempleTowerView.JarZ[S.jars[k]]));
+            InputSystem.QueueStateEvent(keys,new KeyboardState());
+            if (!S.LaneDone(k)) throw new System.InvalidOperationException("Could not fill the jars of lane "+k);
+            Shot("aim" + (k + 1));
             yield return 4.2f;
             Shot("elephant" + (k + 1));
             Log($"stone {k} top {view.StoneTop(k):0.00}");

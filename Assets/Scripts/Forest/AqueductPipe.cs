@@ -179,7 +179,7 @@ public class AqueductPipe : MonoBehaviour
                 if (Time.time - lastFlowSound >= .25f)
                 {
                     lastFlowSound = Time.time;
-                    NaWaBaAudio.Cue("Water_Flow_In", transform.position, .35f);
+                    StageSound.Cue("Water_Flow_In", transform.position, .35f);
                 }
                 ShowWater(true);
                 wetDelay = -1f;

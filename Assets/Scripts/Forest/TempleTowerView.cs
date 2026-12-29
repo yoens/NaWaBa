@@ -4,7 +4,7 @@ using UnityEngine;
 // Prototype B of the jungle temple: everything that is drawn from TempleTowerState (devices,
 // roof paintings, water, light, doors, HUD and journal). The builder only makes the stone shell
 // and the device anchors; all looks are made here at runtime so a snapshot shows them at once.
-public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, IClientHud
+public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, IClientHud, ILocalPress
 {
     // ---------- plan (local metres, shared with TempleTowerBuilder) ----------
     public const float WallHeight = 6.4f, RoofBottom = 6f, RoofTop = 6.25f, TowerTop = 11.6f, Cell = 2.4f;
@@ -313,13 +313,13 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
                 ObservatoryMirror(t);
                 break;
             case TempleDevice.Tablet:
-                Relic(t,s.index,Vector3.up);
+                Relic(t,s.index,.5f);
                 Shape("Relic stand",d.transform,new Vector3(0,.25f,0),new Vector3(1,.5f,1),stone,solid:true);
                 break;
             case TempleDevice.Socket:
                 Shape("Socket",d.transform,new Vector3(0,.45f,0),new Vector3(1.2f,.9f,1.2f),stone,solid:true);
                 Glyph(d.transform,s.index,new Vector3(0,.92f,0),.9f,FaceUp);
-                Relic(t,s.index,Vector3.up * 1.4f);
+                Relic(t,s.index,.92f);
                 break;
             case TempleDevice.Dial:
                 Shape("Dial post",d.transform,new Vector3(0,.6f,0),new Vector3(1,1.2f,.6f),stone,solid:true);
@@ -348,11 +348,12 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
     {
         var p = Shape(name,t,at,size,tint ?? carved,type); p.localRotation = Quaternion.Euler(euler); return p;
     }
+    private const float BeastFeet = 1.17f;
     private void Beast3D(Transform turntable, int kind)
     {
         var t = new GameObject("Guardian carving").transform;
         t.SetParent(turntable,false);
-        t.localPosition = Vector3.up * 1.17f;
+        t.localPosition = Vector3.up * BeastFeet;
         t.localScale = Vector3.one * 1.12f;
         void Mass(string name, Vector3 at, Vector3 size, Color tint, float pitch = 0, float roll = 0)
         {
@@ -518,10 +519,17 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
         for (int k = 0; k < face.childCount; k++) face.GetChild(k).gameObject.SetActive(PipOn(value,k));
     }
     public static string StoneName(int i) => Loc.T(new[]{"수호석","물의 돌","빛의 돌"}[i]);
-    private void Relic(Transform parent,int i,Vector3 at)
+    // Stands on a surface "top" metres up, on a low gold foot.
+    private void Relic(Transform parent,int i,float top)
     {
+        const float Foot = .06f;
+        Shape("Relic foot",parent,Vector3.up * (top + Foot * .5f),i == 0 ? new Vector3(.62f,Foot * .5f,.98f) : new Vector3(.46f,Foot * .5f,.46f),gold,PrimitiveType.Cylinder);
+        // The vessel and the lens are round: let them sink a little into the foot.
+        Vector3 at = Vector3.up * (top + Foot + (i == 1 ? .34f : .38f));
         if (i == 0)
         {
+            // The beast is modelled for the big pedestals: its feet are BeastFeet above its origin.
+            at = Vector3.up * (top + Foot - BeastFeet * .55f);
             var bust = new GameObject("Guardian effigy").transform;
             bust.SetParent(parent,false); bust.localPosition = at;
             bust.localScale = Vector3.one * .55f;
@@ -554,8 +562,16 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
     // stand on the stone before (they rise and sink with it).
     public const float PoolWest = 14.6f, LandingWest = 28, PoolSouth = 16, PoolNorth = 32, PoolFloor = -4.6f;
     public const float Surface = -.6f, StoneDown = -2.4f, StoneSize = 2.4f, StoneZ = 24, ShelfTop = 1.8f, ShelfNorth = 18.2f;
-    public static readonly float[] StoneX = { 16.6f, 21f, 25.4f }, JarZ = { 20.2f, 27.6f, 30.6f };
-    internal Vector3 JarSoundPoint(int lane, int jar) => transform.TransformPoint(new Vector3(StoneX[lane], .9f, JarZ[jar]));
+    public static readonly float[] StoneX = { 16.6f, 21f, 25.4f }, JarZ = { 21.8f, 27.6f, 30.4f };
+    // The trunk's root over the shelf; how near its middle the jet still falls into a jar.
+    public const float TrunkZ = 18.42f, JarCatch = .8f;
+    // Beside the elephant's own line, so that turning matters: standing jars in lanes 1 and 2,
+    // drifting ones in lane 3.
+    private static readonly float[,] JarSide = { { .9f, -1f, .3f }, { -1.3f, 1.4f, -.7f } };
+    public static Vector2 JarAt(int lane, int jar, float time) => new Vector2(StoneX[lane] +
+        (lane < 2 ? JarSide[lane,jar] : (jar == 0 ? 1.5f : 1.9f) * Mathf.Sin(time * .72f + jar * 2.1f)),JarZ[jar]);
+    internal Vector3 JarSoundPoint(int lane, int jar) => transform.TransformPoint(JarMouth(lane,jar,State.waterTime));
+    private static Vector3 JarMouth(int lane, int jar, float time) { Vector2 p = JarAt(lane,jar,time); return new Vector3(p.x,.9f,p.y); }
     internal Vector3 StoneSoundPoint(int lane) => transform.TransformPoint(new Vector3(StoneX[lane], 0, StoneZ));
     public static Vector3 HandleSpot(int k) => k == 0 ? new Vector3(13.6f,0,22.4f) : new Vector3(StoneX[k - 1] + .8f,0,StoneZ - .8f);
     public static bool InStream(Vector3 p) => p.x > PoolWest && p.x < LandingWest && p.z > PoolSouth && p.z < PoolNorth;
@@ -566,7 +582,10 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
     private readonly Transform[] stones = new Transform[3], trunkRoot = new Transform[3];
     private readonly Transform[][] trunkSegs = { new Transform[6], new Transform[6], new Transform[6] };
     private readonly Transform[,] jarWater = new Transform[3,3], overflow = new Transform[3,3];
-    private readonly float[,] fill = new float[3,3];
+    private readonly Transform[,] jarRoot = new Transform[3,3];
+    private Transform landingRing;
+    private float shownTime, shownYaw, shownReach = TempleTowerState.AimStart;
+    private int shownLane = -1;
     private readonly float[] stoneY = { float.NaN, float.NaN, float.NaN }, trunkShown = new float[3];
     private readonly LineRenderer[] jets = new LineRenderer[3];
     private readonly List<Transform> leaves = new List<Transform>(), drops = new List<Transform>();
@@ -575,9 +594,10 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
     private static readonly Color hide = new Color(.5f,.45f,.42f), jarTint = new Color(.62f,.36f,.2f);
     private const int JetSegs = 28;
 
-    private void LayoutWater(TempleTowerState s)
+    // True when the room was laid out anew (everything is then shown as it stands).
+    private bool LayoutWater(TempleTowerState s)
     {
-        if (waterSeed == s.seed) return;
+        if (waterSeed == s.seed) return false;
         waterSeed = s.seed;
         if (waterRoot != null) Destroy(waterRoot.gameObject);
         waterRoot = new GameObject("Elephant stream").transform; waterRoot.SetParent(transform,false);
@@ -631,8 +651,14 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
             for (int j = 0; j < 3; j++)
             {
                 var jar = new GameObject("Jar").transform; jar.SetParent(waterRoot,false);
-                jar.localPosition = new Vector3(x,0,JarZ[j]);
-                Shape("Jar column",jar,new Vector3(0,(PoolFloor - .2f) * .5f,0),new Vector3(.62f,(-PoolFloor - .2f) * .5f,.62f),dark,PrimitiveType.Cylinder);
+                jarRoot[k,j] = jar;
+                if (k < 2) Shape("Jar column",jar,new Vector3(0,(PoolFloor - .2f) * .5f,0),new Vector3(.62f,(-PoolFloor - .2f) * .5f,.62f),dark,PrimitiveType.Cylinder);
+                else
+                {   // drifting: a round raft under a short foot
+                    Shape("Jar raft",jar,new Vector3(0,Surface + .06f,0),new Vector3(1.5f,.09f,1.5f),raftWood,PrimitiveType.Cylinder);
+                    Shape("Raft rim",jar,new Vector3(0,Surface + .1f,0),new Vector3(1.62f,.04f,1.62f),gold,PrimitiveType.Cylinder);
+                    Shape("Jar foot",jar,new Vector3(0,Surface * .5f,0),new Vector3(.6f,-Surface * .5f,.6f),dark,PrimitiveType.Cylinder);
+                }
                 OfferingJar(jar);
                 jar.gameObject.layer=6;
                 var shell=jar.gameObject.AddComponent<CapsuleCollider>();
@@ -641,7 +667,6 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
                 jarWater[k,j] = Shape("Jar water",jar,new Vector3(0,.5f,0),new Vector3(.56f,.02f,.56f),water,PrimitiveType.Cylinder);
                 overflow[k,j] = Shape("Overflow",jar,new Vector3(0,.2f,-.4f),new Vector3(.26f,.8f,.08f),water);
                 overflow[k,j].GetComponent<Renderer>().sharedMaterial = Haze(new Color(.55f,.8f,.9f),.45f,.6f);
-                fill[k,j] = 0;
             }
             var jet = new GameObject("Water arc").AddComponent<LineRenderer>();
             jet.transform.SetParent(waterRoot,false);
@@ -656,8 +681,8 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
             // Roof over the lane: three jar places, the right one a gold drop (seen from the tower).
             for (int j = 0; j < 3; j++)
             {
-                bool right = j == s.jars[k];
-                var place = new Vector3(x,RoofTop + .045f,JarZ[j]);
+                bool right = TempleTowerState.Has(s.wanted[k],j);
+                var place = new Vector3(x + (k < 2 ? JarSide[k,j] : 0),RoofTop + .045f,JarZ[j]);
                 if (right) ArtTile("Drop",waterRoot,place,2f,FaceUp);
                 else Shape("Roof jar place",waterRoot,place,new Vector3(.9f,.02f,.9f),dark,PrimitiveType.Cylinder);
             }
@@ -665,9 +690,12 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
             Shape("Roof lane",waterRoot,new Vector3(x,RoofTop + .02f,24.6f),new Vector3(.12f,.02f,12),paint);
         }
         RoofGlyph(1,29.8f,18.9f,1.4f);
+        landingRing = Shape("Jet landing",waterRoot,Vector3.zero,new Vector3(1.1f,.012f,1.1f),water,PrimitiveType.Cylinder);
+        landingRing.GetComponent<Renderer>().sharedMaterial = Haze(new Color(.7f,.95f,1f),.35f,.7f);
         for (int i = 0; i < 18; i++) drops.Add(Shape("Splash drop",waterRoot,Vector3.zero,Vector3.one * .08f,water,PrimitiveType.Sphere));
         foreach (var d in Devices)
             if (d.station.kind == TempleDevice.Tablet && d.station.index == 1) d.transform.localPosition = new Vector3(30.4f,0,24);
+        return true;
     }
 
     // A carved elephant in gold harness facing +z; its trunk is a chain of six segments.
@@ -725,55 +753,68 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
     // Bend per joint for a trunk state (0 hangs down, 1..3 raised ever higher).
     private static float TrunkBend(float state) => state <= 1 ? Mathf.Lerp(24,-2,state) : Mathf.Lerp(-2,-15,(state - 1) / 2);
 
-    private void DrawWater(TempleTowerState s, bool snap)
+    private void DrawWater(TempleTowerState s)
     {
-        LayoutWater(s);
-        float dt = snap ? 10 : Time.deltaTime, time = Time.time;
+        // Snapshots arrive ~20 times a second on a game player's PC: glide between them.
+        bool snap = LayoutWater(s);
+        float dt = Time.deltaTime, time = Time.time, ease = snap ? 1 : 1 - Mathf.Exp(-14 * dt);
         bool done = TempleTowerState.Has(s.solved,1);
-        int drop = 0;
+        shownTime = Mathf.Lerp(shownTime,s.waterTime,ease);
+        if (s.pumping != shownLane) { shownLane = s.pumping; shownYaw = s.aimYaw; shownReach = s.aimReach; }
+        shownYaw = Mathf.Lerp(shownYaw,s.aimYaw,ease); shownReach = Mathf.Lerp(shownReach,s.aimReach,ease);
+        int under = s.JarUnderJet(), drop = 0;
+        landingRing.gameObject.SetActive(s.Jetting);
         for (int k = 0; k < 3; k++)
         {
-            int state = s.trunks[k];
-            float height = s.pumping == k ? Mathf.Clamp(s.Pressure+.5f,1,3) : state;
-            trunkShown[k] = snap ? height : Mathf.MoveTowards(trunkShown[k],height,dt * 3.5f);
+            bool aimed = s.Jetting && s.pumping == k;
+            // Trunk: turned and raised with the aim, up high when the room is done, hanging otherwise.
+            float height = aimed ? Mathf.Lerp(1,3,Mathf.InverseLerp(TempleTowerState.MinReach,TempleTowerState.MaxReach,shownReach)) : done ? 3 : s.LaneDone(k) ? 1 : 0;
+            trunkShown[k] = snap ? height : Mathf.MoveTowards(trunkShown[k],height,dt * 5f);
+            trunkRoot[k].localRotation = Quaternion.RotateTowards(trunkRoot[k].localRotation,Quaternion.Euler(0,aimed ? shownYaw : 0,0),snap ? 360 : 240 * dt);
             float bend = TrunkBend(trunkShown[k]);
             for (int i = 0; i < 6; i++)
-                trunkSegs[k][i].localRotation = Quaternion.Euler(i == 0 ? bend * .5f : bend + (state == 0 ? 0 : Mathf.Sin(time * 3 + i) * .6f),0,0);
-            bool aimed = state > 0 && Mathf.Abs(trunkShown[k] - state) < .02f;
-            int target = state - 1;
-            // Jet: from the trunk tip in an arc onto the jar's mouth.
-            Vector3 tip = transform.InverseTransformPoint(trunkSegs[k][5].TransformPoint(new Vector3(0,0,.3f)));
-            Vector3 mouth = new Vector3(StoneX[k],.9f,target >= 0 ? JarZ[target] : 0);
-            float arc = 1 + Mathf.Abs(mouth.z - tip.z) * .2f;
-            Vector3 Arc(float t) => Vector3.Lerp(tip,mouth,t) + Vector3.up * arc * 4 * t * (1 - t);
+                trunkSegs[k][i].localRotation = Quaternion.Euler(i == 0 ? bend * .5f : bend + (aimed ? Mathf.Sin(time * 3 + i) * .6f : 0),0,0);
+            for (int j = 0; j < 3; j++)
+            {
+                Vector2 p = JarAt(k,j,shownTime);
+                jarRoot[k,j].localPosition = new Vector3(p.x,k < 2 ? 0 : Mathf.Sin(time * 1.7f + j) * .03f,p.y);
+                float fill = s.water[k * 3 + j];
+                var jw = jarWater[k,j];
+                jw.gameObject.SetActive(fill > .02f);
+                float wide = .4f + .3f * Mathf.Sin(Mathf.PI * Mathf.Min(1,.3f + fill * .7f));
+                jw.localPosition = new Vector3(0,.05f + .78f * fill,0);
+                jw.localScale = new Vector3(wide,.02f,wide);
+                bool spill = aimed && under == j && fill >= 1;
+                overflow[k,j].gameObject.SetActive(spill);
+                if (spill) overflow[k,j].localScale = new Vector3(.26f + .04f * Mathf.Sin(time * 9),.9f,.08f);
+            }
             var jet = jets[k];
             jet.enabled = aimed;
             if (aimed)
-                for (int i = 0; i <= JetSegs; i++) jet.SetPosition(i,Arc(i/(float)JetSegs));
-            for (int j = 0; j < 3; j++)
             {
-                bool pouring = aimed && j == target && !done;
-                fill[k,j] = j == target ? Mathf.Clamp01((s.pourTime[k]-.25f)/1.35f) : 0;
-                if (done && j == s.jars[k]) fill[k,j] = 1;
-                var jw = jarWater[k,j];
-                jw.gameObject.SetActive(fill[k,j] > .02f);
-                jw.localPosition = new Vector3(0,.05f + .78f * fill[k,j],0);
-                jw.localScale = new Vector3(.4f + .3f * Mathf.Sin(Mathf.PI * Mathf.Min(1,.3f + fill[k,j] * .7f)),.02f,.4f + .3f * Mathf.Sin(Mathf.PI * Mathf.Min(1,.3f + fill[k,j] * .7f)));
-                bool spill = pouring && fill[k,j] >= 1 && j != s.jars[k];
-                overflow[k,j].gameObject.SetActive(spill);
-                if (spill) overflow[k,j].localScale = new Vector3(.26f + .04f * Mathf.Sin(time * 9),.9f,.08f);
-                if (pouring && drop + 6 <= drops.Count)
-                    for (int q = 0; q < 6; q++, drop++)
-                    {
-                        float u = Mathf.Repeat(time * 1.6f + q / 6f,1), a = q * 1.05f + time;
-                        drops[drop].gameObject.SetActive(true);
-                        drops[drop].localPosition = mouth + new Vector3(Mathf.Cos(a) * .45f * u,.2f + 1.2f * u * (1 - u),Mathf.Sin(a) * .45f * u);
-                    }
+                // From the trunk's tip in an arc to where it comes down.
+                Vector3 tip = transform.InverseTransformPoint(trunkSegs[k][5].TransformPoint(new Vector3(0,0,.3f)));
+                Vector2 at = TempleTowerState.Landing(k,shownYaw,shownReach);
+                Vector3 end = new Vector3(at.x,under >= 0 ? .9f : LandingHeight(at),at.y);
+                float arc = 1 + Vector2.Distance(at,new Vector2(tip.x,tip.z)) * .2f;
+                for (int i = 0; i <= JetSegs; i++)
+                {
+                    float t = i / (float)JetSegs;
+                    jet.SetPosition(i,Vector3.Lerp(tip,end,t) + Vector3.up * arc * 4 * t * (1 - t));
+                }
+                landingRing.localPosition = end + Vector3.up * .04f;
+                landingRing.localScale = new Vector3(under >= 0 ? 1.35f : 1,.012f,under >= 0 ? 1.35f : 1);
+                for (int q = 0; q < 12; q++, drop++)
+                {
+                    float u = Mathf.Repeat(time * 1.6f + q / 12f,1), a = q * 2.1f + time;
+                    drops[drop].gameObject.SetActive(true);
+                    drops[drop].localPosition = end + new Vector3(Mathf.Cos(a) * .6f * u,.1f + 1.4f * u * (1 - u),Mathf.Sin(a) * .6f * u);
+                }
             }
-            // The right jar full (and still being fed, or the room solved): the stone rises.
-            float rise = done ? 1 : s.StoneUp(k) ? Mathf.Clamp01((s.pourTime[k]-1.6f)/1.85f) : 0;
-            stoneY[k] = Mathf.SmoothStep(StoneDown,0,rise);
-            float shake = rise > 0 && rise < 1 ? Mathf.Sin(s.pourTime[k]*40)*.015f : 0;
+            // Until the lane is done the stone only stirs under the surface.
+            float up = s.LaneDone(k) ? 0 : Mathf.Lerp(StoneDown,Surface - .25f,s.LaneLevel(k));
+            stoneY[k] = snap || float.IsNaN(stoneY[k]) ? up : Mathf.MoveTowards(stoneY[k],up,1.3f * dt);
+            float shake = s.LaneDone(k) && stoneY[k] < 0 ? Mathf.Sin(time * 40) * .015f : 0;
             stones[k].localPosition = new Vector3(StoneX[k] + shake,stoneY[k] - 2.5f,StoneZ);
         }
         for (int i = drop; i < drops.Count; i++) drops[i].gameObject.SetActive(false);
@@ -804,6 +845,27 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
         }
         streamWater.localPosition = new Vector3((PoolWest + LandingWest) * .5f,(PoolFloor + Surface) * .5f + Mathf.Sin(time * 1.1f) * .015f,24);
         poolMaterial.mainTextureOffset = new Vector2(Mathf.Repeat(time*.015f,1),Mathf.Repeat(time*.009f,1));
+    }
+
+    // What the jet falls on: the water, a raised stone, the ledge or the landing.
+    private float LandingHeight(Vector2 at)
+    {
+        if (at.x < PoolWest || at.x > LandingWest) return 0;
+        for (int k = 0; k < 3; k++)
+            if (Mathf.Abs(at.x - StoneX[k]) < StoneSize * .5f && Mathf.Abs(at.y - StoneZ) < StoneSize * .5f) return Mathf.Max(Surface,StoneTop(k));
+        return Surface;
+    }
+
+    // The camera behind the steered elephant, on every PC that shows the stage.
+    private TempleElephantView elephantView;
+    private void ShowElephantView(TempleTowerState s)
+    {
+        if (elephantView == null)
+        {
+            if (s.pumping < 0) return;
+            elephantView = gameObject.AddComponent<TempleElephantView>();
+        }
+        elephantView.Lane = s.pumping;
     }
 
     private void BuildLight()
@@ -916,7 +978,7 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
                         foreach (var (id,r) in coals) if (id == d.NetId) r.sharedMaterial = burning ? Glow(new Color(.9f,.25f,.05f),2.5f) : Glow(new Color(.09f,.08f,.08f),0);
                         break;
                     case TempleDevice.Statue: Aim(body,Quaternion.Euler(0,s.statues[i] * 90,0),Vector3.zero,snap); break;
-                    case TempleDevice.Lever: Aim(body,Quaternion.Euler(0,s.trunks[i] * 90,0),Vector3.zero,snap); break;
+                    case TempleDevice.Lever: Aim(body,Quaternion.Euler(0,s.pumping == i ? 90 : s.LaneDone(i) ? 180 : 0,0),Vector3.zero,snap); break;
                     case TempleDevice.Mirror:
                         int m = s.mirrors[i];
                         Aim(body,Quaternion.Euler(0,m == TempleTowerState.MirrorBackslash ? 135 : 45,0),
@@ -965,12 +1027,13 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
         MoveY(greatDoor,burn > 1.4f ? 7.2f : 2.3f,snap || burn > 30);
         MoveY(seal,s.exitOpen != 0 ? 7.4f : 2.4f,snap);
         MoveY(trapdoor,TempleTowerState.Has(s.solved,0) ? -.4f : .08f,snap);
-        DrawWater(s,snap);
+        DrawWater(s);
         if (lastFocus != s.focus)
         {
             lastFocus = s.focus; halo.gameObject.SetActive(bodies.ContainsKey(s.focus));
             if (halo.gameObject.activeSelf) halo.position = bodies[s.focus].parent.position + Vector3.up * (s.focus / 10 == (int)TempleDevice.Statue ? 3.2f : 2.45f);
         }
+        ShowElephantView(s);
         halo.Rotate(0,Time.deltaTime * 75,0);
         torchInHand.gameObject.SetActive(TempleTowerState.Has(s.bag,0));
         if (runner != null && torchInHand.gameObject.activeSelf)
@@ -1103,7 +1166,11 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
             burst.gameObject.SetActive(t < 1);
             if (t < 1) burst.localScale = new Vector3(.4f + 2.6f * t,.015f,.4f + 2.6f * t);
         }
-        if (GameSession.IsGamePlayer) DrawState(false);
+        if (GameSession.IsGamePlayer)
+        {
+            DrawState(false);
+            ClientStage?.TickClientJet();
+        }
         // Dust turning slowly in the sun shaft.
         if (motes.Count > 0)
         {
@@ -1115,6 +1182,11 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
             }
         }
     }
+
+    private TempleTowerStage clientStage;
+    private TempleTowerStage ClientStage => clientStage != null ? clientStage : clientStage = GetComponent<TempleTowerStage>();
+    public void OnLocalJump() { }
+    public void OnLocalInteract() => ClientStage?.PredictPressSound();
 
     public TempleTowerDevice Select(Transform actor)
     {
@@ -1159,28 +1231,34 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
                 for (int i = 0; i < 4; i++) t += (i == 0 ? "" : " · ") + B(i) + " → " + Loc.T(Walls[s.facing[i]]);
                 return Loc.F("ROOF: {0}",t);
             }
-            case 1: return Loc.T("코끼리 그림자 너머, 지붕에 금빛 물방울이 맺혀 있다.");
+            case 1: return Loc.F("ROOF: ELEPHANT 1·2·3 → JAR {0} · {1} · {2}",JarNames(s.wanted[0]),JarNames(s.wanted[1]),JarNames(s.wanted[2]));
             case 2: return Loc.F("THE EAGLE PASSED THROUGH EVERYTHING AND REACHED THE {0}",Loc.T(Walls[s.Eagle.x > 2 ? 1 : s.Eagle.x < -2 ? 3 : 0]));
             default: return "";
         }
     }
 
+    private static string JarNames(int mask)
+    {
+        string t = "";
+        for (int j = 0; j < 3; j++) if (TempleTowerState.Has(mask,j)) t += (t == "" ? "" : "+") + (j + 1);
+        return t;
+    }
+
     // Bottom HUD stack, from the control hint (NaWaBaGUI.Hint, top at H - 128) upward:
-    // carried relics -> pump gauge -> the stage's message banner. Each piece sits StackGap above the last.
-    public const float HintTop = 128f, StackGap = 8f, CornerClear = 158f;
+    // the carried relics. The stage's message is under the top bar.
+    public const float HintTop = 128f, StackGap = 8f;
     public void DrawClientHud() => DrawHud();
-    // Returns the top of the stack (GUI units) so the stage can put its message above it.
-    public float DrawHud()
+    public void DrawHud()
     {
         float top = NaWaBaGUI.H - HintTop;
-        if (State == null || StageSceneLoader.ResultShowing) return top;
+        if (State == null || StageSceneLoader.ResultShowing) return;
         NaWaBaGUI.Begin();
         top = NaWaBaGUI.H - HintTop;
         var s = State;
         // Carried relics: one inset tray, icons side by side.
         int carried = 0;
         for (int i = 0; i < 4; i++) if (TempleTowerState.Has(s.bag,i)) carried++;
-        if (carried > 0)
+        if (carried > 0 && s.pumping < 0)
         {
             var tray = new Rect((NaWaBaGUI.W - (carried * 42f + 14f)) * .5f,top - StackGap - 48f,carried * 42f + 14f,48f);
             NaWaBaGUI.Panel(tray,UITone.Inset);
@@ -1190,23 +1268,22 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
                 GUI.DrawTexture(new Rect(x,tray.y + 5f,34,34),TempleGlyphs.Texture(i == 0 ? 8 : i - 1));
                 x += 42f;
             }
-            top = tray.y;
         }
-        if (s.pumping >= 0 && s.focus == (int)TempleDevice.Lever*10+s.pumping)
-        {
-            var gauge = new Rect(NaWaBaGUI.W*.5f-102,top - StackGap - 46f,204,46);
+        if (s.pumping >= 0)
+        {   // The three jars of this lane, near to far: water level and the line it has to pass.
+            // At the top: the bottom of the picture is the elephant.
+            var gauge = new Rect(NaWaBaGUI.W * .5f - 102,NaWaBaGUI.H * .1f + StackGap,204,46);
             NaWaBaGUI.Panel(gauge);
-            float left = gauge.x + 6, bandTop = gauge.y + 6;
-            for (int jar=0;jar<3;jar++)
+            for (int j = 0; j < 3; j++)
             {
-                var band = new Rect(left+jar*64,bandTop,62,27);
-                NaWaBaGUI.Fill(band,new Color(.12f,.32f,.34f));
-                NaWaBaGUI.Label(band,(jar+1).ToString(),16,Color.white);
+                var band = new Rect(gauge.x + 6 + j * 65,gauge.y + 6,62,27);
+                NaWaBaGUI.Fill(band,new Color(.08f,.17f,.2f));
+                NaWaBaGUI.Fill(new Rect(band.x,band.y,band.width * s.water[s.pumping * 3 + j],band.height),new Color(.16f,.56f,.7f));
+                NaWaBaGUI.Fill(new Rect(band.x + band.width * TempleTowerState.FullLine - 1,band.y,2,band.height),gold);
+                NaWaBaGUI.Label(band,(j + 1).ToString(),16,Color.white);
             }
-            NaWaBaGUI.Fill(new Rect(left+Mathf.Clamp(s.Pressure*64,0,189),bandTop-1,3,30),Color.white);
-            top = gauge.y;
         }
-        if (s.journal == 0) return top;
+        if (s.journal == 0) return;
         float leftEdge = (NaWaBaGUI.W - 550f) * .5f;
         float y = (NaWaBaGUI.H - 320f) * .5f;
         NaWaBaGUI.Panel(new Rect(leftEdge,y,550,320));
@@ -1221,6 +1298,5 @@ public sealed partial class TempleTowerView : MonoBehaviour, IStageVisualSync, I
             NaWaBaGUI.Label(new Rect(leftEdge+12,y,526,31),note,15,Color.white,TextAnchor.MiddleLeft);
             y += 32;
         }
-        return top;
     }
 }

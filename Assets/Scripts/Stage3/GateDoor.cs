@@ -14,7 +14,7 @@ public class GateDoor : MonoBehaviour
     {
         if (IsOpen) return;
         IsOpen = true;
-        NaWaBaAudio.PlayAt(NaWaBaSfx.DoorGate, transform.position);
+        StageSound.PlayAt(NaWaBaSfx.DoorGate, transform.position);
         StartCoroutine(Raise());
     }
 

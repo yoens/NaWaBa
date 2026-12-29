@@ -337,7 +337,22 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
         pushTimer += dt;
         if (pushTimer < pushHold) return;
         pushTimer = 0f;
-        candidate.Room.TryPush(candidate, dir);
+        if (candidate.Room.TryPush(candidate, dir)) Did(1);
+    }
+
+    // The control line goes faint once this player has pushed and turned a mirror, or solved a room.
+    private const string ControlHint = "WALK INTO A MIRROR: PUSH  ·  JUMP NEXT TO IT: TURN  ·  JUMP ON THE BLUE PLATE: RESET";
+    private readonly ControlHintFade hintFade = new ControlHintFade();
+    private int didActions;
+    private void Did(int action)
+    {
+        didActions |= action;
+        if (didActions == 3) hintFade.Learn(ControlHint);
+    }
+    private void ShowHintAgain()
+    {
+        didActions = 0;
+        hintFade.Forget();
     }
 
     private void OnJump()
@@ -355,7 +370,7 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
                 if (d.sqrMagnitude < best) { best = d.sqrMagnitude; nearest = piece; }
             }
         }
-        if (nearest != null) nearest.Room.TryTurn(nearest);
+        if (nearest != null && nearest.Room.TryTurn(nearest)) Did(2);
     }
 
     // Called by MirrorResetPlate.
@@ -370,10 +385,11 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
         if (presetting || !isActiveAndEnabled) return;
         actor.SetRespawnPoint(actor.transform.position, actor.transform.rotation);
         RunRecord.Player player = RunRecord.Current(gateway);
+        hintFade.Learn(ControlHint);
         int solved = SolvedCount();
         bool last = solved >= PlayedRooms;
         Show(last ? "THE WAY UP IS OPEN!" : "THE DOOR OPENS!");
-        NaWaBaAudio.Play(NaWaBaSfx.Checkpoint);
+        StageSound.Play(NaWaBaSfx.Checkpoint);
         Debug.Log($"[Mirror] {room.name} solved by {player.Name} ({solved}/{PlayedRooms})", this);
         if (usesPersistentGateway)
             gateway.ReportRunEvent("checkpoint", last
@@ -463,6 +479,7 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
             return;
         }
         handoff.OnStarted();
+        ShowHintAgain();
         Debug.Log("[Mirror] 원격 조작 시작: " + gateway.PlayerName, this);
     }
 
@@ -470,6 +487,7 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
     {
         if (Done) handoff.Reset();
         else handoff.OnEnded();
+        ShowHintAgain();
         inputRouter.UseLocalInput();
     }
 
@@ -489,7 +507,7 @@ public class MirrorStageController : MonoBehaviour, IStageFlow
         if (statusText == null && !string.IsNullOrEmpty(statusLabel))
             NaWaBaGUI.Status(statusLabel);
         if (state == State.Playing && !handoff.Paused)
-            NaWaBaGUI.Hint("WALK INTO A MIRROR: PUSH  ·  JUMP NEXT TO IT: TURN  ·  JUMP ON THE BLUE PLATE: RESET", HintY());
+            NaWaBaGUI.Hint(ControlHint, HintY(), hintFade.Faint(ControlHint));
         if (state != State.Finished || resultLines == null) return;
 
         switch (NaWaBaGUI.Result("REGION CLEAR!", RunRecord.DisplayLines()))

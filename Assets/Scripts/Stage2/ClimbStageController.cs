@@ -324,7 +324,7 @@ public class ClimbStageController : MonoBehaviour, IStageFlow
         actor.SetRespawnPoint(checkpoint.RespawnPosition, actor.transform.rotation);
         string who_ = RunRecord.Current(gateway).Name;
         Debug.Log($"[Climb] checkpoint {checkpointOrder} by {who_}", this);
-        NaWaBaAudio.Play(NaWaBaSfx.Checkpoint);
+        StageSound.Play(NaWaBaSfx.Checkpoint);
         if (usesPersistentGateway)
             gateway.ReportRunEvent("checkpoint", $"{who_} 체크포인트 {checkpointOrder} 도착!");
         return true;

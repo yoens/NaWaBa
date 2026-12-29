@@ -21,7 +21,9 @@ public sealed class TempleTowerStage : ForestStageBase
     [SerializeField, Min(0f)] private float treasureDelay = 2.5f;
     private float treasureLeft = -1;
     protected override TreasureChestFx ReturnTreasure => treasure;
-    protected override bool HoldActor => Riding || treasureLeft > 0;
+    private bool Aiming => view != null && State != null && State.pumping >= 0;
+    protected override bool HoldActor => Riding || Aiming || treasureLeft > 0;
+    protected override bool CountingPlay => Aiming || !HoldActor;
     private int activeRoom;
     protected override string StageId => "jungle_temple_tower";
     protected override string StageTitle => "숲 4 · 전망탑 신전";
@@ -36,12 +38,14 @@ public sealed class TempleTowerStage : ForestStageBase
         Loc.T(State.exitOpen != 0 ? "열린 회랑" : TempleTowerView.Rooms[activeRoom]) + "   ·   " + (WebRunner ? "J" : "Tab") + ": " + Loc.T("일지");
     private bool WebRunner => inputRouter.IsRemoteControl && gateway != null && !gateway.IsPlayerTurn;
     protected override bool ApprovalAllowedNow => ceremony <= 0 && treasureLeft <= 0;
+    private string AimHint => Loc.T("WASD: AIM") + "  ·  " + (WebRunner ? "G" : "E") + ": " + Loc.T("LET GO");
     protected override string Hint
     {
         get
         {
-            string use = rope != 0 ? Loc.T(rope > 0 ? "로프 타고 오르기" : "로프 타고 내려가기") : target != null ? Loc.T(target.station.kind == TempleDevice.Lever ? (State.pumping == target.station.index ? "물줄기 놓기" : "수압 올리기") : target.Prompt) : null;
+            string use = rope != 0 ? Loc.T(rope > 0 ? "로프 타고 오르기" : "로프 타고 내려가기") : target != null ? Loc.T(target.station.kind == TempleDevice.Lever ? "코끼리 부리기" : target.Prompt) : null;
             if (Riding) return "";
+            if (Aiming) return State.Jetting ? AimHint : "";
             return use != null ? (WebRunner ? "G" : "E") + ": " + use : "";
         }
     }
@@ -52,20 +56,19 @@ public sealed class TempleTowerStage : ForestStageBase
         view.Ensure(); return true;
     }
     protected override void OnStageDisabled() => NaWaBaAudio.SetTempleEscapeTempo(false);
-    // The top line keeps the room name; what a device says goes in the bottom stack, above the
-    // carried relics and the pump gauge, so nothing is drawn over anything else.
+    // The top line keeps the room name; what a device says goes right under it (and under the
+    // toast and the jar levels there), clear of the runner in the middle of the picture.
     protected override bool MessagesOnStatus => false;
     protected override void DrawGameGUI()
     {
-        float top = view.DrawHud();
+        view.DrawHud();
         string said = ShownMessage;
         if (string.IsNullOrEmpty(said)) return;
-        // Above the stack and clear of the bottom-right turn panel / approval toast.
-        float bottom = Mathf.Min(top, NaWaBaGUI.H - TempleTowerView.CornerClear) - TempleTowerView.StackGap;
-        NaWaBaGUI.Banner(said,UITone.Panel,bottom - 48f,48f,18);
+        NaWaBaGUI.Banner(said,UITone.Panel,NaWaBaGUI.H * .1f + 54f + TempleTowerView.StackGap,42f,18);
     }
-    private SceneSound pumpSound;
-    private Transform pumpHandle;
+    private SceneSound jetSound;
+    private int heardJar = -1;
+    private float nextJarSound;
 
     protected override void Tick(float dt)
     {
@@ -87,20 +90,15 @@ public sealed class TempleTowerStage : ForestStageBase
         target = view.Select(actor.transform); s.focus = target != null ? target.NetId : -1;
         rope = RopeNear();
         if (rope != 0) { target = null; s.focus = -1; }
-        if (s.pumping >= 0 && pumpHandle != null)
-            SceneSound.Sustain(ref pumpSound, pumpHandle, s.pumpTime * (.75f + .16f * s.pumping) < 3f ? "Temple_Pressure_Rise" : "Temple_Pressure_Fall", .45f);
-        for (int lane = 0; lane < s.pourTime.Length; lane++)
-        {
-            float fill = s.pourTime[lane];
-            if (s.trunks[lane] == 0) continue;
-            if (fill < .25f && fill + dt >= .25f)
-                NaWaBaAudio.Cue("Temple_Jar_Hit", view.JarSoundPoint(lane, s.trunks[lane] - 1));
-            if (fill < 3.45f && fill + dt >= 3.45f && s.StoneUp(lane))
-                NaWaBaAudio.Cue("Temple_Stepstone_Lock", view.StoneSoundPoint(lane));
-        }
-        s.AdvanceWater(dt);
+        if (activeRoom == 2 && !TempleTowerState.Has(s.solved,1) || Aiming) Elephants(s,dt);
         Water(s);
         if (inputRouter.ConsumeJournal()) s.journal ^= 1;
+        if (Aiming)
+        {
+            target = null; rope = 0; s.focus = -1;
+            if (inputRouter.ConsumeInteract() && s.Jetting) Use(Handle(s.pumping));
+            view.Render(); return;
+        }
         if (inputRouter.ConsumeInteract())
         {
             if (rope != 0) StartRope(rope > 0);
@@ -135,20 +133,13 @@ public sealed class TempleTowerStage : ForestStageBase
             default:
                 // What the press changed, so the room's reaction is never silent.
                 string said = Result(d);
-                Show(said,4); break;
+                if (said != "") Show(said,4); break;
         }
-        NaWaBaSfx fx = d.kind switch {
-            TempleDevice.Statue or TempleDevice.Mirror or TempleDevice.Dial => NaWaBaSfx.Rotate,
-            TempleDevice.Socket => NaWaBaSfx.Correct,
-            TempleDevice.Readable or TempleDevice.Hint => NaWaBaSfx.Discover, _ => NaWaBaSfx.Grab };
         if (d.kind == TempleDevice.Lever)
         {
-            pumpSound?.Silence();
-            pumpHandle = device.transform;
-            if (pumpSound != null) pumpSound.transform.SetParent(pumpHandle, false);
-            NaWaBaAudio.Cue(s.pumping == d.index ? "Temple_Pump_Stroke" : "Temple_WaterJet_Fire", pumpHandle.position);
+            StageSound.Cue(LeverCue(s.pumping == d.index), device.transform.position);
         }
-        else NaWaBaAudio.PlayAt(fx,device.transform.position);
+        else StageSound.PlayAt(SoundOf(d.kind),device.transform.position);
         Solved(solved);
         if (fire != 3 && s.fire == 3) Ceremony();
         if (open != s.exitOpen)
@@ -157,6 +148,36 @@ public sealed class TempleTowerStage : ForestStageBase
             NaWaBaAudio.SetTempleEscapeTempo(true); Ceremony();
         }
     }
+    private static NaWaBaSfx SoundOf(TempleDevice kind) => kind switch {
+        TempleDevice.Statue or TempleDevice.Mirror or TempleDevice.Dial => NaWaBaSfx.Rotate,
+        TempleDevice.Socket => NaWaBaSfx.Correct,
+        TempleDevice.Readable or TempleDevice.Hint => NaWaBaSfx.Discover, _ => NaWaBaSfx.Grab };
+    private static string LeverCue(bool pumping) => pumping ? "Temple_WaterJet_Fire" : "Temple_Pump_Stroke";
+
+    // ---------- a game player's PC (this controller is off there) ----------
+
+    // Its own E: the device or rope in front answers at once; the host's copy is skipped then.
+    internal void PredictPressSound()
+    {
+        if (view == null || State == null || actor == null || treasureLeft > 0) return;
+        if (RopeNear() != 0) { StageSound.Predict(NaWaBaSfx.Grab,actor.transform.position); return; }
+        TempleTowerDevice device = view.Select(actor.transform);
+        if (device == null) return;
+        var d = device.station;
+        if (d.kind == TempleDevice.Lever) StageSound.PredictCue(LeverCue(State.pumping != d.index),device.transform.position);
+        else StageSound.Predict(SoundOf(d.kind),device.transform.position);
+    }
+
+    private float heardWaterTime = -1, waterMovedAt = -10;
+    // The jet's sound while the host's elephant is spraying (silent while it stands still in a pause).
+    internal void TickClientJet()
+    {
+        if (view == null || State == null || !State.Jetting) { heardWaterTime = -1; return; }
+        if (State.waterTime != heardWaterTime) { heardWaterTime = State.waterTime; waterMovedAt = Time.unscaledTime; }
+        if (Time.unscaledTime - waterMovedAt < .3f) SustainJet();
+    }
+    private void SustainJet() => SceneSound.Sustain(ref jetSound,view.transform,"Water_Flow_Loop",.4f,false);
+
     private int RopeNear()
     {
         if (State.fire != 3) return 0;
@@ -183,7 +204,7 @@ public sealed class TempleTowerStage : ForestStageBase
             ropePath.Add(hang); ropePath.Add(TempleTowerView.RopeLeave);
         }
         ropeAt = 0;
-        NaWaBaAudio.PlayAt(NaWaBaSfx.Grab,actor.transform.position);
+        StageSound.PlayAt(NaWaBaSfx.Grab,actor.transform.position);
         // A game player's PC moves the character itself: the host just puts it at the end.
         if (actor.Mirrored) { Vector3 end = ropePath[ropePath.Count - 1]; ropePath.Clear(); Place(end,up); }
     }
@@ -224,7 +245,7 @@ public sealed class TempleTowerStage : ForestStageBase
         actor.SetRespawnPoint(view.transform.TransformPoint(local + Vector3.up * .05f),view.transform.rotation * Quaternion.Euler(0,up ? 0 : 180,0));
         actor.Respawn();
         if (had) actor.SetRespawnPoint(keepPos,keepRot); else actor.ClearRespawnPoint();
-        NaWaBaAudio.PlayAt(NaWaBaSfx.Land,actor.transform.position);
+        StageSound.PlayAt(NaWaBaSfx.Land,actor.transform.position);
     }
 
     // A room just solved (by a device or by crossing the water): record, respawn point, ceremony.
@@ -241,6 +262,33 @@ public sealed class TempleTowerStage : ForestStageBase
         Report("puzzle_solved",who.Name + " · " + name + " 해결!"); Ceremony();
     }
 
+    private TempleTowerDevice Handle(int lane)
+    {
+        foreach (var device in view.Devices)
+            if (device.station.kind == TempleDevice.Lever && device.station.index == lane) return device;
+        return null;
+    }
+    // The jars drift and leak; the elephant whose handle is held follows the runner's keys.
+    private void Elephants(TempleTowerState s, float dt)
+    {
+        Vector2 steer = Aiming && inputRouter.isActiveAndEnabled ? Vector2.ClampMagnitude(inputRouter.ReadMove(),1f) : Vector2.zero;
+        int lane = s.pumping;
+        if (s.AdvanceWater(dt,steer))
+        {
+            StageSound.Cue("Temple_Stepstone_Lock",view.StoneSoundPoint(lane));
+            Show(Loc.F("STEPPING STONE {0}/3",lane + 1),3);
+            LearnHint(AimHint);
+        }
+        if (s.Jetting) SustainJet();
+        int jar = s.JarUnderJet();
+        if (jar >= 0 && jar != heardJar && Time.time >= nextJarSound)
+        {
+            nextJarSound = Time.time + .5f;
+            StageSound.Cue("Temple_Jar_Hit",view.JarSoundPoint(lane,jar));
+        }
+        heardJar = jar;
+    }
+
     // Water chamber: reaching the landing solves it; falling into the stream (or a stone sinking
     // under the runner) puts the runner back on the entrance ledge, nothing else is lost.
     private void Water(TempleTowerState s)
@@ -251,7 +299,7 @@ public sealed class TempleTowerStage : ForestStageBase
             int before = s.solved;
             if (s.CrossWater())
             {
-                Solved(before); NaWaBaAudio.Play(NaWaBaSfx.Correct);
+                Solved(before); StageSound.Play(NaWaBaSfx.Correct);
                 Show(Loc.T("코끼리들이 코를 높이 든다. 징검돌이 그대로 남았다."),5);
             }
         }
@@ -264,7 +312,7 @@ public sealed class TempleTowerStage : ForestStageBase
         actor.SetRespawnPoint(view.transform.TransformPoint(new Vector3(13,.12f,24)),view.transform.rotation * Quaternion.Euler(0,90,0));
         actor.Respawn();
         if (had) actor.SetRespawnPoint(keepPos,keepRot); else actor.ClearRespawnPoint();
-        NaWaBaAudio.PlayAt(NaWaBaSfx.Bounce,actor.transform.position);
+        StageSound.PlayAt(NaWaBaSfx.Bounce,actor.transform.position);
         Show(text,3);
     }
     private string Result(JungleTempleLayout.Station d)
@@ -278,9 +326,7 @@ public sealed class TempleTowerStage : ForestStageBase
             case TempleDevice.Statue:
                 return Loc.F("{0} STATUE NOW FACES {1}",TempleTowerView.BeastName(n),TempleTowerView.WallName(s.statues[n]));
             case TempleDevice.Lever:
-                if (s.pumping == n) return Loc.T("수압이 오르내린다.");
-                return s.StoneUp(n) ? Loc.F("JAR {0} FILLS · STONE RISING",s.trunks[n])
-                    : Loc.F("JAR {0} OVERFLOWS",s.trunks[n]);
+                return "";   // the jet itself answers
             case TempleDevice.Mirror:
             {
                 string shape = s.mirrors[n] == TempleTowerState.MirrorSlash ? "/" : s.mirrors[n] == TempleTowerState.MirrorBackslash ? "\\" : Loc.T("내림");
@@ -307,7 +353,7 @@ public sealed class TempleTowerStage : ForestStageBase
     {
         ceremony = 1.6f;
         if (gateway != null) gateway.AllowRemoteApproval = false;
-        NaWaBaAudio.Play(NaWaBaSfx.Checkpoint);
+        StageSound.Play(NaWaBaSfx.Checkpoint);
     }
     public static string HintText(TempleTowerView view, int room, int level)
     {
@@ -317,7 +363,7 @@ public sealed class TempleTowerStage : ForestStageBase
             new[]{"바닥에 그을음이 남았다.","두 화로의 홈이 덩굴로 이어진다.","횃불을 들고 두 화로에 불을 옮긴다."},
             new[]{"탑 위에서 이 방의 지붕을 내려다본다.","지붕의 화살표는 그 바로 아래 석상이 볼 쪽이다.",view.Observation(0)},
             new[]{"탑 위에서 이 방의 지붕을 내려다본다.","지붕의 금빛 물방울은 그 바로 아래 항아리다.",
-                "항아리가 가득 차면 징검돌이 올라온다."},
+                "다른 항아리에 고인 물은 징검돌을 누른다."},
             new[]{"탑 위에서 보면 빛의 길이 한눈에 보인다.","내려간 거울은 빛을 그대로 통과시킨다.","석상이 거울 하나를 바로잡았다."},
             new[]{"각 방의 보물 곁에 수가 새겨져 있다.","봉인 문 앞에는 세 돌의 자리가 있다.","각 돌의 다이얼을 그 방에서 본 수에 맞춘다."}
         };

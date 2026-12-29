@@ -54,6 +54,8 @@ public class AqueductGrid : MonoBehaviour
     public IEnumerable<AqueductPipe> Pieces => pieces;
     public int WheelCount => wheels.Length;
     public int PoweredCount { get; private set; }
+    // Read from the wheels, which are also right on a game player's PC (the counts above are not).
+    public bool EveryWheelTurns => wheels.Length > 0 && Array.TrueForAll(wheels, w => w != null && w.Powered);
     public event Action<AqueductGrid> SolvedNow;
 
     public bool Frozen
@@ -125,7 +127,7 @@ public class AqueductGrid : MonoBehaviour
     {
         if (Solved || frozen || pipe == null || !pipe.Rotatable) return false;
         pipe.Turn();
-        NaWaBaAudio.PlayAt(NaWaBaSfx.Rotate, pipe.transform.position);
+        StageSound.PlayAt(NaWaBaSfx.Rotate, pipe.transform.position);
         dirty = true;
         return true;
     }
@@ -136,7 +138,7 @@ public class AqueductGrid : MonoBehaviour
         bool changed = false;
         foreach (AqueductPipe p in pieces) changed |= p.ResetTurn();
         dirty |= changed;
-        if (changed) NaWaBaAudio.Play(NaWaBaSfx.Reset);
+        if (changed) StageSound.Play(NaWaBaSfx.Reset);
         return changed;
     }
 

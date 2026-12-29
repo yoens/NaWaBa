@@ -43,10 +43,14 @@ public class RiverObstacle : MonoBehaviour
     public float Radius => radius;
     public float BlockRadius => Mathf.Max(radius, blockRadius);
     public bool IsLog => halfLength > 0f;
-    internal void PlayImpact()
+    // predicted: on the runner's own PC, before the host confirms the hit.
+    internal void PlayImpact(bool predicted = false)
     {
         float volume = IsLog && halfLength <= 1.2f ? 1f : .72f;
-        NaWaBaAudio.Cue(IsLog ? "Boat_Hit_Log" : "Boat_Hit_Rock", IsLog ? (Vector3?)null : transform.position, volume);
+        string cue = IsLog ? "Boat_Hit_Log" : "Boat_Hit_Rock";
+        Vector3? at = IsLog ? (Vector3?)null : transform.position;
+        if (predicted) StageSound.PredictCue(cue, at, volume);
+        else StageSound.Cue(cue, at, volume);
     }
 
     public bool Harmless => harmless;

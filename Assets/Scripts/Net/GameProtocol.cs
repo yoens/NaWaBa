@@ -15,7 +15,7 @@ public static class GameProtocol
     {
         get
         {
-            var text = new StringBuilder(Version + "-chart2-");
+            var text = new StringBuilder(Version + "-voyage5-");
             foreach (char c in Application.version ?? "")
                 text.Append(char.IsLetterOrDigit(c) && c < 128 || c == '.' || c == '_' || c == '+' || c == '-' ? c : '_');
             string build = text.ToString();
@@ -98,7 +98,7 @@ public class GameLoadStage : GameMessage
     public int runSeed;
     public string difficulty;
     public string phase;
-    public int treasureMask;
+    public int relics;   // WorldProgress.Relics of the host
     public GameLoadStage() { t = Type; }
 }
 
@@ -144,7 +144,7 @@ public class GameLobbyRoster : GameMessage
     public const string Type = "lobby_roster";
     public GameAvatar[] avatars;
     public string difficulty;
-    public int treasureMask;
+    public int relics;   // WorldProgress.Relics of the host
     public GameLobbyRoster() { t = Type; }
 }
 
@@ -158,7 +158,12 @@ public class GameChart : GameMessage
     public const string Type = "chart";
     public int index;
     public string navigator;
-    public float[] times;
+    public string records;   // each island's best three per difficulty (IslandRecords.Raw), split by |
+    public int known, trophies, helmEpoch, thrust, rudder;
+    public float seaX, seaZ, bearing;
+    public string fog, pilot, command;
+    public bool docked;
+    public GameAvatar[] crew;
     public GameChart() { t = Type; }
 }
 
@@ -297,7 +302,7 @@ public class GameTeleport : GameMessage
 public class GameRunnerContact : GameMessage
 {
     public const string Type = "runner_contact";
-    public string kind;             // trap / ghost / snowball / river (boat touched an obstacle) / fell
+    public string kind;             // trap / ghost / snowball / avalanche / river (boat touched an obstacle) / fell
     public int index;               // SceneIndex of the hazard (-1 for fell)
     public int teleportSeq = -1;    // last teleport seen there: a repeated "fell" is not counted twice
     public GameRunnerContact() { t = Type; }
@@ -320,6 +325,16 @@ public class GameWorldState : GameMessage
     public string visual;           // StageVisualSync text (when hasVisual)
     public GameHudItem[] hud;       // the host's stage HUD lines (when hasHud; empty = none now)
     public GameWorldState() { t = Type; }
+}
+
+// Host -> players (reliable): stage sounds that only the host's rules play (StageSound).
+[Serializable]
+public class GameSoundCue : GameMessage
+{
+    public const string Type = "sound";
+    public const int MaxItems = 12;
+    public StageSound.Item[] items;
+    public GameSoundCue() { t = Type; }
 }
 
 // The host's region result card (NaWaBaGUI.Result), so game players see it too (multiplayer test

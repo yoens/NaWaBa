@@ -175,9 +175,10 @@ public class NaWaBaAudio : MonoBehaviour
     // Memory puzzle: one note per colour slot.
     public static void PlayTone(int index, float volume = 1f)
     {
-        int step = ToneSteps[Mathf.Abs(index) % ToneSteps.Length];
-        Play(NaWaBaSfx.Tone, volume, Mathf.Pow(2f, step / 12f));
+        Play(NaWaBaSfx.Tone, volume, TonePitch(index));
     }
+
+    public static float TonePitch(int index) => Mathf.Pow(2f, ToneSteps[Mathf.Abs(index) % ToneSteps.Length] / 12f);
 
     // The ground sound of the current scene (bank "footsteps", else the Footstep effect). Never
     // the same clip twice in a row (a repeated clip is what makes steps sound mechanical).

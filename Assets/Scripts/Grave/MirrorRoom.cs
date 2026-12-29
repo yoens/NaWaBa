@@ -22,6 +22,7 @@ public class MirrorRoom : MonoBehaviour
     [SerializeField] private float doorSink = 4.6f;
     [SerializeField, Min(0.1f)] private float doorTime = 1.4f;
     [SerializeField] private LineRenderer beam;
+    private MirrorBeamView beamView;
     [Tooltip("Optional: hidden when the room is solved (e.g. the reset plate).")]
     [SerializeField] private GameObject hideWhenSolved;
 
@@ -71,7 +72,11 @@ public class MirrorRoom : MonoBehaviour
         if (source == null || target == null)
             Debug.LogError($"[Mirror] {name}: a MirrorSource and a MirrorTarget are needed.", this);
         if (door != null) doorHome = door.transform.localPosition;
-        if (beam != null) beam.useWorldSpace = true;
+        if (beam != null)
+        {
+            beam.useWorldSpace = true;
+            beamView = MirrorBeamView.For(beam);
+        }
     }
 
     // ---------- grid ----------
@@ -108,7 +113,7 @@ public class MirrorRoom : MonoBehaviour
         Vector2Int to = piece.Cell + dir;
         if (!Inside(to) || blocked.Contains(to) || PieceAt(to) != null) return false;
         piece.MoveTo(to, false);
-        NaWaBaAudio.PlayAt(NaWaBaSfx.Push, piece.transform.position);
+        StageSound.PlayAt(NaWaBaSfx.Push, piece.transform.position);
         return true;
     }
 
@@ -116,7 +121,7 @@ public class MirrorRoom : MonoBehaviour
     {
         if (Solved || frozen || piece == null) return false;
         piece.Turn();
-        NaWaBaAudio.PlayAt(NaWaBaSfx.Rotate, piece.transform.position);
+        StageSound.PlayAt(NaWaBaSfx.Rotate, piece.transform.position);
         return true;
     }
 
@@ -126,7 +131,7 @@ public class MirrorRoom : MonoBehaviour
         if (Solved) return false;
         bool changed = false;
         foreach (MirrorPiece piece in pieces) changed |= piece.ResetToStart();
-        if (changed) NaWaBaAudio.Play(NaWaBaSfx.Reset);
+        if (changed) StageSound.Play(NaWaBaSfx.Reset);
         return changed;
     }
 
@@ -199,11 +204,7 @@ public class MirrorRoom : MonoBehaviour
     {
         bool hit = Trace(points);
         if (target != null && !Solved) target.SetLit(hit);
-        if (beam != null)
-        {
-            beam.positionCount = points.Count;
-            for (int i = 0; i < points.Count; i++) beam.SetPosition(i, points[i]);
-        }
+        if (beamView != null) beamView.Show(points);
         return hit;
     }
 

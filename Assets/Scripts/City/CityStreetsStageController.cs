@@ -239,7 +239,7 @@ public class CityStreetsStageController : ForestStageBase
                 Clear(wrongTurns > 0 ? $" (헤맨 길 {wrongTurns}번)" : "");
                 return;
             }
-            NaWaBaAudio.Play(NaWaBaSfx.Correct);
+            StageSound.Play(NaWaBaSfx.Correct);
             Show(Loc.F("THE TOWER IS NEARER... CROSSROADS {0}/{1}", crossing + 1, crossings), 2.6f);
             Report("checkpoint", $"{player.Name} 아무도 안 가는 길이 맞았다! 교차로 {crossing + 1}/{crossings}");
             arrivedFrom = (street + 2) % 4;
@@ -249,7 +249,7 @@ public class CityStreetsStageController : ForestStageBase
         }
         wrongTurns++;
         tried |= 1 << street;
-        NaWaBaAudio.Play(NaWaBaSfx.UiDeny);
+        StageSound.Play(NaWaBaSfx.UiDeny);
         Show("THIS PLACE AGAIN...?", 2.4f);
         LoopTo(street, local, along);
         ShowLook();

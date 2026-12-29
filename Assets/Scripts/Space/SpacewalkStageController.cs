@@ -97,9 +97,9 @@ public class SpacewalkStageController : ForestStageBase
     protected override string ChapterStory => "정거장 옆구리의 창마다 푸른빛이 어른거린다. 선체 끝에서 소행성 띠가 휘어지고, 바위 너머로 화물 돔의 쌍등이 빛난다.";
     protected override string ContinueCaption => "";
     protected override string RegionClearText => "화물 돔에서 우주의 보물을 회수했다!";
-    protected override string Hint => recoveryLeft >= 0f ? "" : mode == Mode.Flying
-        ? "JUMP: BRAKE  ·  LEFT/RIGHT + JUMP: DIVERT TO MARKED HOLD"
-        : "TURN THE VIEW: PICK A HANDHOLD  ·  JUMP: START THE PUSH  ·  JUMP AGAIN: LET GO";
+    private const string FlyingHint = "JUMP: BRAKE  ·  LEFT/RIGHT + JUMP: DIVERT TO MARKED HOLD";
+    private const string HoldingHint = "TURN THE VIEW: PICK A HANDHOLD  ·  JUMP: START THE PUSH  ·  JUMP AGAIN: LET GO";
+    protected override string Hint => recoveryLeft >= 0f ? "" : mode == Mode.Flying ? FlyingHint : HoldingHint;
     protected override bool CountingPlay => !emerging && recoveryLeft < 0f && mode != Mode.Reeling && mode != Mode.Slipping;
     protected override bool HoldActor => true;
 
@@ -235,14 +235,14 @@ public class SpacewalkStageController : ForestStageBase
                 {
                     mode = Mode.Charging;
                     chargeT = 0f;
-                    NaWaBaAudio.Cue("EVA_Charge_Start");
+                    StageSound.Cue("EVA_Charge_Start");
                 }
                 break;
             case Mode.Charging:
                 float previousPower = Power;
                 chargeT += dt;
                 float warning = .88f * Mathf.InverseLerp(minPush, maxPush, catchSpeed);
-                if (previousPower < warning && Power >= warning) NaWaBaAudio.Cue("EVA_Charge_Warning");
+                if (previousPower < warning && Power >= warning) StageSound.Cue("EVA_Charge_Warning");
                 SceneSound.Sustain(ref chargeSound, transform, "EVA_Charge_Loop", .32f, false);
                 if (jump) LetGo();
                 break;
@@ -305,7 +305,7 @@ public class SpacewalkStageController : ForestStageBase
         divertTarget = -1;
         mode = Mode.Flying;
         chargeSound?.Silence();
-        NaWaBaAudio.Cue("EVA_Thrust_Release");
+        StageSound.Cue("EVA_Thrust_Release");
     }
 
     private int PickDiversion(float side)
@@ -339,7 +339,7 @@ public class SpacewalkStageController : ForestStageBase
             burn = Burn.Diverted;
         }
         else burn = Burn.Braking;
-        NaWaBaAudio.Cue("EVA_Thrust_Release", null, .62f);
+        StageSound.Cue("EVA_Thrust_Release", null, .62f);
     }
 
     private void Fly(float dt)
@@ -366,7 +366,7 @@ public class SpacewalkStageController : ForestStageBase
             position = goal;
             mode = Mode.Slipping;
             slipLeft = 0.6f;
-            NaWaBaAudio.Play(NaWaBaSfx.Fail, 0.7f);
+            StageSound.Play(NaWaBaSfx.Fail, 0.7f);
             Show(burn == Burn.Ready ? "MISSED THE LANDING BURN" : "TOO FAST! YOUR HANDS SLIPPED", 2f);
             return;
         }
@@ -376,7 +376,7 @@ public class SpacewalkStageController : ForestStageBase
         if (SpaceHazard.Touching(position + Vector3.up * 0.9f, bodyRadius) != null)
         {
             knocks++;
-            NaWaBaAudio.Play(NaWaBaSfx.Hit);
+            StageSound.Play(NaWaBaSfx.Hit);
             Show("KNOCKED OFF! THE SAFETY LINE PULLS YOU BACK", 2f);
             BeginReeling();
         }
@@ -385,14 +385,14 @@ public class SpacewalkStageController : ForestStageBase
             slips++;
             BeginReeling();
             Show("BRAKED TOO EARLY", 2f);
-            NaWaBaAudio.Play(NaWaBaSfx.Fail, 0.7f);
+            StageSound.Play(NaWaBaSfx.Fail, 0.7f);
         }
     }
 
     private void BeginReeling()
     {
         mode = Mode.Reeling;
-        NaWaBaAudio.Cue("EVA_Tether_Tension");
+        StageSound.Cue("EVA_Tether_Tension");
     }
 
     private void Reel(float dt)
@@ -403,7 +403,7 @@ public class SpacewalkStageController : ForestStageBase
         if ((position - home).sqrMagnitude < 0.0001f)
         {
             mode = Mode.Holding;
-            NaWaBaAudio.Play(NaWaBaSfx.Grab, 0.8f);
+            StageSound.Play(NaWaBaSfx.Grab, 0.8f);
         }
     }
 
@@ -412,14 +412,16 @@ public class SpacewalkStageController : ForestStageBase
         at = hold;
         position = holds[hold].BodyPoint;
         mode = Mode.Holding;
-        NaWaBaAudio.Play(NaWaBaSfx.Grab);
+        StageSound.Play(NaWaBaSfx.Grab);
+        LearnHint(FlyingHint);
+        LearnHint(HoldingHint);
         Place(position, actor.transform.rotation, Vector3.zero);
         if (holds[hold].Final)
         {
             string note = slips + knocks > 0 ? $" (미끄러짐 {slips}, 부딪힘 {knocks})" : "";
             if (cargo != null)
             {
-                NaWaBaAudio.Cue("Cargo_Clamp_Lock", cargo.transform.position);
+                StageSound.Cue("Cargo_Clamp_Lock", cargo.transform.position);
                 cargo.Open();
                 Vector3 chest = cargo.transform.position + Vector3.up * 0.6f;
                 Vector3 eye = chest - cargo.transform.forward * 3.8f + cargo.transform.right * 2f + Vector3.up * 1.4f;
@@ -434,7 +436,7 @@ public class SpacewalkStageController : ForestStageBase
         {
             checkpointHold = hold;
             air = oxygen;
-            NaWaBaAudio.Play(NaWaBaSfx.Checkpoint);
+            StageSound.Play(NaWaBaSfx.Checkpoint);
             Show("AIR REFILLED");
             RunRecord.Player player = RunRecord.Current(gateway);
             Report("checkpoint", $"{player.Name} 에어록 표지 도착, 산소 보충");
@@ -445,7 +447,7 @@ public class SpacewalkStageController : ForestStageBase
     {
         RunRecord.Player player = RunRecord.NoteFail(gateway);
         Report("failed", $"{player.Name} 산소 부족! 마지막 에어록 표지로");
-        NaWaBaAudio.Play(NaWaBaSfx.Fail);
+        StageSound.Play(NaWaBaSfx.Fail);
         Show("OUT OF AIR! BACK TO THE LAST AIRLOCK LIGHT", 2.4f);
         air = oxygen;
         at = checkpointHold;

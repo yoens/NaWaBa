@@ -586,6 +586,8 @@ public static class LobbyShipBuilder
     // it: the Vault / ??? exhibits stand at x +-6.8 m there, leaving no room for three pads.
     // Easy · Normal · Hard read left to right walking towards the bow; the poles stand on the bow
     // side of the pads. The deck there (z 235 cm) is free from x -11.8 to +10.2 m (LobbyShipDeck).
+    // Since 2026-12-29 players see a lever instead (VoyageLever, made at run time): it hides these pads
+    // and flags and uses their labels.
     private static readonly string[] DifficultyLevels = { "Easy", "Normal", "Hard" };
     private static readonly string[] DifficultyKeys = { "EASY", "NORMAL", "HARD" };
     private static readonly string[] DifficultyObjects =

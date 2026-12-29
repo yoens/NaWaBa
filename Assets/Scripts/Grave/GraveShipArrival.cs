@@ -59,6 +59,7 @@ public sealed class GraveShipArrival : MonoBehaviour
         shot.feetOffset = collider != null && collider.enabled ? shot.start.y - collider.bounds.min.y : 0f;
         shot.ship = Instantiate(prefab).transform;
         shot.ship.localScale = Vector3.one * 0.24f;
+        DeckTreasures.Attach(shot.ship);
         var lantern = new GameObject("Bow lantern").AddComponent<Light>();
         lantern.transform.SetParent(shot.ship, false);
         lantern.transform.localPosition = new Vector3(8f, 16f, 32f);

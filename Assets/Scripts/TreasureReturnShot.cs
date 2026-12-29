@@ -1,6 +1,8 @@
 using UnityEngine;
 
-// The character carries each treasure from its discovery site to the collection on the foredeck.
+// The character carries the island's relic from its discovery site to the sky ship. There it leaves the
+// hands, flies to its own place on the ship (DeckTreasures) and grows into a part of it; a relic of a
+// lower grade already there gives way to it. Then the ship sails on.
 // The ship is the lobby ship baked for the arrival shot (Resources/GraveArrivalShip, 0.24 scale).
 // The host drives the shot (Advance) and moves the real character, so the web video and the
 // runner_state carry it. Game players' PCs replay the host's frame number (KeepVisualSync) and
@@ -14,20 +16,22 @@ public sealed class TreasureReturnShot : MonoBehaviour
     // Timeline (seconds).
     private const float LiftStart = 0.45f, LiftEnd = 1.3f;
     private const float FadeOutStart = 1.3f, SkyStart = 1.9f, FadeInStart = 2.2f, FadeInEnd = 2.9f;
-    private const float WalkStart = 2.5f, WalkEnd = 4.9f, PutStart = 5.0f, PutEnd = 5.7f;
-    private const float HopStart = 5.9f, HopEnd = 6.45f, SailStart = 6.3f, WideEnd = 8.8f;
-    private const float BannerStart = 6.7f;
+    private const float WalkStart = 2.5f, WalkEnd = 4.9f, PutStart = 5.1f, PutEnd = 6.5f;
+    private const float HopStart = 5.3f, HopEnd = 5.85f, SailStart = 8.1f, WideEnd = 9.5f;
+    private const float BannerStart = 6.6f;
 
     private const float SkyHeight = 140f;      // above the chest: far beyond the castle's far clip
     private const float ShipScale = 0.24f;     // the same size as the arrival shot
     private const float CarryScale = 0.55f;    // the chest over the head
-    private const float DeckScale = 0.7f;      // the chest set down on the deck
     private const float HopHeight = 0.55f;
 
     // Ship space in lobby metres (scaled by ShipScale): the forward deck is 5.6 m above the main
     // deck; the arrival shot's berth spot is (8, 5.6, 28), the SET SAIL pad (0, 5.6, 22.4).
     private static readonly Vector3 WalkFrom = new Vector3(9f, 5.6f, 29f);
-    private Vector3 cargoSlot;
+    private static readonly Vector3 WalkTo = new Vector3(4.6f, 5.6f, 22.5f);
+    private DeckTreasures.Berth berth;
+    private Transform before;      // the lower grade on the ship until the new one arrives
+    private bool upgrade, dim;
 
     private TreasureChestFx treasure;
     private Transform chest, ship;
@@ -91,8 +95,14 @@ public sealed class TreasureReturnShot : MonoBehaviour
         ship.name = "Treasure Return Ship";
         ship.localScale = Vector3.one * ShipScale;
         int region = NaWaBaStageList.Instance != null ? NaWaBaStageList.Instance.RegionOf(fx.gameObject.scene.name) : 0;
-        cargoSlot = DeckTreasures.Slot(region);
-        DeckTreasures.Display(ship, DeckTreasures.VisibleMask, region);
+        region = Mathf.Clamp(region, 0, RelicModel.Count - 1);
+        berth = DeckTreasures.Of(region);
+        dim = region == 1 || region == 2;   // cave and temple light is too dark for the open sky
+        // The host has already saved the clear; a game player's PC still knows the relics from before it.
+        int aboard = host ? WorldProgress.RelicsBefore : DeckTreasures.VisibleRelics;
+        before = DeckTreasures.Display(ship, aboard, false)[region];
+        int had = WorldProgress.TierIn(aboard, region);
+        upgrade = had > 0 && IslandRecords.CurrentLevel + 1 > had;
         ship.gameObject.SetActive(false);
 
         if (host)
@@ -161,7 +171,7 @@ public sealed class TreasureReturnShot : MonoBehaviour
         Vector3 hold = feet + Vector3.up * (headTop + 0.05f);
         Vector3 mid = Vector3.Lerp(chestHome, hold, 0.5f) + Vector3.up * 0.9f;
         chest.position = Quadratic(chestHome, mid, hold, lift);
-        chest.rotation = Quaternion.Slerp(chestHomeRotation, Quaternion.LookRotation(facing), lift);
+        chest.rotation = Quaternion.Slerp(chestHomeRotation, Quaternion.LookRotation(-facing), lift);
         chest.localScale = chestScale * Mathf.Lerp(1f, CarryScale, lift);
 
         // Camera: from the play view round to the character's front, looking up at the chest.
@@ -217,12 +227,13 @@ public sealed class TreasureReturnShot : MonoBehaviour
                 GetComponent<Camera>().clearFlags = CameraClearFlags.Skybox;
             }
             EnsureDaylight();
+            if (dim) Brighten();
         }
         ship.SetPositionAndRotation(ShipPosition(t), ShipRotation(t));
 
         // The character walks from the rail to the middle of the forward deck.
         float walk = Ease(WalkStart, WalkEnd, t);
-        Vector3 stop = new Vector3(cargoSlot.x, WalkFrom.y, cargoSlot.z + 3.3f);
+        Vector3 stop = WalkTo;
         Vector3 local = Vector3.Lerp(WalkFrom, stop, walk);
         Vector3 walkDir = ship.rotation * (stop - WalkFrom);
         walkDir.y = 0f;
@@ -248,33 +259,46 @@ public sealed class TreasureReturnShot : MonoBehaviour
             if (carrier != null) carrier.SetPositionAndRotation(feet, facing);
         }
 
-        // The chest: over the head, then down onto the deck in front, where it rides with the ship.
+        // The relic: over the head, then in an arc to its place on the ship, where it grows to full size.
         Vector3 hold = feet + Vector3.up * (headTop + 0.05f);
-        Vector3 deckSpot = OnShip(cargoSlot);
+        Vector3 deckSpot = OnShip(berth.at);
         float put = Ease(PutStart, PutEnd, t);
-        Vector3 mid = Vector3.Lerp(hold, deckSpot, 0.5f) + Vector3.up * 0.35f;
+        Vector3 mid = Vector3.Lerp(hold, deckSpot, 0.5f) + Vector3.up * (1f + 0.25f * Vector3.Distance(hold, deckSpot));
         chest.position = Quadratic(hold, mid, deckSpot, put);
-        chest.rotation = facing;
-        chest.localScale = chestScale * Mathf.Lerp(CarryScale, DeckScale, put);
+        chest.rotation = Quaternion.Slerp(facing * Quaternion.Euler(0f, 180f, 0f), ship.rotation, put) * Quaternion.Euler(0f, 360f * put, 0f);
+        chest.localScale = Vector3.Lerp(chestScale * CarryScale, Vector3.one * (ShipScale * berth.size), put * put);
+        // The lower grade shrinks away as the new one comes down.
+        if (before != null) before.localScale = Vector3.one * (berth.size * (1f - Mathf.InverseLerp(0.55f, 0.92f, put)));
         if (!setDown && t >= PutEnd)
         {
             setDown = true;
+            if (before != null) before.gameObject.SetActive(false);
             NaWaBaAudio.Cue("Chest_Deck_Thud", deckSpot);
+            NaWaBaAudio.Play(upgrade ? NaWaBaSfx.Treasure : NaWaBaSfx.Correct);
         }
-        Glow(deckSpot, Ease(PutEnd, PutEnd + 0.7f, t));
+        Glow(deckSpot + ship.up * (berth.size * ShipScale * 0.8f), Ease(PutEnd - 0.1f, PutEnd + 0.1f, t));
 
-        // Camera: in front of the character on the deck, then pulled back and left behind while
-        // the ship sails away.
+        // Camera: in front of the character on the deck, after the relic to its place, then pulled back
+        // and left behind while the ship sails away.
         Vector3 right = Vector3.Cross(Vector3.up, walkDir);
         Vector3 standAt = OnShip(stop);
         Vector3 closeEye = standAt + walkDir * 3.6f + right * 1.5f + Vector3.up * 1.5f;
-        Vector3 closeFocus = Vector3.Lerp(feet + Vector3.up * 0.8f, deckSpot, 0.35f);
+        Vector3 closeFocus = feet + Vector3.up * 0.8f + Vector3.ClampMagnitude((deckSpot - feet) * 0.35f, 0.9f);
         Quaternion closeLook = Quaternion.LookRotation(closeFocus - closeEye);
+
+        float height = 1.65f * berth.size * ShipScale;
+        Vector3 relicMiddle = deckSpot + ship.up * (height * 0.5f);
+        Vector3 relicEye = relicMiddle + ship.rotation * berth.view * height;
+        float toRelic = Ease(PutStart + 0.15f, PutEnd + 0.2f, t);
+        closeEye = Vector3.Lerp(closeEye, relicEye, toRelic) + Vector3.up * (Mathf.Sin(toRelic * Mathf.PI) * 0.2f * Vector3.Distance(closeEye, relicEye));
+        Vector3 flying = chest.position + Vector3.up * chest.localScale.y * 0.8f;
+        if (toRelic > 0f)
+            closeLook = Quaternion.Slerp(closeLook, Quaternion.LookRotation(flying - closeEye), Ease(PutStart, PutStart + 0.35f, t));
 
         if (!wideLocked)
         {
             wideLocked = true;
-            wideEye = ShipPosition(SailStart) + heading * new Vector3(-15f, 6.5f, -19f);
+            wideEye = ShipPosition(SailStart) + heading * (berth.at.z > 0f ? new Vector3(-14f, 7f, 23f) : new Vector3(-15f, 6.5f, -19f));
         }
         Vector3 shipMiddle = ShipPosition(t) + Vector3.up * 2.5f;
         Quaternion wideLook = Quaternion.LookRotation(shipMiddle - wideEye);
@@ -302,10 +326,11 @@ public sealed class TreasureReturnShot : MonoBehaviour
             glow = new GameObject("Treasure Glow (deck)").AddComponent<Light>();
             glow.type = LightType.Point;
             glow.color = new Color(1f, 0.82f, 0.4f);
-            glow.range = 5f;
+            glow.range = 3f + 3f * berth.size * ShipScale;
         }
-        glow.transform.position = at + Vector3.up * 0.8f;
-        glow.intensity = 3f * k * (1f + 0.12f * Mathf.Sin(Time.time * 5f));
+        glow.transform.position = at;
+        // A flash when it arrives that dies down to a soft shine.
+        glow.intensity = k * (0.8f + (upgrade ? 4.5f : 3.5f) * Mathf.Exp(-3f * Mathf.Max(0f, elapsed - PutEnd)));
     }
 
     // The castle has no sun of its own; up in the sky the ship needs one.
@@ -319,6 +344,16 @@ public sealed class TreasureReturnShot : MonoBehaviour
         sun.intensity = 1.2f;
         sun.shadows = LightShadows.Soft;
         sun.transform.rotation = heading * Quaternion.Euler(42f, -35f, 0f);
+    }
+
+    private static void Brighten()
+    {
+        foreach (Light light in FindObjectsByType<Light>(FindObjectsSortMode.None))
+            if (light.type == LightType.Directional && light.isActiveAndEnabled) light.intensity = Mathf.Max(light.intensity, 1.2f);
+        RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+        RenderSettings.ambientSkyColor = new Color(0.55f, 0.6f, 0.7f);
+        RenderSettings.ambientEquatorColor = new Color(0.45f, 0.46f, 0.48f);
+        RenderSettings.ambientGroundColor = new Color(0.3f, 0.28f, 0.26f);
     }
 
     // ---------- screen ----------
@@ -338,7 +373,7 @@ public sealed class TreasureReturnShot : MonoBehaviour
         }
         // The host's banner is relayed to game players' PCs already.
         if (host && t >= BannerStart && t < Duration)
-            NaWaBaGUI.Banner("TREASURE ABOARD!", UITone.Accent, NaWaBaGUI.H * 0.16f);
+            NaWaBaGUI.Banner(upgrade ? "RELIC UPGRADED!" : "RELIC ABOARD!", UITone.Accent, NaWaBaGUI.H * 0.8f);
     }
 
     private static Vector3 Quadratic(Vector3 a, Vector3 b, Vector3 c, float t)

@@ -123,7 +123,7 @@ public class StageChapter : MonoBehaviour
         StageChapter c = Instance;
         c.caption = nextCaption ?? "";
         c.captionStart = Now;
-        if (playSound) NaWaBaAudio.Play(NaWaBaSfx.ChapterOut);
+        if (playSound) StageSound.Play(NaWaBaSfx.ChapterOut);
         c.leaving = true;
         c.leaveAt = Now + Mathf.Max(0.2f, secondsUntilLoad);
         c.cardStart = -100f;

@@ -23,11 +23,10 @@ public static class RunRecord
     }
 
     private static readonly List<Player> players = new List<Player>();
-    private static readonly List<(string stage, string time)> stageClears = new List<(string, string)>();
+    private static readonly List<string> clearedScenes = new List<string>();   // in the order played
+    private static int region = -1, level, place = -1;   // of the finished run: island, difficulty, place among the best
     private static string lastControllerId = "";
-    private static float elapsed, stageStart;
-    private static string Key(string scene) => "NaWaBa.Best." + scene;
-    public static float Best(string scene) => PlayerPrefs.GetFloat(Key(scene), 0f);
+    private static float elapsed;
     public static string Clock(float time)
     {
         int ticks = Mathf.RoundToInt(time * 100f);
@@ -53,10 +52,11 @@ public static class RunRecord
         begun = true;
         RunSeed = System.Guid.NewGuid().GetHashCode();
         players.Clear();
-        stageClears.Clear();
+        clearedScenes.Clear();
+        region = place = -1;
         displayVersion = -1;
         lastControllerId = "";
-        elapsed = stageStart = 0f;
+        elapsed = 0f;
         finishedAt = -1f;
     }
 
@@ -95,7 +95,7 @@ public static class RunRecord
     {
         Player player = Current(gateway);
         player.Fails++;
-        NaWaBaAudio.Play(NaWaBaSfx.Fail);
+        StageSound.Play(NaWaBaSfx.Fail);
         return player;
     }
 
@@ -103,7 +103,7 @@ public static class RunRecord
     {
         Player player = Current(gateway);
         player.Falls++;
-        NaWaBaAudio.Play(NaWaBaSfx.Fall);
+        StageSound.Play(NaWaBaSfx.Fall);
         return player;
     }
 
@@ -111,17 +111,9 @@ public static class RunRecord
     {
         Player player = Current(gateway);
         player.Clears.Add(stageName);
-        float time = elapsed - stageStart;
-        stageStart = elapsed;
-        stageClears.Add((stageName, Clock(time)));
-        string scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
-        if (!GameSession.IsGamePlayer && time > 0 && (Best(scene) <= 0 || time < Best(scene)))
-        {
-            PlayerPrefs.SetFloat(Key(scene), time);
-            PlayerPrefs.Save();
-        }
+        clearedScenes.Add(UnityEngine.SceneManagement.SceneManager.GetActiveScene().name);
         displayVersion = -1;
-        NaWaBaAudio.Play(NaWaBaSfx.StageClear);
+        StageSound.Play(NaWaBaSfx.StageClear);
         return player;
     }
 
@@ -129,7 +121,22 @@ public static class RunRecord
     {
         if (IsFinished) return;
         finishedAt = Time.unscaledTime;
-        NaWaBaAudio.OnRunFinished();
+        SaveIslandRecord();
+        StageSound.RunFinished();
+    }
+
+    // Only a run through every game of the island, from the first one, counts (not one started in the
+    // middle in the editor).
+    private static void SaveIslandRecord()
+    {
+        NaWaBaStageList list = NaWaBaStageList.Instance;
+        if (list == null || clearedScenes.Count == 0 || GameSession.IsGamePlayer) return;
+        region = list.RegionOf(clearedScenes[clearedScenes.Count - 1]);
+        if (region < 0) return;
+        level = IslandRecords.CurrentLevel;
+        List<string> games = list.stages.FindAll(s => s != null && s.region == region).ConvertAll(s => s.sceneName);
+        if (!games.SequenceEqual(clearedScenes)) return;
+        place = IslandRecords.Add(region, elapsed, level);
     }
 
     public static int TotalHandoffs => Mathf.Max(0, players.Sum(p => p.Turns) - 1);
@@ -160,9 +167,31 @@ public static class RunRecord
     private static string[] Lines(bool localized)
     {
         var lines = new List<string>();
-        foreach ((string stage, string time) in stageClears)
-            lines.Add($"{(localized ? Loc.StageName(stage) : stage)}  ·  {time}");
         lines.Add(localized ? Loc.F("Total {0} · {1} handoffs", Duration, TotalHandoffs) : $"총 {Duration} · 교대 {TotalHandoffs}회");
+        if (region >= 0)
+        {
+            List<IslandRecords.Entry> best = IslandRecords.Of(region, level);
+            for (int i = 0; i < best.Count; i++)
+            {
+                string time = IslandRecords.Clock(best[i]), name = IslandRecords.LevelName(level, localized);
+                string line = localized ? Loc.F("Island record ({0}) #{1} · {2}", name, i + 1, time) : $"섬 기록({name}) {i + 1}위 · {time}";
+                if (i == place) line += localized ? "  ·  " + Loc.T("NEW!") : "  ·  새 기록!";
+                lines.Add(line);
+            }
+        }
+        if (region >= 0 && region < RelicModel.Count && WorldProgress.RelicRegion == region)
+        {
+            int before = WorldProgress.TierIn(WorldProgress.RelicsBefore, region);
+            if (level + 1 > before)
+            {
+                string relic = localized ? Loc.T(RelicModel.Names[region]) : RelicModel.KoreanNames[region];
+                string grade = IslandRecords.LevelName(level, localized);
+                string from = before > 0 ? IslandRecords.LevelName(before - 1, localized) : "";
+                lines.Add(before > 0
+                    ? localized ? Loc.F("Relic upgraded · {0} ({1} → {2})", relic, from, grade) : $"유물 업그레이드 · {relic} ({from} → {grade})"
+                    : localized ? Loc.F("Relic found · {0} ({1})", relic, grade) : $"유물 획득 · {relic} ({grade})");
+            }
+        }
         var keeper = players.OrderByDescending(p => p.TempleDevices).FirstOrDefault();
         if (keeper != null && keeper.TempleDevices > 0)
         {
@@ -172,7 +201,7 @@ public static class RunRecord
             var trick = players.FirstOrDefault(p => p.TempleTricks > 0);
             if (trick != null) lines.Add("원숭이의 맞수 · " + trick.Name);
         }
-        foreach (Player p in players.OrderByDescending(p => p.ControlSeconds).Take(8))
+        foreach (Player p in players.OrderByDescending(p => p.ControlSeconds).Take(Mathf.Clamp(GameResultState.MaxLines - lines.Count, 0, 8)))
         {
             string name = p.Name.Length > 20 ? p.Name.Substring(0, 20) : p.Name;
             int seconds = Mathf.RoundToInt(p.ControlSeconds);
@@ -188,11 +217,12 @@ public static class RunRecord
     {
         begun = false;
         players.Clear();
-        stageClears.Clear();
+        clearedScenes.Clear();
+        region = place = -1;
         displayLines = null;
         displayVersion = -1;
         lastControllerId = "";
-        elapsed = stageStart = 0f;
+        elapsed = 0f;
         finishedAt = -1f;
     }
 }

@@ -191,12 +191,12 @@ public class FalseMirrorStageController : ForestStageBase
         if (move == Move.Passing)
         {
             room.SetGlassSolid(wall, false);
-            NaWaBaAudio.Cue("Mirror_Pass_Shimmer");
+            StageSound.Cue("Mirror_Pass_Shimmer");
         }
         else
         {
             room.TrapWall = wall;
-            NaWaBaAudio.Cue("Mirror_Glass_Crack");
+            StageSound.Cue("Mirror_Glass_Crack");
         }
         actor.ScriptedGrounded = true;
         actor.ScriptedVelocity = moveVelocity;
@@ -245,6 +245,7 @@ public class FalseMirrorStageController : ForestStageBase
     private void Passed()
     {
         passed++;
+        LearnHint(Hint);
         RunRecord.Player player = RunRecord.Current(gateway);
         if (passed >= passesNeeded)
         {
@@ -252,7 +253,7 @@ public class FalseMirrorStageController : ForestStageBase
             Clear();
             return;
         }
-        NaWaBaAudio.Play(NaWaBaSfx.Checkpoint);
+        StageSound.Play(NaWaBaSfx.Checkpoint);
         Show(Loc.F("THE TRUE MIRROR! ROOM {0}/{1}", passed + 1, passesNeeded), 2.4f);
         Report("checkpoint", $"{player.Name} 진짜 거울 통과! ({passed}/{passesNeeded})");
         EndMove();

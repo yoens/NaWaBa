@@ -33,19 +33,16 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
     [SerializeField, Min(0f)] private float hostResumeDelay = 1.5f;
     [SerializeField, Min(0f)] private float nextStageDelay = 3f;
 
-    public enum CameraView { FirstPerson, LowChase }
+    public enum CameraView { FirstPerson, ThirdPerson }
 
+    // Third person on trial (user, 2026-12-29); can be switched in the Inspector while playing.
     [Header("Camera (first person = the player's eyes, the body is hidden)")]
-    [SerializeField] private CameraView cameraView = CameraView.FirstPerson;
+    [SerializeField] private CameraView viewMode = CameraView.ThirdPerson;
     [SerializeField] private float eyeHeight = 1.55f;
     [Tooltip("First person: how far in front of the body's centre the eyes sit (clear of the head).")]
     [SerializeField, Range(0f, 1.5f)] private float eyeForward = 0.6f;
     [SerializeField, Range(-10f, 40f)] private float lookDownRunning = 6f;   // degrees
     [SerializeField, Range(0f, 80f)] private float lookDownFalling = 45f;    // looks down while dropping
-    [Tooltip("LowChase only: close behind the shoulder, below the wall tops.")]
-    [SerializeField] private float chaseBack = 2f;
-    [SerializeField] private float chaseUp = 1.8f;
-    [SerializeField] private float chaseSmooth = 0.06f;
     [SerializeField] private float fovRunning = 74f;
 
     [Header("Arrival (coming down the stairs from the graveyard door)")]
@@ -54,6 +51,8 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
     [SerializeField] private float stairRise = 1.1f;
     [SerializeField] private float stairBack = 2f;
     [SerializeField, Range(0f, 60f)] private float stairLookDown = 26f;
+    [Tooltip("Third person: the runner walks in from this far behind the start.")]
+    [SerializeField, Range(0f, 6f)] private float walkIn = 3f;
 
     [Header("After the run")]
     [SerializeField] private string newGameSceneName = "Stage_Dodge";
@@ -83,7 +82,7 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
     private Camera view;
     private ClimbCameraController followCamera;
     private float baseFov = 60f;
-    private Vector3 cameraPosition, cameraVelocity;
+    private Vector3 cameraPosition;
     private float shake, pitch;
     private readonly List<(Renderer renderer, UnityEngine.Rendering.ShadowCastingMode mode)> hiddenBody =
         new List<(Renderer, UnityEngine.Rendering.ShadowCastingMode)>();
@@ -188,8 +187,7 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
             savedInterpolation = actorBody.interpolation;
             actorBody.interpolation = RigidbodyInterpolation.None;
         }
-        if (followCamera != null) followCamera.enabled = false;
-        HideBody(cameraView == CameraView.FirstPerson);
+        ApplyView();
 
         // A new order every time the stage is entered; the same order for every retry.
         var random = new System.Random(System.Environment.TickCount);
@@ -210,7 +208,7 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
 
     private void Start()
     {
-        if (initialized && isActiveAndEnabled) HideBody(cameraView == CameraView.FirstPerson);
+        if (initialized && isActiveAndEnabled) ApplyView();
     }
 
     private void OnDisable()
@@ -234,6 +232,7 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
         if (actorBody != null) actorBody.interpolation = savedInterpolation;
         if (view != null) view.fieldOfView = baseFov;
         if (followCamera != null) followCamera.enabled = true;
+        CryptChaseView.Set(followCamera, false);
         HideBody(false);
         handoff?.Reset();
     }
@@ -305,7 +304,7 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
                 if (timer <= 0f)
                 {
                     state = State.Running;
-                    NaWaBaAudio.Play(NaWaBaSfx.CountdownGo);
+                    StageSound.Play(NaWaBaSfx.CountdownGo);
                 }
                 break;
             case State.Running:
@@ -340,6 +339,12 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
         arrivedFor += dt;
         timer = showTime;
         SetStatus("");
+        if (ThirdPerson)
+        {
+            Vector3 before = runnerLocal;
+            runnerLocal = course.StartPoint - Vector3.forward * (walkIn * ArrivalDown);
+            ApplyRunner(before == runnerLocal ? Vector3.zero : course.transform.TransformVector(runnerLocal - before) / Mathf.Max(0.0001f, dt), false);
+        }
         if (ArrivalDown > 0.05f)
         {
             stepLeft -= dt;
@@ -364,7 +369,7 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
         float x = inputRouter.ReadMove().x;
         int held = x > 0.5f ? 1 : x < -0.5f ? -1 : 0;
         // Click on a new press only (a held key re-picks after every fork without a sound).
-        if (held != 0 && held != heldTurn && held != choice) NaWaBaAudio.Play(NaWaBaSfx.Select);
+        if (held != 0 && held != heldTurn && held != choice) StageSound.Play(NaWaBaSfx.Select);
         heldTurn = held;
         if (held != 0) choice = held;
     }
@@ -458,11 +463,11 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
         if (!correct)
         {
             course.CloseGate(k, picked);
-            NaWaBaAudio.Play(NaWaBaSfx.DoorClose);   // the gate slams shut ahead
+            StageSound.Play(NaWaBaSfx.DoorClose);   // the gate slams shut ahead
             leg = Leg.ToFail;
             return;
         }
-        NaWaBaAudio.Play(NaWaBaSfx.Correct);
+        StageSound.Play(NaWaBaSfx.Correct);
         forkIndex = k + 1;
         leg = k >= sequence.Length - 1 ? Leg.ToGoal : Leg.ToFork;
     }
@@ -557,9 +562,21 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
         }
     }
 
+    public bool ThirdPerson => viewMode == CameraView.ThirdPerson;
+    private CameraView shownMode;
+    private void ApplyView()
+    {
+        shownMode = viewMode;
+        HideBody(false);
+        HideBody(!ThirdPerson);
+        if (followCamera != null) followCamera.enabled = ThirdPerson;
+        CryptChaseView.Set(followCamera, ThirdPerson);
+        if (!ThirdPerson) SnapCamera();
+    }
+
     private float WantedPitch => falling ? lookDownFalling : state == State.Running ? lookDownRunning : 2f + stairLookDown * ArrivalDown;
 
-    // Where the camera wants to be: the player's eyes, or just behind the shoulder.
+    // First person: the player's eyes.
     private void CameraPose(out Vector3 position, out Quaternion rotation)
     {
         Transform t = actor.transform;
@@ -568,31 +585,28 @@ public class CryptRunStageController : MonoBehaviour, IStageFlow
         if (forward.sqrMagnitude < 0.0001f) forward = Vector3.forward;
         forward.Normalize();
         rotation = Quaternion.LookRotation(forward, Vector3.up) * Quaternion.Euler(pitch, 0f, 0f);
-        position = cameraView == CameraView.FirstPerson
-            ? t.position + Vector3.up * eyeHeight + forward * eyeForward
-            : t.position - forward * chaseBack + Vector3.up * chaseUp;
+        position = t.position + Vector3.up * eyeHeight + forward * eyeForward;
         float down = ArrivalDown;
         if (down > 0f) position += Vector3.up * (stairRise * down) - forward * (stairBack * down);
     }
 
     private void SnapCamera()
     {
-        if (view == null) return;
+        if (view == null || ThirdPerson) return;
         pitch = WantedPitch;
         CameraPose(out cameraPosition, out Quaternion rotation);
-        cameraVelocity = Vector3.zero;
         view.transform.SetPositionAndRotation(cameraPosition, rotation);
     }
 
     private void LateUpdate()
     {
         if (!initialized || view == null) return;
+        if (shownMode != viewMode) ApplyView();
+        if (ThirdPerson) return;   // CryptChaseView
         pitch = Mathf.Lerp(pitch, WantedPitch, Time.deltaTime * (falling ? 9f : 5f));
         CameraPose(out Vector3 target, out Quaternion rotation);
         // First person sits on the eyes (no lag, or it would clip the walls in the turns).
-        cameraPosition = cameraView == CameraView.FirstPerson
-            ? target
-            : Vector3.SmoothDamp(cameraPosition, target, ref cameraVelocity, chaseSmooth);
+        cameraPosition = target;
         Vector3 jitter = shake > 0f ? Random.insideUnitSphere * shake * 0.2f : Vector3.zero;
         view.transform.SetPositionAndRotation(cameraPosition + jitter, rotation);
         bool fast = state == State.Running && !handoff.Paused;

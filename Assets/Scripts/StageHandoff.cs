@@ -42,21 +42,21 @@ public sealed class StageHandoff
 
     public void OnPreparing()
     {
-        if (Current != Phase.PreparingRemote) NaWaBaAudio.Play(NaWaBaSfx.HandoffStart);
+        if (Current != Phase.PreparingRemote) StageSound.Play(NaWaBaSfx.HandoffStart);
         Current = Phase.PreparingRemote;
         hostResumeLeft = 0f;
     }
 
     public void OnStarted()
     {
-        NaWaBaAudio.Play(NaWaBaSfx.HandoffGo);
+        StageSound.Play(NaWaBaSfx.HandoffGo);
         Current = Phase.None;
     }
 
     // Control came back to the host (Take Back, timeout, participant left, video failed).
     public void OnEnded()
     {
-        NaWaBaAudio.Play(NaWaBaSfx.HandoffBack);
+        StageSound.Play(NaWaBaSfx.HandoffBack);
         Current = hostResumeDelay > 0f ? Phase.ReturningToHost : Phase.None;
         hostResumeLeft = hostResumeDelay;
     }

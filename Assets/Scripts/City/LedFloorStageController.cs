@@ -107,15 +107,15 @@ public class LedFloorStageController : ForestStageBase
                 break;
             case Step.Cross:
                 float walked = floor.HalfLength * 2f - floor.MetresToExit(actor.transform.position);
-                if (walked > ShutBehind && hall.entry.Open >= 1f) NaWaBaAudio.PlayAt(NaWaBaSfx.DoorClose, hall.entry.Inside.position, 0.7f);
+                if (walked > ShutBehind && hall.entry.Open >= 1f) StageSound.PlayAt(NaWaBaSfx.DoorClose, hall.entry.Inside.position, 0.7f);
                 if (walked > ShutBehind || hall.entry.Open < 1f)
                     hall.entry.Open = Mathf.MoveTowards(hall.entry.Open, 0f, dt / DoorSeconds);
-                if (floor.FirstWaveOver && hall.exit.Open <= 0f) NaWaBaAudio.PlayAt(NaWaBaSfx.Tone, hall.exit.Inside.position, 1f);
+                if (floor.FirstWaveOver && hall.exit.Open <= 0f) StageSound.PlayAt(NaWaBaSfx.Tone, hall.exit.Inside.position, 1f);
                 hall.exit.Open = Mathf.MoveTowards(hall.exit.Open, floor.FirstWaveOver ? 1f : 0f, dt / DoorSeconds);
                 boarded = InCar(hall.exit) ? boarded + dt : 0f;
                 if (boarded < 0.2f) break;
                 step = Step.Shut;
-                NaWaBaAudio.Play(NaWaBaSfx.DoorClose);
+                StageSound.Play(NaWaBaSfx.DoorClose);
                 break;
             case Step.Shut:
                 // Stepped out again before the doors met: they open again.
@@ -148,7 +148,7 @@ public class LedFloorStageController : ForestStageBase
         rideLeft = leaving ? LastRideSeconds : RideSeconds;
         moved = false;
         boarded = 0f;
-        NaWaBaAudio.Play(NaWaBaSfx.Checkpoint);
+        StageSound.Play(NaWaBaSfx.Checkpoint);
         RunRecord.Player player = RunRecord.Current(gateway);
         Report("checkpoint", $"{player.Name} 빛나는 바닥 {done}층 통과! ({done}/{LedFloor.HallCount})");
     }
@@ -170,7 +170,7 @@ public class LedFloorStageController : ForestStageBase
         }
         if (rideLeft > 0f || StageChapter.Showing) return;
         hall.entry.Riding = false;
-        NaWaBaAudio.Play(NaWaBaSfx.Tone, 0.8f, 1.6f);
+        StageSound.Play(NaWaBaSfx.Tone, 0.8f, 1.6f);
         Show(Loc.F("FLOOR {0}", floor.Round + 1), 1.5f);
         StartStorey();
         step = Step.Open;
@@ -195,6 +195,7 @@ public class LedFloorStageController : ForestStageBase
         else actor.TeleportTo(there, facing);
         to.entry.Riding = true;
         floor.Round++;
+        LearnHint(Hint);
         actor.SetRespawnPoint(to.entry.Inside.position + Vector3.up * 0.05f, to.frame.rotation);
     }
 

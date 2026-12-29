@@ -11,9 +11,7 @@ internal sealed class GraveArrivalVisualSync : StageVisualSnapshot
     private static IStageVisualSync Create(Scene scene)
     {
         var stage = SceneIndex.Get<GraveStageController>(0);
-        if (stage != null && stage.gameObject.scene == scene) return new GraveArrivalVisualSync(() => stage.ArrivalFrame);
-        var snow = SceneIndex.Get<SnowClimbStageController>(0);
-        return snow != null && snow.gameObject.scene == scene ? new GraveArrivalVisualSync(() => snow.ArrivalFrame) : null;
+        return stage != null && stage.gameObject.scene == scene ? new GraveArrivalVisualSync(() => stage.ArrivalFrame) : null;
     }
 
     private GraveArrivalVisualSync(System.Func<int> frame) : base('G')

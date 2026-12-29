@@ -1,8 +1,14 @@
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
-internal sealed class AqueductVisualSync : StageVisualSnapshot
+internal sealed class AqueductVisualSync : StageVisualSnapshot, ILocalPress
 {
+    private readonly AqueductStageController stage = SceneIndex.Get<AqueductStageController>(0);
+
+    // The runner hears the piece they turn at once.
+    public void OnLocalJump() => stage?.PredictTurnSound();
+    public void OnLocalInteract() { }
+
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     private static void Install()
     {
